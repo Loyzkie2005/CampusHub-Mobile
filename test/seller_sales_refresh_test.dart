@@ -23,16 +23,31 @@ Map<String, dynamic> response(
     'label': {
       'day': 'Today',
       '7': 'Last 7 Days',
+      '30': 'Last 30 Days',
+      '90': 'Last 90 Days',
       'month': 'This Month',
     }[period],
     'revenue':
-        revenue ?? {'day': '10.00', '7': '70.00', 'month': '700.00'}[period],
+        revenue ??
+        {
+          'day': '10.00',
+          '7': '70.00',
+          '30': '300.00',
+          '90': '900.00',
+          'month': '700.00',
+        }[period],
   };
   data['order_count'] = orders;
   return data;
 }
 
 class SalesService extends SellerApplicationService {
+  @override
+  Future<Map<String, dynamic>> recommendations(String source) async => {
+    'source': source,
+    'rows': <Map<String, dynamic>>[],
+    'error': false,
+  };
   final pending = <Completer<Map<String, dynamic>>>[];
   bool defer = false;
   int statusReads = 0, orderCount = 1;
@@ -71,6 +86,85 @@ Widget host(SalesService service, {int revision = 0}) => MaterialApp(
 void main() {
   final banner = find.byKey(const ValueKey('seller-total-sales-banner'));
   String caption(String label) => '$label · Completed and paid orders';
+
+  testWidgets(
+    'Home rolling selection remains valid when opening Sales Analytics',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SellerDashboardPage(user: seller, service: SalesService()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await choosePeriod(tester, 'Last 30 days');
+      await tester.pumpAndSettle();
+      final total = find.text('Total Sales');
+      await Scrollable.ensureVisible(tester.element(total));
+      await tester.pumpAndSettle();
+      await tester.tap(total);
+      await tester.pumpAndSettle();
+      expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
+      expect(find.text('Completed and Paid Orders'), findsOneWidget);
+      expect(find.text('Last 30 Days'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
+
+  testWidgets(
+    '7, 30 and 90 day refresh replaces totals, badges and period counts together',
+    (tester) async {
+      final service = SalesService();
+      await tester.pumpWidget(host(service));
+      await tester.pumpAndSettle();
+      service.defer = true;
+      for (final (period, label, completed, cancelled) in [
+        ('30', 'Last 30 days', 8, 2),
+        ('90', 'Last 90 days', 18, 5),
+        ('7', 'Weekly', 3, 1),
+      ]) {
+        await choosePeriod(tester, label);
+        final data = response(period);
+        (data['analytics'] as Map).addAll(<String, dynamic>{
+          'completed_orders': completed,
+          'cancelled_orders': cancelled,
+          'trend_badge': {
+            'visible': true,
+            'label': '+25%',
+            'direction': 'up',
+            'performance': 'positive',
+            'comparison_text': 'vs previous $period days',
+            'previous_revenue': '1.00',
+          },
+        });
+        service.pending.last.complete(data);
+        await tester.pumpAndSettle();
+        final content = tester.widget<SellerWorkspaceContent>(
+          find.byType(SellerWorkspaceContent),
+        );
+        expect(content.data['analytics'], data['analytics']);
+        expect(
+          find.text('vs previous $period days · completed and paid orders'),
+          findsOneWidget,
+        );
+        for (final (title, value) in [
+          ('Completed', completed),
+          ('Cancelled', cancelled),
+        ]) {
+          final card = find
+              .ancestor(of: find.text(title), matching: find.byType(InkWell))
+              .first;
+          expect(
+            find.descendant(of: card, matching: find.text('$value')),
+            findsOneWidget,
+          );
+        }
+        expect(content.data['overview']['pending_orders'], 0);
+      }
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+  );
 
   testWidgets(
     'period refresh preserves mounted Home, scroll and non-sales data; latest selection wins',

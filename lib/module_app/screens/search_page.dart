@@ -300,7 +300,7 @@ class _SearchPageState extends State<SearchPage> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 _heading(
-                  personal ? 'Recommended for You' : 'Recently Added Products',
+                  personal ? 'Picked for you' : 'Recently Added Products',
                 ),
                 if (recent.isEmpty)
                   _message('No products are currently available.')

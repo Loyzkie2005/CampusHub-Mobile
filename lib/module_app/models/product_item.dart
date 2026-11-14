@@ -33,7 +33,9 @@ class ProductItem {
 
   factory ProductItem.fromJson(Map<String, dynamic> json) {
     final name = (json['name'] as String? ?? 'Untitled Product').trim();
-    final category = (json['category'] as String? ?? '').trim();
+    final category = canonicalCategory(
+      (json['category'] as String? ?? '').trim(),
+    );
     final priceDisplayRaw = (json['price_display'] as String? ?? '').trim();
     String price;
     if (priceDisplayRaw.isNotEmpty) {
@@ -43,7 +45,7 @@ class ProductItem {
       final numericOnly = priceValue.replaceAll(RegExp(r'[^0-9.]'), '');
       final parsedPrice = double.tryParse(numericOnly);
       if (parsedPrice != null) {
-        price = '₱${parsedPrice.toStringAsFixed(2)}';
+        price = formatPeso(parsedPrice);
       } else if (priceValue.isNotEmpty) {
         price = priceValue.startsWith('₱') ? priceValue : '₱$priceValue';
       } else {
@@ -129,10 +131,24 @@ class ProductItem {
 
   bool get hasReviews => rating != null && rating! > 0 && reviewsCount > 0;
 
-  double get basePrice {
-    final firstSegment = price.split(RegExp(r'[–\-]')).first;
+  double get basePrice => parsePriceLabel(price);
+
+  /// Lowest amount in a price label such as `₱50.00` or `₱50.00 – ₱80.00`.
+  static double parsePriceLabel(String label) {
+    final firstSegment = label.split(RegExp(r'[–\-]')).first;
     final cleaned = firstSegment.replaceAll(RegExp(r'[^0-9.]'), '');
     return double.tryParse(cleaned) ?? 0;
+  }
+
+  /// One peso format for cards and Product Details, matching the backend
+  /// `price_display` (Product.get_price_display): `₱50.00`, `₱1,250.00`.
+  static String formatPeso(num value) {
+    final fixed = value.abs().toStringAsFixed(2);
+    final dot = fixed.indexOf('.');
+    final whole = fixed
+        .substring(0, dot)
+        .replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => ',');
+    return '${value < 0 ? '-' : ''}₱$whole${fixed.substring(dot)}';
   }
 
   bool get isPurchasable =>
@@ -195,17 +211,38 @@ class ProductItem {
     return raw is int ? raw : int.tryParse('$raw');
   }
 
-  static bool isPerishableCategory(String? category) {
-    const perishable = {
-      'Rice Meals',
-      'Snacks',
-      'Desserts',
-      'Beverages',
-      'Combo Meals',
-      'Breakfast',
-    };
-    return perishable.contains(category?.trim());
+  static const _legacyAliases = <String, String>{
+    'Rice Meals': 'Meals',
+    'Combo Meals': 'Meals',
+    'Breakfast': 'Meals',
+    'Clothing': 'Clothing and Merch',
+    'Electronics': 'Gadgets',
+    'Stationery': 'School Supplies',
+    'Books': 'Books and Reviewers',
+    'Personal Care': 'Others',
+    'Services': 'Others',
+    'Home & Living': 'Others',
+    'Sports': 'Others',
+  };
+  static Set<String> _perishableCategories = {
+    'Meals',
+    'Snacks',
+    'Desserts',
+    'Beverages',
+  };
+
+  /// Bridge old product records until the approved backend remap is applied.
+  static String canonicalCategory(String? category) {
+    final name = category?.trim() ?? '';
+    return _legacyAliases[name] ?? name;
   }
+
+  static void updatePerishableCategories(Iterable<String> categories) {
+    _perishableCategories = categories.map((e) => e.trim()).toSet();
+  }
+
+  static bool isPerishableCategory(String? category) =>
+      _perishableCategories.contains(canonicalCategory(category));
 }
 
 List<String> _parseProductImages(dynamic rawImages, String primaryImage) {

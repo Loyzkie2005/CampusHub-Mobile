@@ -28,11 +28,11 @@ class ApiConfig {
     return uri.origin;
   }
 
-  /// Default PC address for the current Wi-Fi connection.
+  /// Default PC address for the current LAN connection.
   /// Override it at launch with `--dart-define=CAMPUSHUB_HOST_IP=<IP>`.
   static const String hostIp = String.fromEnvironment(
     'CAMPUSHUB_HOST_IP',
-    defaultValue: '192.168.1.187',
+    defaultValue: '192.168.1.11',
   );
 
   /// Previous laptop addresses, mobile hotspot, and ADB reverse loopback.
@@ -40,10 +40,12 @@ class ApiConfig {
   /// 192.168.137.1 = Windows Mobile Hotspot default gateway (PC-to-phone tethering).
   static const List<String> fallbackHostIps = [
     '127.0.0.1', // ADB reverse loopback
+    '192.168.1.11', // PC Ethernet address verified November 11, 2026
+    '192.168.0.116', // Previous PC Wi-Fi address
     '192.168.0.122', // Previous PC Wi-Fi address
     '192.168.137.1', // Windows Mobile Hotspot
     '192.168.0.159', // Previous Wi-Fi address
-    '192.168.1.187', // Current PC Wi-Fi address
+    '192.168.1.187', // Previous PC Wi-Fi address
     '192.168.137.100', // Current PC address on the hotspot network
     '10.0.2.2',
     '10.214.157.171',

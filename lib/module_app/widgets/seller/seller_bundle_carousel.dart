@@ -30,7 +30,7 @@ class SellerBundleCarousel extends StatefulWidget {
 }
 
 class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
-  static const gold = Color(0xFFFCB316);
+  static const gold = Color(0xFFFCB315);
   final _controller = PageController();
   final _hidden = <String>{};
   int _page = 0;

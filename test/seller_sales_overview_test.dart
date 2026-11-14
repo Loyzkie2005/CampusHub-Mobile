@@ -111,11 +111,11 @@ void main() {
           expect(periods, ['7']);
           await tester.tap(find.text('Total Sales'));
           expect(destination, SellerDestination.analytics);
-          await tester.tap(find.text('Total Orders'));
+          await tester.tap(find.text('Cancelled'));
           expect(destination, SellerDestination.orders);
-          await tester.tap(find.text('Completed Orders'));
+          await tester.tap(find.text('Completed'));
           expect(destination, SellerDestination.orders);
-          await tester.tap(find.text('Pending Orders'));
+          await tester.tap(find.text('Pending now'));
           expect(destination, SellerDestination.orders);
 
           gate = Completer<http.Response>();
@@ -168,7 +168,7 @@ void main() {
           );
           failure = 0;
           empty = true;
-          await tester.tap(find.text('Retry'));
+          await tester.tap(find.byKey(const ValueKey('seller-sales-retry')));
           await tester.pumpAndSettle();
           expect(
             find.descendant(of: banner, matching: find.text('₱0.00')),
@@ -195,6 +195,9 @@ void main() {
           expect(request.method, 'GET');
           if (request.url.path == '/api/seller/access-status/') {
             return http.Response('{"is_approved_seller":true}', 200);
+          }
+          if (request.url.path == '/api/mobile/seller/recommendations/') {
+            return http.Response('{"rows":[],"error":false}', 200);
           }
           expect(request.url.path, '/api/mobile/seller/workspace/');
           expect(request.url.queryParameters['orders_page'], '1');

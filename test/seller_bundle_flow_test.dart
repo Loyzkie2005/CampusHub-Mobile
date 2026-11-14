@@ -21,14 +21,15 @@ import 'seller_home_layout_test.dart' as layout;
 
 class FlowService extends fixture.WorkspaceService {
   Completer<Map<String, dynamic>>? pendingValidation;
-  bool rejectValidation = false, admin = false, demoError = false;
+  bool rejectValidation = false, admin = false, demoError = false, live = true;
   String decision = 'pending';
   int validations = 0, dismissals = 0, accepts = 0, declines = 0;
   @override
   Future<Map<String, dynamic>> recommendationAction(
     Map<String, dynamic> row,
-    String action,
-  ) async {
+    String action, {
+    String? reason,
+  }) async {
     if (action == 'dismiss') {
       dismissals++;
       return {'message': 'Dismissed'};
@@ -69,11 +70,12 @@ class FlowService extends fixture.WorkspaceService {
     }
     return {
       'source': source,
-      'rows': source == 'admin' && !admin
+      'rows': (source == 'admin' && !admin) || (source == 'live' && !live)
           ? []
           : [
               {
                 ...sellerPairFixture(),
+                'pricing': source == 'synthetic' ? null : {'suggested': '135'},
                 'id': source == 'admin' ? '17' : '1|2',
                 'source': source,
                 'status': decision,
@@ -85,6 +87,19 @@ class FlowService extends fixture.WorkspaceService {
             ],
       'error': false,
     };
+  }
+
+  @override
+  Future<Map<String, dynamic>> workspace({
+    String period = '30',
+    int ordersPage = 1,
+  }) async {
+    final result = await super.workspace(
+      period: period,
+      ordersPage: ordersPage,
+    );
+    result['recommendations'] = await recommendations('live');
+    return result;
   }
 }
 
@@ -120,65 +135,71 @@ Future<void> reach(WidgetTester tester, Finder target) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
   for (final width in [280.0, 390.0]) {
-    testWidgets('three stacked sections have no source tabs at $width', (
-      tester,
-    ) async {
-      final data = sellerWorkspaceFixture();
-      final service = FlowService()..admin = true;
-      data['recommendation_sections'] = {
-        for (final source in ['admin', 'live', 'synthetic'])
-          source: await service.recommendations(source),
-      };
-      final capture = GlobalKey();
-      await layout.reviewFonts(tester);
-      await layout.show(
-        tester,
-        SizedBox(
-          height: width == 280 ? 3300 : 1800,
-          child: SellerWorkspaceContent(
-            destination: SellerDestination.recommendations,
-            data: data,
-            sellerFirstName: 'Test',
-            onNavigate: (_) {},
-            onAddProduct: () {},
-            onCreateBundle: (_) {},
-            onReload: () {},
-            onPeriod: (_) {},
-            onOrdersPage: (_) {},
+    testWidgets(
+      'task groups replace source sections without source tabs at $width',
+      (tester) async {
+        final data = sellerWorkspaceFixture();
+        final service = FlowService()..admin = true;
+        data['recommendation_sections'] = {
+          for (final source in ['admin', 'live', 'synthetic'])
+            source: await service.recommendations(source),
+        };
+        final capture = GlobalKey();
+        await layout.reviewFonts(tester);
+        await layout.show(
+          tester,
+          SizedBox(
+            height: width == 280 ? 3300 : 1800,
+            child: SellerWorkspaceContent(
+              destination: SellerDestination.recommendations,
+              data: data,
+              sellerFirstName: 'Test',
+              onNavigate: (_) {},
+              onAddProduct: () {},
+              onCreateBundle: (_) {},
+              onReload: () {},
+              onPeriod: (_) {},
+              onOrdersPage: (_) {},
+            ),
           ),
-        ),
-        width: width,
-        height: width == 280 ? 3400 : 1900,
-        scale: width == 280 ? 2 : 1,
-        capture: capture,
-      );
-      expect(find.byType(TabBar), findsNothing);
-      final admin = find.byKey(const ValueKey('bundle-section-admin'));
-      final live = find.byKey(const ValueKey('bundle-section-live'));
-      final demo = find.byKey(const ValueKey('bundle-section-synthetic'));
-      expect(tester.getTopLeft(admin).dy, lessThan(tester.getTopLeft(live).dy));
-      expect(tester.getTopLeft(live).dy, lessThan(tester.getTopLeft(demo).dy));
-      for (final source in ['admin', 'live', 'synthetic']) {
-        final card = find.byKey(ValueKey('seller-bundles-$source'));
-        expect(tester.getRect(card).left, greaterThanOrEqualTo(0));
-        expect(tester.getRect(card).right, lessThanOrEqualTo(width));
-      }
-      expect(tester.takeException(), isNull);
-      final output = Platform.environment['DEMO_BUNDLE_RENDER_DIR'];
-      if (output != null && width == 390) {
-        await tester.runAsync(() async {
-          final boundary =
-              capture.currentContext!.findRenderObject()
-                  as RenderRepaintBoundary;
-          final image = await boundary.toImage();
-          final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
-          File(
-            '$output/three-sections.png',
-          ).writeAsBytesSync(bytes!.buffer.asUint8List());
-          image.dispose();
-        });
-      }
-    });
+          width: width,
+          height: width == 280 ? 3400 : 1900,
+          scale: width == 280 ? 2 : 1,
+          capture: capture,
+        );
+        expect(find.byType(TabBar), findsNothing);
+        final admin = find.byKey(const ValueKey('bundle-group-review'));
+        final live = find.byKey(const ValueKey('bundle-group-ready'));
+        expect(
+          tester.getTopLeft(admin).dy,
+          lessThan(tester.getTopLeft(live).dy),
+        );
+        expect(find.text('Demo'), findsNothing);
+        expect(find.textContaining('example orders'), findsNothing);
+        for (final key in ['bundle-card-admin-17', 'bundle-card-live-1|2']) {
+          final card = find.byKey(ValueKey(key));
+          expect(tester.getRect(card).left, greaterThanOrEqualTo(0));
+          expect(tester.getRect(card).right, lessThanOrEqualTo(width));
+        }
+        expect(tester.takeException(), isNull);
+        final output = Platform.environment['DEMO_BUNDLE_RENDER_DIR'];
+        if (output != null && width == 390) {
+          await tester.runAsync(() async {
+            final boundary =
+                capture.currentContext!.findRenderObject()
+                    as RenderRepaintBoundary;
+            final image = await boundary.toImage();
+            final bytes = await image.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            File(
+              '$output/three-sections.png',
+            ).writeAsBytesSync(bytes!.buffer.asUint8List());
+            image.dispose();
+          });
+        }
+      },
+    );
   }
   testWidgets('workspace refresh invalidates an older validation response', (
     tester,
@@ -217,6 +238,8 @@ void main() {
       );
       expect(form.products.map((p) => p['name']), ['Fresh 1', 'Fresh 2']);
       expect(form.source, 'live');
+      expect(form.suggestedPrice, '135');
+      expect(find.widgetWithText(TextFormField, '135'), findsOneWidget);
       expect(service.lastProduct, isNull);
       expect(tester.takeException(), isNull);
     },
@@ -231,6 +254,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(service.accepts, 1);
       expect(service.decision, 'accepted');
+      expect(find.byType(SellerBundleForm), findsOneWidget);
+      expect(find.widgetWithText(TextFormField, '135'), findsOneWidget);
       final form = tester.widget<SellerBundleForm>(
         find.byType(SellerBundleForm),
       );
@@ -241,32 +266,55 @@ void main() {
       expect(find.widgetWithText(TextFormField, '1'), findsNWidgets(2));
       await tester.pageBack();
       await tester.pumpAndSettle();
-      expect(find.text('Accepted'), findsOneWidget);
+      expect(find.text('From admin · Accepted'), findsOneWidget);
       expect(find.text('Accept'), findsNothing);
       await home(tester, service, revision: 1);
-      expect(find.text('Accepted'), findsOneWidget);
+      expect(find.text('From admin · Accepted'), findsOneWidget);
+      await reach(tester, find.byKey(const ValueKey('bundle-create-17')));
+      await tester.tap(find.byKey(const ValueKey('bundle-create-17')));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, '135'), findsOneWidget);
+      expect(service.accepts, 1);
     },
   );
-  testWidgets('Decline requires confirmation, persists and stays in history', (
+  testWidgets('Decline sheet preserves history across a fresh page load', (
     tester,
   ) async {
     final service = FlowService()..admin = true;
-    await home(tester, service);
-    await reach(tester, find.text('Decline'));
-    await tester.tap(find.text('Decline'));
+    Future<void> mount() async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SellerDashboardPage(
+            user: fixture.user,
+            service: service,
+            initialDestination: SellerDestination.recommendations,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount();
+    await tester.tap(find.byKey(const ValueKey('bundle-decline-17')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(service.declines, 0);
-    await tester.tap(find.text('Keep Recommendation'));
+    await tester.tap(find.byKey(const ValueKey('bundle-decline-17')));
     await tester.pumpAndSettle();
-    expect(service.declines, 0);
-    await tester.tap(find.text('Decline'));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Decline Recommendation'));
+    await tester.tap(find.text('Skip reason'));
     await tester.pumpAndSettle();
     expect(service.declines, 1);
+    await reach(tester, find.byKey(const ValueKey('bundle-group-history')));
+    await tester.tap(find.byKey(const ValueKey('bundle-group-history')));
+    await tester.pumpAndSettle();
     expect(find.text('Declined'), findsOneWidget);
     expect(find.text('Decline'), findsNothing);
-    await home(tester, service, revision: 1);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await mount();
+    await reach(tester, find.byKey(const ValueKey('bundle-group-history')));
+    await tester.tap(find.byKey(const ValueKey('bundle-group-history')));
+    await tester.pumpAndSettle();
     expect(find.text('Declined'), findsOneWidget);
   });
   testWidgets(
@@ -278,6 +326,7 @@ void main() {
       await reach(tester, find.text('Accept'));
       await tester.tap(find.text('Accept'));
       await tester.pumpAndSettle();
+      expect(find.widgetWithText(TextFormField, '135'), findsOneWidget);
       await tester.enterText(
         find.widgetWithText(TextFormField, 'Bundle Name'),
         'My accepted bundle',
@@ -300,6 +349,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(destination, SellerDestination.products);
       expect(service.lastProduct?['suggestion_source'], 'admin');
+      expect(service.lastProduct?['price'], '35');
       expect(
         service.lastProduct?['submission_key'],
         matches(RegExp(r'^[a-f0-9]{32}$')),
@@ -309,29 +359,70 @@ void main() {
       expect(submitted['approval_status'], 'pending');
     },
   );
+  testWidgets('suggested price is editable and initializes only once', (
+    tester,
+  ) async {
+    final service = FlowService();
+    final products = (service.data['products'] as List)
+        .take(2)
+        .map((p) => Map<String, dynamic>.from(p as Map))
+        .toList();
+    Future<void> mount(String? suggestedPrice) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SellerBundleForm(
+            pairId: '1|2',
+            products: products,
+            service: service,
+            suggestedPrice: suggestedPrice,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+    }
+
+    await mount('135');
+    expect(find.widgetWithText(TextFormField, '135'), findsOneWidget);
+    await tester.enterText(
+      find.widgetWithText(TextFormField, 'Bundle Price (₱)'),
+      '125.50',
+    );
+    await mount('999');
+    expect(find.widgetWithText(TextFormField, '125.50'), findsOneWidget);
+    expect(find.widgetWithText(TextFormField, '999'), findsNothing);
+    await tester.pumpWidget(const SizedBox.shrink());
+    await mount(null);
+    final priceField = tester.widget<TextFormField>(
+      find.widgetWithText(TextFormField, 'Bundle Price (₱)'),
+    );
+    expect(priceField.controller!.text, isEmpty);
+    expect(service.lastProduct, isNull);
+  });
+
   testWidgets(
     'demo failure is independent from real recommendations and retries',
     (tester) async {
       final service = FlowService()..demoError = true;
       await home(tester, service);
       expect(find.text('Create Bundle'), findsOneWidget);
-      expect(find.text('Unable to load this section.'), findsOneWidget);
+      expect(find.text('Unable to load your suggestions.'), findsOneWidget);
       final retry = find.byKey(const ValueKey('bundle-retry-synthetic'));
       service.demoError = false;
       await reach(tester, retry);
       await tester.tap(retry);
       await tester.pumpAndSettle();
-      expect(find.text('Create Demo Bundle'), findsOneWidget);
+      expect(find.text('Demo'), findsNothing);
+      expect(find.textContaining('example orders'), findsNothing);
       expect(find.text('Create Bundle'), findsOneWidget);
     },
   );
   testWidgets(
     'demo saves locally with fixed quantities and does not call real product API',
     (tester) async {
-      final service = FlowService();
+      final service = FlowService()..live = false;
       await home(tester, service);
-      await reach(tester, find.text('Create Demo Bundle'));
-      await tester.tap(find.text('Create Demo Bundle'));
+      await reach(tester, find.text('Try Demo Bundle'));
+      await tester.tap(find.text('Try Demo Bundle'));
       await tester.pumpAndSettle();
       expect(find.byType(SellerDemoBundlePage), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('demo-price')), '55');
@@ -347,8 +438,8 @@ void main() {
       expect(service.validations, 0);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await reach(tester, find.text('Create Demo Bundle'));
-      await tester.tap(find.text('Create Demo Bundle'));
+      await reach(tester, find.text('Try Demo Bundle'));
+      await tester.tap(find.text('Try Demo Bundle'));
       await tester.pumpAndSettle();
       expect(find.text('Demo Bundle'), findsOneWidget);
       expect(await const DemoBundleStore(1).list(), hasLength(1));

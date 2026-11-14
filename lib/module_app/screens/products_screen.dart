@@ -145,15 +145,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
 
   List<ProductItem> get _visibleApprovedProducts => _approvedProducts;
 
-  List<ProductItem> get _recentlyAddedProducts =>
-      _visibleApprovedProducts.take(4).toList(growable: false);
-
-  List<ProductItem> get _popularApprovedProducts {
-    final visible = _visibleApprovedProducts;
-    if (visible.length <= 4) return const [];
-    return visible.skip(4).toList(growable: false);
-  }
-
   Future<void> _openProduct(ProductItem product) async {
     if (product.id != null && _currentUserId != null) {
       unawaited(
@@ -199,15 +190,14 @@ class _ProductsScreenState extends State<ProductsScreen> {
   Widget _buildProductsSection({
     required List<ProductItem> products,
     required String emptyMessage,
-    required bool isPrimary,
   }) {
-    if (_isLoadingProducts && isPrimary) {
+    if (_isLoadingProducts) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 28),
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (_productsError != null && isPrimary) {
+    if (_productsError != null) {
       return _ProductsMessageCard(
         icon: Icons.cloud_off_outlined,
         title: 'Unable to load products',
@@ -217,9 +207,6 @@ class _ProductsScreenState extends State<ProductsScreen> {
       );
     }
     if (products.isEmpty) {
-      // Hide the secondary section entirely when empty to avoid two empty
-      // cards stacked on top of each other.
-      if (!isPrimary) return const SizedBox.shrink();
       return _ProductsMessageCard(
         icon: Icons.shopping_bag_outlined,
         title: 'No products yet',
@@ -323,25 +310,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
               ),
               const SizedBox(height: 14),
               _buildProductsSection(
-                products: _recentlyAddedProducts,
-                isPrimary: true,
+                products: _visibleApprovedProducts,
                 emptyMessage: 'Approved admin products will appear here.',
-              ),
-              const SizedBox(height: 24),
-              const Text(
-                'Popular Products',
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 14),
-              _buildProductsSection(
-                products: _popularApprovedProducts,
-                isPrimary: false,
-                emptyMessage:
-                    'Popular products will appear here once more are approved.',
               ),
             ],
           ),

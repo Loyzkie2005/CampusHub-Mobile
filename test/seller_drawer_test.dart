@@ -32,10 +32,11 @@ void main() {
         addTearDown(tester.view.reset);
         SellerDestination? selected;
         final destinations = [
-          SellerDestination.overview,
+          SellerDestination.home,
           SellerDestination.purchases,
           SellerDestination.bookings,
           if (seller) ...[
+            SellerDestination.overview,
             SellerDestination.products,
             SellerDestination.inventory,
             SellerDestination.orders,
@@ -74,24 +75,47 @@ void main() {
         expect(find.text('student.seller@example.edu'), findsNothing);
         expect(find.text('Student Account'), findsNothing);
         expect(find.text('Seller Access'), findsNothing);
-        expect(find.text('Dashboard'), findsNothing);
-        expect(find.text('Seller Dashboard'), findsNothing);
+        if (!seller) expect(find.text('Dashboard'), findsNothing);
+        if (!seller) {
+          expect(find.text('Seller Dashboard'), findsNothing);
+        }
         expect(find.text('Home'), findsOneWidget);
         // Design B: My Purchases is relabelled and Account Settings is
         // reached through the profile header instead of a sidebar row.
         expect(find.text('My Purchases'), findsOneWidget);
         expect(find.text('Account Settings'), findsNothing);
         expect(find.text('ACCOUNT'), findsNothing);
-        for (final section in [
-          'MAIN',
-          if (seller) 'SELLER TOOLS',
-          'MESSAGES',
-        ]) {
+        for (final section in ['MAIN', if (seller) 'MY SHOP', 'MESSAGES']) {
           // The list is lazy, so scroll each grouped card into view first.
           final group = find.byKey(ValueKey('seller-menu-group-$section'));
           await tester.scrollUntilVisible(group, 100);
           expect(group, findsOneWidget);
+          await tester.ensureVisible(find.text(section));
+          await tester.pumpAndSettle();
+          final drawerBounds = tester.getRect(find.byType(Drawer));
+          final cardBounds = tester.getRect(group);
+          expect(cardBounds.left, closeTo(drawerBounds.left + 16, 0.1));
+          expect(cardBounds.right, closeTo(drawerBounds.right - 16, 0.1));
+          expect(
+            tester.getTopLeft(find.text(section)).dx,
+            closeTo(drawerBounds.left + 28, 0.1),
+          );
+          final firstIcon = switch (section) {
+            'MAIN' => Iconsax.home_2_copy,
+            'MY SHOP' => Iconsax.element_3_copy,
+            _ => Iconsax.message_copy,
+          };
+          expect(
+            tester.getTopLeft(
+              find.descendant(of: group, matching: find.byIcon(firstIcon)).first,
+            ).dx,
+            closeTo(drawerBounds.left + 28, 0.1),
+          );
+          if (section == 'MY SHOP') {
+            expect(find.text('Dashboard'), findsOneWidget);
+          }
         }
+        expect(find.text('Approved seller'), findsNothing);
         // Return the scrollable menu to the top before checking the header.
         tester
             .state<ScrollableState>(
@@ -106,7 +130,7 @@ void main() {
             .jumpTo(0);
         await tester.pumpAndSettle();
         if (!seller) {
-          expect(find.text('SELLER TOOLS'), findsNothing);
+          expect(find.text('MY SHOP'), findsNothing);
         }
         expect(
           tester.getTopLeft(find.text('MAIN')).dy,
@@ -117,7 +141,7 @@ void main() {
               .widget<CampusHubDrawer>(find.byType(CampusHubDrawer))
               .destinations
               .first,
-          SellerDestination.overview,
+          SellerDestination.home,
         );
         expect(find.text('Suggested Product Bundles'), findsNothing);
         expect(
@@ -169,7 +193,7 @@ void main() {
         expect(systemStyle.systemNavigationBarIconBrightness, Brightness.dark);
         expect(
           tester.widget<Text>(find.text('Test Student Seller')).style!.color,
-          const Color(0xFF0B1F3A),
+          const Color(0xFF1A1851),
         );
 
         final background = tester
@@ -199,25 +223,40 @@ void main() {
           await tester.tap(target);
           await tester.pumpAndSettle();
           expect(selected, destination);
-          // Selected row: light-gray surface plus a narrow gold indicator.
-          expect(
-            find.byKey(ValueKey('seller-menu-indicator-${destination.name}')),
-            findsOneWidget,
+          // Selected row: solid navy pill with white text and no gold bar.
+          final activeRow = find.byKey(
+            ValueKey('seller-menu-active-${destination.name}'),
           );
+          expect(activeRow, findsOneWidget);
+          expect(
+            tester.widget<Material>(activeRow).color,
+            const Color(0xFF1A1851),
+          );
+          final activeBounds = tester.getRect(activeRow);
+          final groupBounds = tester.getRect(
+            find.byKey(ValueKey('seller-menu-group-${destination.section}')),
+          );
+          expect(
+            activeBounds.left - groupBounds.left,
+            closeTo(groupBounds.right - activeBounds.right, 0.1),
+          );
+          expect(activeBounds.left, greaterThan(groupBounds.left));
+          expect(activeBounds.right, lessThan(groupBounds.right));
           expect(
             find.byWidgetPredicate(
               (widget) =>
                   widget is Positioned &&
-                  widget.key.toString().contains('seller-menu-indicator'),
+                  (widget.key?.toString().contains('seller-menu-indicator') ??
+                      false),
             ),
-            findsOneWidget,
+            findsNothing,
           );
           final menuStyle = tester
               .widget<Text>(find.text(destination.label))
               .style!;
-          expect(menuStyle.color, const Color(0xFF0B1F3A));
-          expect(menuStyle.fontWeight, FontWeight.w500);
-          expect(menuStyle.fontVariations!.single.value, 500);
+          expect(menuStyle.color, Colors.white);
+          expect(menuStyle.fontWeight, FontWeight.w600);
+          expect(menuStyle.fontVariations!.single.value, 600);
 
           expect(tester.getSize(target).height, greaterThanOrEqualTo(48));
           expect(

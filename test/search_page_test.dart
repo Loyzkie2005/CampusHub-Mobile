@@ -116,7 +116,7 @@ void main() {
       );
       expect(tester.widget<TextField>(input).focusNode!.hasFocus, isTrue);
       expect(find.text('Recently Added Products'), findsOneWidget);
-      expect(find.text('Recommended for You'), findsNothing);
+      expect(find.text('Picked for you'), findsNothing);
       expect(find.text('Popular Searches'), findsNothing);
       final cards = tester.widgetList<MarketplacePreviewCard>(
         find.byType(MarketplacePreviewCard),
@@ -154,7 +154,7 @@ void main() {
           product,
         ],
       );
-      expect(find.text('Recommended for You'), findsOneWidget);
+      expect(find.text('Picked for you'), findsOneWidget);
       expect(find.text('Stale unavailable product'), findsNothing);
       expect(find.text('Recently Added Products'), findsNothing);
     },

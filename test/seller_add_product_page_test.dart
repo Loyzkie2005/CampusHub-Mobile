@@ -208,7 +208,7 @@ void main() {
   Future<void> next(WidgetTester tester) async {
     // Other workflow checks supply the newly required image before advancing.
     // Empty-image validation is exercised directly in the cover lifecycle test.
-    if (find.text('Step 3 of 4').evaluate().isNotEmpty &&
+    if (find.byKey(const ValueKey('add-product-image')).evaluate().isNotEmpty &&
         find.text('0 of 6').evaluate().isNotEmpty) {
       final previous = picker.files;
       picker.files = [XFile.fromData(png, name: 'required-photo.png')];
@@ -225,27 +225,42 @@ void main() {
 
   void expectStep(WidgetTester tester, int step) {
     expect(find.byType(BackButton), findsOneWidget);
-    expect(find.text('Step $step of 4'), findsOneWidget);
-    expect(
-      tester
-          .widget<LinearProgressIndicator>(
-            find.byKey(const ValueKey('product-step-progress')),
-          )
-          .value,
-      step / 4,
-    );
-    final titles = [
-      'Product Information',
-      'Pricing & Inventory',
-      step == 4 ? 'Uploaded Photos' : 'Upload Images',
-      'Review & Submit',
-    ];
-    for (var i = 0; i < titles.length; i++) {
+    expect(find.text('Step $step of 4'), findsNothing);
+    expect(find.byKey(const ValueKey('product-step-progress')), findsNothing);
+    expect(find.byKey(const ValueKey('product-step-label')), findsNothing);
+    expect(find.byKey(const ValueKey('product-step-gradient')), findsNothing);
+    expect(find.byKey(const ValueKey('product-step-timeline')), findsOneWidget);
+    const stepLabels = ['Details', 'Price & Stock', 'Photos', 'Review'];
+    for (var i = 0; i < stepLabels.length; i++) {
+      final item = find.byKey(ValueKey('product-step-$i'));
+      expect(item, findsOneWidget);
       expect(
-        find.text(titles[i]),
-        i + 1 == step || step == 4 ? findsOneWidget : findsNothing,
+        find.descendant(of: item, matching: find.text(stepLabels[i])),
+        findsOneWidget,
+      );
+      final done = i < step - 1;
+      expect(
+        find.descendant(of: item, matching: find.byIcon(Icons.check)),
+        done ? findsOneWidget : findsNothing,
+      );
+      expect(
+        find.descendant(of: item, matching: find.text('${i + 1}')),
+        done ? findsNothing : findsOneWidget,
       );
     }
+    expect(
+      find.text('Product details'),
+      step == 1 ? findsOneWidget : findsNothing,
+    );
+    expect(
+      find.text('Price & stock'),
+      step == 2 || step == 4 ? findsOneWidget : findsNothing,
+    );
+    expect(
+      find.text(step == 4 ? 'Uploaded Photos' : 'Upload Images'),
+      step == 3 || step == 4 ? findsOneWidget : findsNothing,
+    );
+    expect(find.text('Review'), findsNWidgets(step == 4 ? 2 : 1));
     expect(find.byKey(const ValueKey('back-product-step')), findsNothing);
     if (step == 4) {
       expect(find.text('Back'), findsNothing);
@@ -346,34 +361,42 @@ void main() {
             await open(tester, width: width, height: height, scale: scale);
             expectStep(tester, 1);
             expect(find.byType(SingleChildScrollView), findsOneWidget);
-            final bar = tester.getRect(
-              find.byKey(const ValueKey('product-step-progress')),
-            );
-            final label = tester.getRect(
-              find.byKey(const ValueKey('product-step-label')),
-            );
-            expect(bar.right, lessThan(label.left));
-            expect((bar.center.dy - label.center.dy).abs(), lessThan(1));
-            expect(bar.width, greaterThan(0));
             expect(
-              tester
-                  .widget<LinearProgressIndicator>(
-                    find.byKey(const ValueKey('product-step-progress')),
-                  )
-                  .color,
-              Colors.white,
+              find.byKey(const ValueKey('product-step-timeline')),
+              findsOneWidget,
             );
             expect(
-              tester
-                  .widget<ShaderMask>(
-                    find.byKey(const ValueKey('product-step-gradient')),
-                  )
-                  .blendMode,
-              BlendMode.srcIn,
+              find.descendant(
+                of: find.byKey(const ValueKey('product-step-0')),
+                matching: find.text('Details'),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: find.byKey(const ValueKey('product-step-0')),
+                matching: find.text('1'),
+              ),
+              findsOneWidget,
             );
             expect(find.byKey(const ValueKey('product-price')), findsNothing);
             await capture(tester, 'step-1-${width.toInt()}');
             await information(tester);
+            expectStep(tester, 2);
+            expect(
+              find.descendant(
+                of: find.byKey(const ValueKey('product-step-0')),
+                matching: find.byIcon(Icons.check),
+              ),
+              findsOneWidget,
+            );
+            expect(
+              find.descendant(
+                of: find.byKey(const ValueKey('product-step-1')),
+                matching: find.text('2'),
+              ),
+              findsOneWidget,
+            );
             await capture(tester, 'step-2-${width.toInt()}');
             await inventory(tester);
             await capture(tester, 'step-3-${width.toInt()}');
@@ -1376,7 +1399,7 @@ void main() {
             expect(find.text('Snacks'), findsOneWidget);
             expect(find.text('Pending Approval'), findsNWidgets(2));
             expect(
-              find.byKey(const ValueKey('product-step-progress')),
+              find.byKey(const ValueKey('product-step-timeline')),
               findsNothing,
             );
             expect(find.byKey(const ValueKey('submit-product')), findsNothing);
@@ -1432,7 +1455,7 @@ void main() {
               confirmationDestination,
               action == 'products' ? 'products' : 'home',
             );
-            expect(find.text('Review & Submit'), findsNothing);
+            expect(find.text('Review'), findsNothing);
             expect(find.text('Open form'), findsOneWidget);
             expect(posts, 1);
             expect(tester.takeException(), isNull);
@@ -1834,70 +1857,93 @@ void main() {
     },
   );
 
+  testWidgets(
+    'Step 1 uses updated copy, colors, helper text without ProductTagsHelp, and step timeline tap navigation',
+    (tester) async {
+      await http.runWithClient(() async {
+        await open(tester);
+        expect(find.byType(ProductTagsHelp), findsNothing);
+        expect(find.byKey(const ValueKey('product-tags-info')), findsNothing);
+        expect(
+          find.text('Helps buyers find your product in search.'),
+          findsOneWidget,
+        );
+        expect(find.text('e.g. Iced Chocolate'), findsOneWidget);
+        expect(
+          find.text('What it is, size, and anything buyers should know'),
+          findsOneWidget,
+        );
+        final helper = tester.widget<Text>(
+          find.text('Helps buyers find your product in search.'),
+        );
+        expect(helper.style?.color, const Color(0xFF17172A));
+        final nameField = tester.widget<TextField>(
+          find.descendant(
+            of: find.byKey(const ValueKey('product-name')),
+            matching: find.byType(TextField),
+          ),
+        );
+        expect(nameField.decoration?.hintStyle?.color, const Color(0xFF5A5B6E));
+        expect(ProductFormStyle.navy, const Color(0xFF1A1851));
+
+        await information(tester);
+        expectStep(tester, 2);
+        await tapKey(tester, 'product-step-3');
+        expectStep(tester, 2);
+
+        await inventory(tester);
+        expectStep(tester, 3);
+        await tapKey(tester, 'product-step-0');
+        expectStep(tester, 1);
+      }, () => MockClient((_) async => status()));
+    },
+  );
+
   for (final (width, scale) in [(390.0, 1.0), (280.0, 2.0)]) {
-    testWidgets('tag instructions appear only from help icon at $width', (
+    testWidgets('standalone ProductTagsHelp tooltip fits at $width', (
       tester,
     ) async {
-      await http.runWithClient(() async {
-        await open(tester, width: width, scale: scale);
-        expect(find.text(ProductTagInput.instructions), findsNothing);
-        expect(
-          tester
-              .widget<InputDecorator>(
-                find.byKey(const ValueKey('product-tags-container')),
-              )
-              .decoration
-              .hintText,
-          '',
-        );
-        final info = find.byKey(const ValueKey('product-tags-info'));
-        if (scale == 1) {
-          final label = find.descendant(
-            of: find.byWidgetPredicate(
-              (widget) =>
-                  widget is ProductFieldLabel &&
-                  widget.label == 'Tags (Optional)',
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          builder: (context, child) => MediaQuery(
+            data: MediaQuery.of(
+              context,
+            ).copyWith(textScaler: TextScaler.linear(scale)),
+            child: child!,
+          ),
+          home: const Scaffold(
+            body: Center(
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ProductFieldLabel('Tags (Optional)'),
+                  SizedBox(width: 4),
+                  ProductTagsHelp(),
+                ],
+              ),
             ),
-            matching: find.byType(Text),
-          );
-          expect(
-            tester
-                    .getTopLeft(
-                      find.byKey(const ValueKey('product-tags-info-glyph')),
-                    )
-                    .dx -
-                tester.getTopRight(label).dx,
-            closeTo(4, 1),
-          );
-        }
-        await tapKey(tester, 'product-tags-info');
-        expect(find.text(ProductTagInput.instructions), findsOneWidget);
-        final rect = tester.getRect(find.text(ProductTagInput.instructions));
-        expect(rect.left, greaterThanOrEqualTo(0));
-        expect(rect.right, lessThanOrEqualTo(width));
-        expect(rect.top, greaterThanOrEqualTo(0));
-        expect(rect.bottom, lessThanOrEqualTo(844));
-        await capture(tester, 'tags-help-${width.toInt()}');
-        await tester.tapAt(const Offset(150, 60));
-        await tester.pumpAndSettle();
-        expect(find.text(ProductTagInput.instructions), findsNothing);
-        await tester.longPress(info);
-        await tester.pumpAndSettle();
-        expect(find.text(ProductTagInput.instructions), findsOneWidget);
-        await tester.pump(const Duration(seconds: 13));
-        await tester.pumpAndSettle();
-        final mouse = await tester.createGesture(
-          kind: ui.PointerDeviceKind.mouse,
-        );
-        await mouse.addPointer(location: Offset.zero);
-        await mouse.moveTo(tester.getCenter(info));
-        await tester.pump(const Duration(seconds: 1));
-        await tester.pumpAndSettle();
-        expect(find.text(ProductTagInput.instructions), findsOneWidget);
-        await mouse.removePointer();
-        await tester.pumpAndSettle();
-        expect(tester.takeException(), isNull);
-      }, () => MockClient((_) async => status()));
+          ),
+        ),
+      );
+      expect(find.text(ProductTagInput.instructions), findsNothing);
+      final info = find.byKey(const ValueKey('product-tags-info'));
+      await tapKey(tester, 'product-tags-info');
+      expect(find.text(ProductTagInput.instructions), findsOneWidget);
+      final rect = tester.getRect(find.text(ProductTagInput.instructions));
+      expect(rect.left, greaterThanOrEqualTo(0));
+      expect(rect.right, lessThanOrEqualTo(width));
+      await tester.tapAt(const Offset(10, 10));
+      await tester.pumpAndSettle();
+      expect(find.text(ProductTagInput.instructions), findsNothing);
+      await tester.longPress(info);
+      await tester.pumpAndSettle();
+      expect(find.text(ProductTagInput.instructions), findsOneWidget);
+      await tester.pump(const Duration(seconds: 13));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
     });
   }
 

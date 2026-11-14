@@ -17,11 +17,13 @@ void main() {
       expect(conversationsUri.hasQuery, isFalse);
     });
 
-    test('keeps current Wi-Fi and previous hotspot API addresses', () {
+    test('keeps current LAN and previous Wi-Fi/hotspot API addresses', () {
       expect(ApiConfig.serverBaseUrls.first, ApiConfig.baseUrl);
       expect(
         ApiConfig.serverBaseUrls,
         containsAll([
+          'http://192.168.1.11:8000',
+          'http://192.168.0.116:8000',
           'http://192.168.1.187:8000',
           'http://192.168.0.122:8000',
           'http://192.168.137.100:8000',

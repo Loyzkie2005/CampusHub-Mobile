@@ -217,7 +217,17 @@ void main() {
         expect(find.byTooltip('Add to favorites'), findsNothing);
         await tester.pumpAndSettle();
         final scaffold = tester.widget<Scaffold>(find.byType(Scaffold).first);
-        expect(scaffold.bottomNavigationBar == null, !expectedBuyer);
+        // Owners get the "This is your product" + Edit Product bar instead.
+        final owner = reference == 'mobile:7';
+        expect(scaffold.bottomNavigationBar == null, !expectedBuyer && !owner);
+        expect(
+          find.text('Edit Product'),
+          owner ? findsOneWidget : findsNothing,
+        );
+        expect(
+          find.text('This is your product'),
+          owner ? findsOneWidget : findsNothing,
+        );
         expect(
           find.text('Chat'),
           expectedBuyer ? findsOneWidget : findsNothing,
@@ -241,7 +251,8 @@ void main() {
           findsOneWidget,
         );
         final scrollRect = tester.getRect(find.byType(CustomScrollView).first);
-        if (!expectedBuyer) {
+        // Unknown viewers get no bar; owners get the Edit Product bar.
+        if (!expectedBuyer && !owner) {
           expect(scrollRect.bottom, tester.view.physicalSize.height);
         }
         await tester.scrollUntilVisible(
@@ -386,7 +397,33 @@ void main() {
       expect(heroImage.fit, BoxFit.contain);
       expect(header.surfaceTintColor, Colors.transparent);
       expect(header.title, isNull);
-      expect(header.flexibleSpace, isA<FlexibleSpaceBar>());
+      // The photo has no sheet edge; the collapsed title/divider stay hidden.
+      expect(find.byType(FlexibleSpaceBar), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('product-collapsed-title')),
+        findsNothing,
+      );
+      expect(find.byKey(const ValueKey('product-sheet-edge')), findsNothing);
+      // Collapse the header: the name and divider fade in.
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, -600));
+      await tester.pumpAndSettle();
+      expect(
+        tester
+            .widget<Opacity>(
+              find.byKey(const ValueKey('product-collapsed-divider')),
+            )
+            .opacity,
+        closeTo(1, 0.001),
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('product-collapsed-title')),
+          matching: find.text('Campus Shirt'),
+        ),
+        findsOneWidget,
+      );
+      await tester.drag(find.byType(CustomScrollView), const Offset(0, 600));
+      await tester.pumpAndSettle();
       for (final tooltip in ['Back', 'Cart', 'Add to favorites']) {
         final control = find.byWidgetPredicate(
           (widget) => widget is IconButton && widget.tooltip == tooltip,
@@ -434,6 +471,131 @@ void main() {
     }),
   );
 
+  for (final imageCount in [1, 3]) {
+    testWidgets(
+      '$imageCount photos scroll as one page with fading overlay dots',
+      (tester) async => withCatalog(() async {
+        final row = productRow()
+          ..['customization_enabled'] = false
+          ..['customization_options'] = <Map<String, dynamic>>[]
+          ..['images'] = [
+            for (var index = 0; index < imageCount; index++)
+              'data:image/gif;name=photo-$index;base64,'
+                  'R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUwAOw==',
+          ];
+        await showProduct(tester, row: row);
+        final headerSpace = find.byKey(const ValueKey('product-header-space'));
+        final indicators = find.byKey(
+          const ValueKey('product-image-indicators'),
+        );
+        final photo = find.byType(PageView);
+        final overview = find.byKey(const ValueKey('product-overview'));
+        final header = tester.widget<SliverAppBar>(find.byType(SliverAppBar));
+        expect(header.expandedHeight, imageCount == 1 ? 320 : 368);
+        expect(header.pinned, isTrue);
+        expect(header.backgroundColor, Colors.white);
+        expect(find.byKey(const ValueKey('product-sheet-edge')), findsNothing);
+        expect(
+          tester.getRect(photo).bottom,
+          tester.getRect(headerSpace).bottom,
+        );
+        expect(
+          tester.getRect(overview).top,
+          closeTo(tester.getRect(photo).bottom + 16, 0.1),
+        );
+
+        if (imageCount == 1) {
+          expect(indicators, findsNothing);
+        } else {
+          expect(tester.widget<Opacity>(indicators).opacity, 1);
+          for (var index = 0; index < imageCount; index++) {
+            final dot = find.byKey(ValueKey('product-image-dot-$index'));
+            final decoration =
+                tester.widget<AnimatedContainer>(dot).decoration!
+                    as BoxDecoration;
+            expect(tester.getSize(dot), const Size(6, 6));
+            expect(decoration.shape, BoxShape.circle);
+            expect(decoration.boxShadow, isNotEmpty);
+            expect(
+              decoration.color,
+              index == 0 ? const Color(0xFF1A1851) : Colors.white,
+            );
+            expect(
+              tester.getRect(dot).bottom,
+              closeTo(tester.getRect(photo).bottom - 12, 0.1),
+            );
+          }
+          final lastIndicator = find.bySemanticsLabel('Product image 3 of 3');
+          expect(tester.getSize(lastIndicator), const Size(48, 48));
+          await tester.tap(lastIndicator);
+          await tester.pumpAndSettle();
+          expect(tester.widget<PageView>(photo).controller!.page, 2);
+        }
+
+        final content = [
+          find.byKey(const ValueKey('product-heading-name')),
+          find.byKey(const ValueKey('product-selected-price')),
+          find.byKey(const ValueKey('product-description-text')),
+        ];
+        final initialTop = [
+          for (final finder in content) tester.getTopLeft(finder).dy,
+        ];
+        final position = tester
+            .state<ScrollableState>(find.byType(Scrollable).first)
+            .position;
+        final collapseRange = header.expandedHeight! - kToolbarHeight;
+        for (final offset in [
+          12.0,
+          collapseRange * 0.2,
+          collapseRange * 0.4,
+          collapseRange * 0.8,
+          collapseRange,
+        ]) {
+          position.jumpTo(offset);
+          await tester.pump();
+          for (var index = 0; index < content.length; index++) {
+            expect(
+              tester.getTopLeft(content[index]).dy,
+              closeTo(initialTop[index] - offset, 0.1),
+            );
+          }
+          expect(
+            tester.getRect(overview).top,
+            closeTo(tester.getRect(headerSpace).bottom + 16, 0.1),
+          );
+          if (imageCount > 1) {
+            final opacity = tester.widget<Opacity>(indicators).opacity;
+            if (offset == collapseRange * 0.2) {
+              expect(opacity, closeTo(0.5, 0.01));
+            } else if (offset >= collapseRange * 0.4) {
+              expect(opacity, closeTo(0, 0.001));
+              expect(indicators.hitTestable(), findsNothing);
+            }
+          }
+          expect(tester.takeException(), isNull);
+        }
+
+        final title = find.byKey(const ValueKey('product-collapsed-title'));
+        final divider = find.byKey(const ValueKey('product-collapsed-divider'));
+        expect(tester.widget<Opacity>(title).opacity, closeTo(1, 0.001));
+        expect(tester.widget<Opacity>(divider).opacity, closeTo(1, 0.001));
+        expect(tester.getSize(divider).height, 0.5);
+        expect(
+          tester
+              .widget<ColoredBox>(
+                find.descendant(of: divider, matching: find.byType(ColoredBox)),
+              )
+              .color,
+          const Color(0xFFE2E8F0),
+        );
+        for (final tooltip in ['Back', 'Cart', 'Add to favorites']) {
+          expect(find.byTooltip(tooltip).hitTestable(), findsOneWidget);
+        }
+        await tester.pumpWidget(const SizedBox.shrink());
+      }),
+    );
+  }
+
   testWidgets(
     'review summary shows supplied average and scrolls to the matching review section',
     (tester) async => withCatalog(() async {
@@ -451,9 +613,20 @@ void main() {
         tester.getTopLeft(summary).dy,
         greaterThanOrEqualTo(tester.getBottomLeft(name).dy),
       );
+      // The price shares the name's row when it fits, otherwise it stacks
+      // under the name (_ProductHeading). The test font draws each glyph a
+      // full em wide, so "₱250.00" may stack here though it fits with Inter.
+      final priceStacked =
+          tester.getTopLeft(price).dy >= tester.getBottomLeft(name).dy - 0.1;
+      if (!priceStacked) {
+        expect(
+          tester.getTopLeft(price).dy,
+          closeTo(tester.getTopLeft(name).dy, 0.1),
+        );
+      }
       expect(
-        tester.getTopLeft(price).dy,
-        closeTo(tester.getTopLeft(name).dy, 0.1),
+        tester.getTopLeft(summary).dy,
+        greaterThanOrEqualTo(tester.getBottomLeft(price).dy - 0.1),
       );
       expect(
         tester.getTopLeft(value).dx,
@@ -699,7 +872,7 @@ void main() {
             .widget<Text>(find.byKey(const ValueKey('product-selected-price')))
             .textSpan!
             .toPlainText(),
-        '\u20b1260',
+        '\u20b1260.00',
       );
       await choose(tester, 'Print', 'Front');
       await choose(tester, 'Print', 'Back');
@@ -760,13 +933,14 @@ void main() {
       await showProduct(tester, row: row);
       final pagination = find.byKey(const ValueKey('product-image-indicators'));
       expect(tester.getSize(pagination).height, 48);
+      // Pagination overlays the last 48px of the photo; content follows it.
       expect(
         tester.getTopLeft(pagination).dy,
-        closeTo(tester.getBottomLeft(find.byType(PageView)).dy, .1),
+        closeTo(tester.getBottomLeft(find.byType(PageView)).dy - 48, .1),
       );
       expect(
         tester.getTopLeft(find.byKey(const ValueKey('product-overview'))).dy,
-        closeTo(tester.getBottomLeft(pagination).dy, .1),
+        closeTo(tester.getBottomLeft(find.byType(PageView)).dy + 16, .1),
       );
       final swatch = tester.widget<Container>(
         find.byKey(const ValueKey('color-swatch-Color-Navy')),
@@ -916,7 +1090,12 @@ void main() {
           tester.getTopLeft(seller).dy,
           greaterThan(tester.getBottomLeft(name).dy),
         );
-        if (scale > 1.4) {
+        // Row when the price fits, stacked otherwise (always at 2x text).
+        // The test font is wider than Inter, so "₱250.00" may stack at 1x.
+        final priceStacked =
+            tester.getTopLeft(price).dy >= tester.getBottomLeft(name).dy - 0.1;
+        if (scale > 1.4) expect(priceStacked, isTrue);
+        if (priceStacked) {
           expect(tester.getTopLeft(price).dx, closeTo(20, 0.1));
           expect(
             tester.getTopLeft(price).dy,
@@ -1004,7 +1183,7 @@ void main() {
         expect(peso.style!.fontFamily, priceText.style!.fontFamily);
         expect(peso.style!.fontWeight, priceText.style!.fontWeight);
         expect(peso.style!.fontSize, priceText.style!.fontSize);
-        expect(priceText.semanticsLabel, '\u20b1250');
+        expect(priceText.semanticsLabel, '\u20b1250.00');
         expect(tester.takeException(), isNull);
       }
       await tester.pumpWidget(const SizedBox.shrink());
@@ -1207,6 +1386,7 @@ void main() {
       expect(find.byKey(const ValueKey('product-listing-badge')), findsNothing);
       expect(find.text('Buy Now'), findsNothing);
       expect(find.text('Add to Cart'), findsNothing);
+      expect(find.text('Edit Product'), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
     }),
   );
@@ -1313,7 +1493,7 @@ void main() {
             .widget<Text>(find.byKey(const ValueKey('product-selected-price')))
             .textSpan!
             .toPlainText(),
-        '\u20b1260',
+        '\u20b1260.00',
       );
       tester
           .state<ScrollableState>(find.byType(Scrollable).first)
@@ -1411,12 +1591,9 @@ void main() {
             ..['rating'] = 4.5
             ..['reviews_count'] = 3,
         );
-        expect(
-          tester
-              .widget<Scaffold>(find.byType(Scaffold).first)
-              .bottomNavigationBar,
-          isNull,
-        );
+        // Owner bar: note + Edit Product, never cart/Buy Now/favorite.
+        expect(find.text('Edit Product'), findsOneWidget);
+        expect(find.text('Buy Now'), findsNothing);
         expect(find.byTooltip('Add to favorites'), findsNothing);
         await captureFrame(ownerCapture, 'owner-${width.toInt()}-entry');
         await tester.ensureVisible(find.text('You May Also Like'));

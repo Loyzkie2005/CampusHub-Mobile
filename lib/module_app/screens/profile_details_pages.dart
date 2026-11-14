@@ -5,6 +5,7 @@ import '../services/order_service.dart';
 import '../services/theme_service.dart';
 import '../session/session_service.dart';
 import '../widgets/profile/profile_widgets.dart';
+import '../widgets/navigation/drawer_page_scaffold.dart';
 import 'components/account_recovery_dialog.dart';
 import 'profile_setup_screen.dart';
 
@@ -161,7 +162,17 @@ class _AccountSecurityPageState extends State<AccountSecurityPage> {
 }
 
 class ProfileOrdersPage extends StatefulWidget {
-  const ProfileOrdersPage({super.key});
+  const ProfileOrdersPage({
+    super.key,
+    this.fromDrawer = false,
+    this.user,
+    this.onProfile,
+    this.onSearch,
+    this.onNotifications,
+  });
+  final bool fromDrawer;
+  final AuthUser? user;
+  final VoidCallback? onProfile, onSearch, onNotifications;
   @override
   State<ProfileOrdersPage> createState() => _ProfileOrdersPageState();
 }
@@ -169,80 +180,99 @@ class ProfileOrdersPage extends StatefulWidget {
 class _ProfileOrdersPageState extends State<ProfileOrdersPage> {
   final _orders = OrderService.loadOrderHistory();
   @override
-  Widget build(BuildContext context) => ProfileDetailScaffold(
-    title: 'My Orders',
-    child: FutureBuilder<List<Map<String, dynamic>>>(
-      future: _orders,
-      builder: (context, snapshot) {
-        if (snapshot.connectionState != ConnectionState.done) {
-          return const Center(child: CircularProgressIndicator());
-        }
-        if (snapshot.hasError) {
-          return const Center(child: Text('Unable to load saved orders.'));
-        }
-        final orders = snapshot.data ?? [];
-        return ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text(
-              'Saved order history on this device',
-              style: ProfileStyle.text(12, color: ProfileStyle.secondary),
-            ),
-            const SizedBox(height: 16),
-            if (orders.isEmpty) const Text('No orders yet.'),
-            for (final order in orders)
-              Padding(
-                padding: const EdgeInsets.only(bottom: 16),
-                child: Material(
-                  color: Colors.white,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    side: const BorderSide(color: ProfileStyle.border),
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.all(16),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${order['product_name'] ?? 'Product'}',
-                          style: ProfileStyle.text(14, weight: 600),
-                        ),
-                        const SizedBox(height: 6),
-                        Text(
-                          '${_orderOption(order)} · Qty ${order['quantity'] ?? 1}',
-                          style: ProfileStyle.text(
-                            12,
-                            color: ProfileStyle.secondary,
+  Widget build(BuildContext context) {
+    final fromDrawer = widget.fromDrawer && widget.user != null;
+    final content = ProfileDetailScaffold(
+      embedded: fromDrawer,
+      title: fromDrawer ? 'My Purchases' : 'My Orders',
+      child: FutureBuilder<List<Map<String, dynamic>>>(
+        future: _orders,
+        builder: (context, snapshot) {
+          if (snapshot.connectionState != ConnectionState.done) {
+            return const Center(child: CircularProgressIndicator());
+          }
+          if (snapshot.hasError) {
+            return const Center(child: Text('Unable to load saved orders.'));
+          }
+          final orders = snapshot.data ?? [];
+          return ListView(
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text(
+                'Saved order history on this device',
+                style: ProfileStyle.text(12, color: ProfileStyle.secondary),
+              ),
+              const SizedBox(height: 16),
+              if (orders.isEmpty) const Text('No orders yet.'),
+              for (final order in orders)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 16),
+                  child: Material(
+                    color: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                      side: const BorderSide(color: ProfileStyle.border),
+                    ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            '${order['product_name'] ?? 'Product'}',
+                            style: ProfileStyle.text(14, weight: 600),
                           ),
-                        ),
-                        const SizedBox(height: 8),
-                        Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                          children: [
-                            Text(
-                              '₱${(double.tryParse('${order['total_price']}') ?? 0).toStringAsFixed(2)}',
-                              style: ProfileStyle.text(14, weight: 700),
+                          const SizedBox(height: 6),
+                          Text(
+                            '${_orderOption(order)} · Qty ${order['quantity'] ?? 1}',
+                            style: ProfileStyle.text(
+                              12,
+                              color: ProfileStyle.secondary,
                             ),
-                            if (order['fulfillment_method'] != null && '${order['fulfillment_method']}'.isNotEmpty)
+                          ),
+                          const SizedBox(height: 8),
+                          Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                            children: [
                               Text(
-                                '${order['fulfillment_method']}' == 'seller_delivery'
-                                    ? 'Seller Delivery'
-                                    : 'Customer Pickup',
-                                style: ProfileStyle.text(12, color: ProfileStyle.secondary, weight: 500),
+                                '₱${(double.tryParse('${order['total_price']}') ?? 0).toStringAsFixed(2)}',
+                                style: ProfileStyle.text(14, weight: 700),
                               ),
-                          ],
-                        ),
-                      ],
+                              if (order['fulfillment_method'] != null &&
+                                  '${order['fulfillment_method']}'.isNotEmpty)
+                                Text(
+                                  '${order['fulfillment_method']}' ==
+                                          'seller_delivery'
+                                      ? 'Seller Delivery'
+                                      : 'Customer Pickup',
+                                  style: ProfileStyle.text(
+                                    12,
+                                    color: ProfileStyle.secondary,
+                                    weight: 500,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ),
                     ),
                   ),
                 ),
-              ),
-          ],
-        );
-      },
-    ),
-  );
+            ],
+          );
+        },
+      ),
+    );
+    if (!fromDrawer) return content;
+    return DrawerPageScaffold(
+      title: 'My Purchases',
+      user: widget.user!,
+      onProfile: widget.onProfile,
+      onSearch: widget.onSearch,
+      onNotifications: widget.onNotifications,
+      body: content,
+    );
+  }
 }
 
 String _orderOption(Map<String, dynamic> order) {

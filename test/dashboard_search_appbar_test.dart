@@ -142,6 +142,26 @@ void main() {
         find.byKey(const ValueKey('seller-header-gradient')),
         findsOneWidget,
       );
+      final navyBlock = find.byKey(const ValueKey('seller-header-gradient'));
+      final background =
+          tester.widget<DecoratedBox>(navyBlock).decoration as BoxDecoration;
+      expect(background.color, const Color(0xFF1A1851));
+      expect(background.gradient, isNull);
+      expect(
+        tester.getRect(navyBlock).bottom,
+        closeTo(
+          tester
+                  .getRect(find.byKey(const ValueKey('dashboard-search-bar')))
+                  .bottom +
+              12,
+          0.1,
+        ),
+      );
+      expect(tester.getRect(tabs).top, tester.getRect(navyBlock).bottom);
+      expect(
+        tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
+        Colors.white,
+      );
       expect(find.byTooltip('Cart'), findsNothing);
       expect(
         tester

@@ -3,6 +3,19 @@ import 'package:campushub/module_app/models/product_item.dart';
 
 void main() {
   test(
+    'peso format matches the backend price_display on cards and details',
+    () {
+      expect(ProductItem.formatPeso(50), '₱50.00');
+      expect(ProductItem.formatPeso(49.5), '₱49.50');
+      expect(ProductItem.formatPeso(1250), '₱1,250.00');
+      expect(ProductItem.formatPeso(1234567.891), '₱1,234,567.89');
+      // Ranges use an en dash; the lowest amount is the base price.
+      expect(ProductItem.parsePriceLabel('₱50.00 – ₱80.00'), 50);
+      expect(ProductItem.parsePriceLabel('₱1,250.00'), 1250);
+    },
+  );
+
+  test(
     'mobile seller references retain their namespace alongside web owners',
     () {
       final mobile = ProductItem.fromJson({

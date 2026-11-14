@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:campushub/module_app/models/product_item.dart';
 import 'package:campushub/module_app/screens/home_page.dart';
 import 'package:campushub/module_app/screens/search_page.dart';
+import 'package:campushub/module_app/widgets/home/home_preview_cards.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:campushub/module_app/services/facility_service.dart';
 import 'package:flutter/material.dart';
@@ -10,6 +11,85 @@ import 'home_test_fixtures.dart';
 
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
+
+  Future<void> showServices(
+    WidgetTester tester,
+    HomeTestCatalog catalog,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: HomePage(
+            firstName: 'User',
+            showPromotionalBanners: false,
+            onMarketplace: () {},
+            onFacilities: () {},
+            onServices: () {},
+            onRefresh: () async {},
+            productBuilder: (product) => Text(product.name),
+            catalog: catalog,
+            loadProducts: () async => [],
+            loadFacilities: () async =>
+                const FacilityServiceResult(success: true),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    await tester.drag(
+      find.byKey(const PageStorageKey('home-scroll')),
+      const Offset(0, -1000),
+    );
+    await tester.pumpAndSettle();
+  }
+
+  testWidgets(
+    'empty services hide the whole section, other empty sections remain',
+    (tester) async {
+      await showServices(tester, HomeTestCatalog()..rows = []);
+      expect(find.text('Services'), findsNothing);
+      expect(find.text('No services are currently available.'), findsNothing);
+      expect(find.text('See All'), findsNWidgets(2));
+      expect(
+        find.text('No marketplace products are available right now.'),
+        findsOneWidget,
+      );
+      expect(find.text('No facilities are currently listed.'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets('one active service shows its title and catalog card', (
+    tester,
+  ) async {
+    await showServices(tester, HomeTestCatalog());
+    expect(find.text('Services'), findsOneWidget);
+    expect(find.text('Test Laboratory'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.widgetWithText(HomeSectionHeader, 'Services'),
+        matching: find.text('See All'),
+      ),
+      findsOneWidget,
+    );
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('services failure stays visible and Retry can reveal a service', (
+    tester,
+  ) async {
+    final catalog = HomeTestCatalog()..fail = true;
+    await showServices(tester, catalog);
+    expect(find.text('Services'), findsOneWidget);
+    expect(find.text('Unable to load services.'), findsOneWidget);
+    catalog.fail = false;
+    await tester.tap(find.text('Retry'));
+    await tester.pumpAndSettle();
+    expect(catalog.calls, 2);
+    expect(find.text('Test Laboratory'), findsOneWidget);
+    expect(find.text('Unable to load services.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
   testWidgets(
     'Home omits saved category highlights without removing catalogs',
     (tester) async {
@@ -111,17 +191,13 @@ void main() {
               .first,
         );
         expect(find.text('Facilities'), findsOneWidget);
-        await tester.scrollUntilVisible(
-          find.text('Services'),
-          180,
-          scrollable: find
-              .descendant(
-                of: find.byKey(const PageStorageKey('home-scroll')),
-                matching: find.byType(Scrollable),
-              )
-              .first,
+        await tester.drag(
+          find.byKey(const PageStorageKey('home-scroll')),
+          const Offset(0, -1200),
         );
-        expect(find.text('Services'), findsOneWidget);
+        await tester.pumpAndSettle();
+        expect(find.text('Services'), findsNothing);
+        expect(find.text('No services are currently available.'), findsNothing);
         expect(productCalls, 1);
         expect(facilityCalls, 1);
         expect(catalog.calls, 1);
@@ -212,9 +288,8 @@ void main() {
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
     expect(find.text('No facilities are currently listed.'), findsOneWidget);
-    await tester.ensureVisible(
-      find.text('No services are currently available.'),
-    );
+    expect(find.text('Services'), findsNothing);
+    expect(find.text('No services are currently available.'), findsNothing);
     expect(tester.takeException(), isNull);
   });
 }

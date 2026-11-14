@@ -110,7 +110,7 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
         _hovered ||
         _dragging ||
         MediaQuery.disableAnimationsOf(context) ||
-        !TickerMode.of(context) ||
+        !TickerMode.valuesOf(context).enabled ||
         ModalRoute.of(context)?.isCurrent == false) {
       return;
     }

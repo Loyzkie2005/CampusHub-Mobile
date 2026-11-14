@@ -210,6 +210,7 @@ class BookingScaffold extends StatelessWidget {
     this.backgroundColor = Colors.white,
     this.schedulePresentation = false,
     this.flatAppBar = false,
+    this.embedded = false,
   });
   final String title;
   final Widget child;
@@ -218,6 +219,7 @@ class BookingScaffold extends StatelessWidget {
   final Color backgroundColor;
   final bool schedulePresentation;
   final bool flatAppBar;
+  final bool embedded;
 
   @override
   Widget build(BuildContext context) {
@@ -226,6 +228,30 @@ class BookingScaffold extends StatelessWidget {
     final fontFamily = schedulePresentation
         ? 'Montserrat'
         : AppTypography.family;
+    final bottomBar = bottom == null
+        ? null
+        : DecoratedBox(
+            decoration: schedulePresentation
+                ? const BoxDecoration(color: Colors.white)
+                : const BoxDecoration(
+                    color: Colors.white,
+                    border: Border(top: BorderSide(color: bookingOutline)),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Color(0x0D1A1851),
+                        blurRadius: 12,
+                        offset: Offset(0, -3),
+                      ),
+                    ],
+                  ),
+            child: SafeArea(
+              top: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+                child: bottom,
+              ),
+            ),
+          );
     return Theme(
       data: baseTheme.copyWith(
         textTheme: baseTheme.textTheme.apply(fontFamily: fontFamily),
@@ -264,98 +290,84 @@ class BookingScaffold extends StatelessWidget {
           ),
         ),
       ),
-      child: Scaffold(
-        backgroundColor: backgroundColor,
-        appBar: AppBar(
-          leadingWidth: 56,
-          leading: useFlatAppBar
-              ? IconButton(
-                  tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-                  onPressed: () => Navigator.of(context).maybePop(),
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                )
-              : Padding(
-                  padding: const EdgeInsets.only(left: 14),
-                  child: Center(
-                    child: Material(
-                      color: bookingSurfaceLight,
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(11),
-                        side: const BorderSide(color: bookingOutline),
-                      ),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(11),
-                        onTap: () => Navigator.of(context).maybePop(),
-                        child: const SizedBox(
-                          width: 38,
-                          height: 38,
-                          child: Icon(
-                            Icons.arrow_back_ios_new_rounded,
-                            size: 16,
-                            color: bookingNavy,
+      child: embedded
+          ? bottomBar == null
+                ? child
+                : Column(
+                    children: [
+                      Expanded(child: child),
+                      bottomBar,
+                    ],
+                  )
+          : Scaffold(
+              backgroundColor: backgroundColor,
+              appBar: AppBar(
+                leadingWidth: 56,
+                leading: useFlatAppBar
+                    ? IconButton(
+                        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                        onPressed: () => Navigator.of(context).maybePop(),
+                        icon: const Icon(Icons.arrow_back_ios_new_rounded),
+                      )
+                    : Padding(
+                        padding: const EdgeInsets.only(left: 14),
+                        child: Center(
+                          child: Material(
+                            color: bookingSurfaceLight,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11),
+                              side: const BorderSide(color: bookingOutline),
+                            ),
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(11),
+                              onTap: () => Navigator.of(context).maybePop(),
+                              child: const SizedBox(
+                                width: 38,
+                                height: 38,
+                                child: Icon(
+                                  Icons.arrow_back_ios_new_rounded,
+                                  size: 16,
+                                  color: bookingNavy,
+                                ),
+                              ),
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                title: Text(
+                  title,
+                  style: TextStyle(
+                    fontFamily: fontFamily,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w600,
+                    fontVariations: schedulePresentation
+                        ? const [FontVariation('wght', 600)]
+                        : null,
+                    color: bookingNavy,
                   ),
                 ),
-          title: Text(
-            title,
-            style: TextStyle(
-              fontFamily: fontFamily,
-              fontSize: 17,
-              fontWeight: FontWeight.w600,
-              fontVariations: schedulePresentation
-                  ? const [FontVariation('wght', 600)]
-                  : null,
-              color: bookingNavy,
-            ),
-          ),
-          centerTitle: true,
-          backgroundColor: Colors.white,
-          foregroundColor: bookingNavy,
-          surfaceTintColor: Colors.transparent,
-          scrolledUnderElevation: 0,
-          elevation: useFlatAppBar ? 0 : null,
-          shape: useFlatAppBar
-              ? const Border()
-              : const Border(bottom: BorderSide(color: bookingOutline)),
-          actions: actions,
-        ),
-        body: SafeArea(
-          child: Align(
-            alignment: Alignment.topCenter,
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 620),
-              child: child,
-            ),
-          ),
-        ),
-        bottomNavigationBar: bottom == null
-            ? null
-            : DecoratedBox(
-                decoration: schedulePresentation
-                    ? const BoxDecoration(color: Colors.white)
-                    : const BoxDecoration(
-                        color: Colors.white,
-                        border: Border(top: BorderSide(color: bookingOutline)),
-                        boxShadow: [
-                          BoxShadow(
-                            color: Color(0x0D1A1851),
-                            blurRadius: 12,
-                            offset: Offset(0, -3),
-                          ),
-                        ],
-                      ),
-                child: SafeArea(
-                  top: false,
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
-                    child: bottom,
+                centerTitle: true,
+                backgroundColor: Colors.white,
+                foregroundColor: bookingNavy,
+                surfaceTintColor: Colors.transparent,
+                scrolledUnderElevation: 0,
+                elevation: useFlatAppBar ? 0 : null,
+                shape: useFlatAppBar
+                    ? const Border()
+                    : const Border(bottom: BorderSide(color: bookingOutline)),
+                actions: actions,
+              ),
+              body: SafeArea(
+                child: Align(
+                  alignment: Alignment.topCenter,
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 620),
+                    child: child,
                   ),
                 ),
               ),
-      ),
+              bottomNavigationBar: bottomBar,
+            ),
     );
   }
 }

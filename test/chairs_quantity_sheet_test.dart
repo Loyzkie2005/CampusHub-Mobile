@@ -144,7 +144,7 @@ void main() {
       expect(confirmStyle.shape!.resolve({}), isA<StadiumBorder>());
       expect(
         confirmStyle.backgroundColor!.resolve({}),
-        const Color(0xFFFCB316),
+        const Color(0xFFFCB315),
       );
       await save(tester, 'chairs-compact-default');
       await tester.enterText(input, '2');

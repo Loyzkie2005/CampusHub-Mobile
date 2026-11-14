@@ -31,6 +31,12 @@ abstract class HomeAppColors {
   static const Color mutedText = Color(0xFF64748B);
   static const Color border = Color(0xFFE2E8F0);
   static const Color cardBorder = border;
+  static const Color ink = Color(0xFF17172A);
+  static const Color bundleLight = Color(0xFFF7F8FC);
+  static const Color bundleDivider = Color(0xFFEEF0F8);
+  static const Color bundleGold = Color(0xFFFCB315);
+  static const Color bundleGoldBrown = Color(0xFF6B4A00);
+  static const Color bundlePaleGold = Color(0xFFFEF3D6);
 
   // Status Colors
   static const Color success = Color(0xFF16A34A);
@@ -38,6 +44,15 @@ abstract class HomeAppColors {
   static const Color warning = Color(0xFFD97706);
   static const Color warningBg = Color(0xFFFFF7E6);
   static const Color error = Color(0xFFDC2626);
+
+  // Sales comparisons keep arithmetic direction separate from performance.
+  static const Color trendPositive = Color(0xFF0F6E56);
+  static const Color trendPositiveBg = Color(0xFFE1F5EE);
+  static const Color trendNegative = Color(0xFF993C1D);
+  static const Color trendNegativeBg = Color(0xFFFAECE7);
+  static const Color trendNeutral = Color(0xFF1A1851);
+  static const Color trendNeutralBg = Color(0xFFEEF0F8);
+  static const Color todoAttentionText = Color(0xFF4A3300);
 }
 
 /// Institutional Section Header for Home Dashboard
@@ -163,15 +178,20 @@ class MarketplacePreviewCard extends StatelessWidget {
     super.key,
     required this.product,
     this.width = 158.0,
+    this.viewerRef,
   });
 
   final ProductItem product;
   final double width;
+  final String? viewerRef;
+
+  bool get _isOwn => viewerRef != null && product.sellerRef == viewerRef;
 
   String get _favoriteKey =>
       favoriteKeyForProduct(id: product.id, name: product.name);
 
   Future<void> _handleQuickAdd(BuildContext context) async {
+    if (_isOwn) return;
     if (!product.isPurchasable) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -313,36 +333,46 @@ class MarketplacePreviewCard extends StatelessWidget {
                       ),
                       const SizedBox(height: 3),
                     ],
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            product.seller,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: InterTypography.text(
-                              color: HomeAppColors.secondaryText,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w400,
-                            ),
-                          ),
+                    // Own product: the chip replaces the seller name (the
+                    // viewer is the seller), so nothing gets cut off.
+                    if (_isOwn)
+                      Align(
+                        alignment: Alignment.centerLeft,
+                        child: OwnProductChip(
+                          key: ValueKey('product-own-${product.id}'),
                         ),
-                        if (product.isPurchasable)
-                          IconButton(
-                            tooltip: 'Add to cart',
-                            onPressed: () => _handleQuickAdd(context),
-                            constraints: const BoxConstraints(
-                              minWidth: 48,
-                              minHeight: 48,
-                            ),
-                            icon: const Icon(
-                              Icons.add_shopping_cart_rounded,
-                              size: 18,
-                              color: HomeAppColors.navy,
+                      )
+                    else
+                      Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              product.seller,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: InterTypography.text(
+                                color: HomeAppColors.ink,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w400,
+                              ),
                             ),
                           ),
-                      ],
-                    ),
+                          if (product.isPurchasable)
+                            IconButton(
+                              tooltip: 'Add to cart',
+                              onPressed: () => _handleQuickAdd(context),
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              icon: const Icon(
+                                Icons.add_shopping_cart_rounded,
+                                size: 18,
+                                color: HomeAppColors.navy,
+                              ),
+                            ),
+                        ],
+                      ),
                   ],
                 ),
               ),
@@ -352,6 +382,30 @@ class MarketplacePreviewCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// "Your product" label shown on the viewer's own product cards instead of
+/// the seller name and the add-to-cart button.
+class OwnProductChip extends StatelessWidget {
+  const OwnProductChip({super.key});
+
+  @override
+  Widget build(BuildContext context) => Container(
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: HomeAppColors.bundleDivider,
+      borderRadius: BorderRadius.circular(999),
+    ),
+    child: Text(
+      'Your product',
+      maxLines: 1,
+      style: InterTypography.text(
+        color: HomeAppColors.navy,
+        fontSize: 11,
+        fontWeight: FontWeight.w600,
+      ),
+    ),
+  );
 }
 
 /// Home and listing share the same facility presentation and detail destination.

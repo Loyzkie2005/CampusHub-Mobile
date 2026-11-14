@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../theme/app_typography.dart';
 import '../theme/marketplace_colors.dart';
 import 'package:lucide_icons/lucide_icons.dart';
@@ -12,11 +13,17 @@ import '../services/chat_service.dart';
 import '../services/favorite_service.dart';
 import '../services/product_service.dart';
 import '../services/product_ownership.dart';
+import '../session/session_service.dart';
 import '../widgets/add_to_cart_feedback.dart';
+import '../widgets/home/home_preview_cards.dart' show HomeAppColors;
+import '../widgets/marketplace/marketplace_category_bar.dart'
+    show MarketplaceEdgeFade;
+import '../widgets/navigation/seller_drawer.dart' show SellerDestination;
 import '../widgets/product_image.dart';
 import 'cart_screen.dart';
 import 'checkout_screen.dart';
 import 'messages_screen.dart';
+import 'seller_dashboard_page.dart';
 
 class ProductDetailsScreen extends StatefulWidget {
   const ProductDetailsScreen({
@@ -217,9 +224,19 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       limit: 8,
     );
     if (!mounted) return;
+    // Leave out the product being viewed and the viewer's own listings.
     final items = rows
         .map((row) => ProductItem.fromJson(row))
         .where((p) => p.id == null || p.id != widget.id)
+        .where(
+          (p) =>
+              ownsProduct(
+                _viewerId,
+                sellerRef: p.sellerRef,
+                sellerId: p.sellerId,
+              ) !=
+              true,
+        )
         .toList();
     setState(() => _relatedProducts = items);
   }
@@ -394,11 +411,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     if (selection != null) unawaited(_addSelectionToCart(selection));
   }
 
-  double _parsePriceLabel(String label) {
-    final firstSegment = label.split(RegExp(r'[â€“\-]')).first;
-    final cleaned = firstSegment.replaceAll(RegExp(r'[^0-9.]'), '');
-    return double.tryParse(cleaned) ?? 0;
-  }
+  // Shared with ProductItem.basePrice so "₱50.00 – ₱80.00" reads as 50.
+  double _parsePriceLabel(String label) => ProductItem.parsePriceLabel(label);
 
   void _openCheckout(BuySelection selection) {
     if (!_canInteract) return;
@@ -428,10 +442,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     );
   }
 
-  String _formatPriceDisplay() {
-    final value = _unitPrice;
-    return '\u20b1${value.toStringAsFixed(value.truncateToDouble() == value ? 0 : 2)}';
-  }
+  // Same format as the product cards: \u20b150.00 (never \u20b150).
+  String _formatPriceDisplay() => ProductItem.formatPeso(_unitPrice);
 
   String? get _listingBadge {
     if (_ownsProduct == true || !widget.isPurchasable) return null;
@@ -480,6 +492,28 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         context,
       ).showSnackBar(SnackBar(content: Text(error.toString())));
     }
+  }
+
+  /// Owner "Edit Product". The mobile app has no product edit form yet, so this
+  /// opens the existing seller workspace on My Products, where the seller
+  /// manages their listings (details, inventory). Django still enforces access.
+  Future<void> _openSellerProducts() async {
+    final user = await SessionService.loadUser();
+    if (!mounted || user == null) return;
+    final navigator = Navigator.of(context);
+    final detailsRoute = ModalRoute.of(context);
+    await navigator.push(
+      MaterialPageRoute<void>(
+        settings: const RouteSettings(name: '/seller/products'),
+        builder: (_) => SellerDashboardPage(
+          user: user,
+          initialDestination: SellerDestination.products,
+          onBackToCampusHub: () => navigator.popUntil(
+            (route) => route == detailsRoute || route.isFirst,
+          ),
+        ),
+      ),
+    );
   }
 
   @override
@@ -558,20 +592,29 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                       ),
                       const SizedBox(width: 12),
                     ],
-              flexibleSpace: FlexibleSpaceBar(
-                background: _ProductHeroImage(
+              // Dark status bar icons: the bar is white when collapsed, and the
+              // photo starts below the status bar on a light backdrop.
+              systemOverlayStyle: SystemUiOverlayStyle.dark.copyWith(
+                statusBarColor: Colors.transparent,
+              ),
+              flexibleSpace: _ProductHeaderSpace(
+                name: widget.name,
+                // Back button (64) on the left; cart + favorite on the right.
+                titleEndInset: _canInteract ? 128 : 16,
+                images: displayImages,
+                currentIndex: selectedImageIndex,
+                onImageSelected: _selectImage,
+                hero: _ProductHeroImage(
                   images: displayImages,
-                  currentIndex: selectedImageIndex,
                   controller: _imagePageController,
                   onPageChanged: _onImagePageChanged,
-                  onImageSelected: _selectImage,
                 ),
               ),
             ),
             if (_ownsProduct == true && widget.approvalStatus.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 4),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -634,7 +677,11 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             ),
           ],
         ),
-        bottomNavigationBar: !_canInteract
+        // Owner: a note + Edit Product instead of cart/Buy Now. Unknown
+        // ownership (not signed in yet) still shows no actions at all.
+        bottomNavigationBar: _ownsProduct == true
+            ? _OwnerBottomBar(onEdit: _openSellerProducts)
+            : !_canInteract
             ? null
             : _ProductBottomBar(
                 canPurchase: canPurchase,
@@ -667,110 +714,224 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   }
 }
 
-class _ProductHeroImage extends StatelessWidget {
-  const _ProductHeroImage({
+/// The photo and overlay dots collapse above the normally scrolling content.
+/// Only the existing toolbar title and divider remain when fully collapsed.
+class _ProductHeaderSpace extends StatelessWidget {
+  const _ProductHeaderSpace({
+    required this.name,
+    required this.titleEndInset,
     required this.images,
     required this.currentIndex,
-    required this.controller,
-    required this.onPageChanged,
     required this.onImageSelected,
+    required this.hero,
   });
 
+  final String name;
+  final double titleEndInset;
   final List<String> images;
   final int currentIndex;
-  final PageController controller;
-  final ValueChanged<int> onPageChanged;
   final ValueChanged<int> onImageSelected;
-
-  // Share the expanded header's geometry with the actual photo/pagination.
-  static double heightFor(double width, int imageCount) =>
-      width.clamp(240.0, 320.0) + (imageCount > 1 ? 48 : 16);
+  final Widget hero;
 
   @override
   Widget build(BuildContext context) {
-    final indicatorCount = images.length;
-    return ColoredBox(
-      color: Colors.white,
-      child: SizedBox(
-        height: heightFor(MediaQuery.sizeOf(context).width, images.length),
-        width: double.infinity,
-        child: Column(
-          children: [
-            Expanded(
-              child: Container(
-                color: ProductDetailsColors.softNavy,
-                child: PageView.builder(
-                  controller: controller,
-                  itemCount: images.length,
-                  onPageChanged: onPageChanged,
-                  itemBuilder: (context, index) => Semantics(
-                    image: true,
-                    label: 'Product photo ${index + 1} of ${images.length}',
-                    child: ProductImage(
-                      imageUrl: images[index],
-                      backgroundColor: Colors.transparent,
-                      fallbackIcon: LucideIcons.image,
-                      fallbackColor: ProductDetailsColors.navy,
-                      fit: BoxFit.contain,
+    // Rebuilt by SliverAppBar whenever the header height changes.
+    final settings = context
+        .dependOnInheritedWidgetOfExactType<FlexibleSpaceBarSettings>();
+    final range = settings == null
+        ? 0.0
+        : settings.maxExtent - settings.minExtent;
+    // 0 = fully expanded, 1 = fully collapsed.
+    final progress = settings == null || range <= 0
+        ? 0.0
+        : ((settings.maxExtent - settings.currentExtent) / range).clamp(
+            0.0,
+            1.0,
+          );
+    // The name and divider fade in over the last 20% of the collapse.
+    final collapsedOpacity = ((progress - 0.8) / 0.2).clamp(0.0, 1.0);
+    // Image dots fade out early so they never sit on the toolbar buttons.
+    final dotsOpacity = (1 - progress * 2.5).clamp(0.0, 1.0);
+    return Stack(
+      key: const ValueKey('product-header-space'),
+      fit: StackFit.expand,
+      children: [
+        FlexibleSpaceBar(background: hero),
+        if (images.length > 1)
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 0,
+            child: _ProductImageIndicators(
+              images: images,
+              currentIndex: currentIndex,
+              onImageSelected: onImageSelected,
+              dotsOpacity: dotsOpacity,
+            ),
+          ),
+        // Built only once it starts fading in, so the expanded page has a
+        // single product-name Text (the heading).
+        if (collapsedOpacity > 0)
+          Positioned(
+            left: 68,
+            right: titleEndInset,
+            top: MediaQuery.paddingOf(context).top,
+            height: kToolbarHeight,
+            // The full name is already announced by the page heading.
+            child: IgnorePointer(
+              child: ExcludeSemantics(
+                child: Opacity(
+                  key: const ValueKey('product-collapsed-title'),
+                  opacity: collapsedOpacity,
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: InterTypography.text(
+                        color: HomeAppColors.navy,
+                        fontSize: 16,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ),
                 ),
               ),
             ),
-            if (indicatorCount > 1)
-              SizedBox(
-                key: const ValueKey('product-image-indicators'),
-                height: 48,
-                child: Center(
-                  child: SingleChildScrollView(
-                    scrollDirection: Axis.horizontal,
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: List.generate(indicatorCount, (index) {
-                        final isActive = index == currentIndex;
-                        return Semantics(
-                          label:
-                              'Product image ${index + 1} of $indicatorCount',
-                          selected: isActive,
-                          child: InkWell(
-                            onTap: images.length > 1
-                                ? () => onImageSelected(index)
-                                : null,
-                            borderRadius: BorderRadius.circular(12),
-                            child: SizedBox(
-                              width: 48,
-                              height: 48,
-                              child: Center(
-                                child: AnimatedContainer(
-                                  duration:
-                                      MediaQuery.disableAnimationsOf(context)
-                                      ? Duration.zero
-                                      : const Duration(milliseconds: 180),
-                                  width: isActive ? 18 : 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    color: isActive
-                                        ? ProductDetailsColors.navy
-                                        : const Color(0xFFD0D5DD),
-                                    borderRadius: BorderRadius.circular(99),
-                                  ),
+          ),
+        Positioned(
+          left: 0,
+          right: 0,
+          bottom: 0,
+          height: 0.5,
+          child: Opacity(
+            key: const ValueKey('product-collapsed-divider'),
+            opacity: collapsedOpacity,
+            child: const ColoredBox(color: HomeAppColors.border),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Small dots over the photo, retaining 48dp tap targets and image semantics.
+class _ProductImageIndicators extends StatelessWidget {
+  const _ProductImageIndicators({
+    required this.images,
+    required this.currentIndex,
+    required this.onImageSelected,
+    required this.dotsOpacity,
+  });
+
+  final List<String> images;
+  final int currentIndex;
+  final ValueChanged<int> onImageSelected;
+  final double dotsOpacity;
+
+  @override
+  Widget build(BuildContext context) {
+    final indicatorCount = images.length;
+    return IgnorePointer(
+      ignoring: dotsOpacity == 0,
+      child: Opacity(
+        key: const ValueKey('product-image-indicators'),
+        opacity: dotsOpacity,
+        child: Center(
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: List.generate(indicatorCount, (index) {
+                final isActive = index == currentIndex;
+                return Semantics(
+                  label: 'Product image ${index + 1} of $indicatorCount',
+                  selected: isActive,
+                  child: InkWell(
+                    onTap: () => onImageSelected(index),
+                    borderRadius: BorderRadius.circular(12),
+                    child: SizedBox(
+                      width: 48,
+                      height: 48,
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Padding(
+                          padding: const EdgeInsets.only(bottom: 12),
+                          child: AnimatedContainer(
+                            key: ValueKey('product-image-dot-$index'),
+                            duration: MediaQuery.disableAnimationsOf(context)
+                                ? Duration.zero
+                                : const Duration(milliseconds: 180),
+                            width: 6,
+                            height: 6,
+                            decoration: BoxDecoration(
+                              color: isActive
+                                  ? HomeAppColors.navy
+                                  : HomeAppColors.white,
+                              shape: BoxShape.circle,
+                              boxShadow: const [
+                                BoxShadow(
+                                  color: Color(0x33000000),
+                                  blurRadius: 2,
+                                  offset: Offset(0, 1),
                                 ),
-                              ),
+                              ],
                             ),
                           ),
-                        );
-                      }),
+                        ),
+                      ),
                     ),
                   ),
-                ),
-              )
-            else
-              const SizedBox(height: 16),
-          ],
+                );
+              }),
+            ),
+          ),
         ),
       ),
     );
   }
+}
+
+/// Swipeable photos below the status bar, without a sheet edge or overlap.
+class _ProductHeroImage extends StatelessWidget {
+  const _ProductHeroImage({
+    required this.images,
+    required this.controller,
+    required this.onPageChanged,
+  });
+
+  final List<String> images;
+  final PageController controller;
+  final ValueChanged<int> onPageChanged;
+
+  // Multiple photos retain room for the overlay's 48dp pagination targets.
+  static double heightFor(double width, int imageCount) =>
+      width.clamp(240.0, 320.0) + (imageCount > 1 ? 48 : 0);
+
+  @override
+  Widget build(BuildContext context) => ColoredBox(
+    color: ProductDetailsColors.softNavy,
+    child: Padding(
+      padding: EdgeInsets.only(top: MediaQuery.paddingOf(context).top),
+      child: PageView.builder(
+        controller: controller,
+        itemCount: images.length,
+        onPageChanged: onPageChanged,
+        itemBuilder: (context, index) => Semantics(
+          image: true,
+          label: 'Product photo ${index + 1} of ${images.length}',
+          child: ProductImage(
+            imageUrl: images[index],
+            backgroundColor: Colors.transparent,
+            fallbackIcon: LucideIcons.image,
+            fallbackColor: ProductDetailsColors.navy,
+            fit: BoxFit.contain,
+          ),
+        ),
+      ),
+    ),
+  );
 }
 
 /// Shared 48dp circular controls for header and image favorite action.
@@ -922,7 +1083,7 @@ class _ProductInfoContainer extends StatelessWidget {
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 660),
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(20, 0, 20, 24),
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 24),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -942,7 +1103,7 @@ class _ProductInfoContainer extends StatelessWidget {
                       Text(
                         category.trim(),
                         style: AppTypography.text(
-                          color: ProductDetailsColors.muted,
+                          color: HomeAppColors.ink,
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
                         ),
@@ -961,7 +1122,7 @@ class _ProductInfoContainer extends StatelessWidget {
                       Text(
                         '$soldCount sold',
                         style: AppTypography.text(
-                          color: ProductDetailsColors.muted,
+                          color: HomeAppColors.ink,
                           fontSize: 12,
                           fontWeight: FontWeight.w400,
                         ),
@@ -1181,7 +1342,7 @@ class _ProductDescription extends StatelessWidget {
         description.isEmpty ? 'No description provided.' : description,
         key: const ValueKey('product-description-text'),
         style: AppTypography.text(
-          color: const Color(0xFF667085),
+          color: HomeAppColors.ink,
           fontSize: 14,
           fontWeight: FontWeight.w400,
           height: 1.5,
@@ -1529,7 +1690,7 @@ class _DetailLine extends StatelessWidget {
             child: Text(
               label,
               style: AppTypography.text(
-                color: const Color(0xFF667085),
+                color: HomeAppColors.ink,
                 fontSize: 12,
                 fontWeight: FontWeight.w400,
               ),
@@ -1638,7 +1799,7 @@ class _SellerIdentity extends StatelessWidget {
                           online ? 'Online' : 'Offline',
                           key: const ValueKey('product-seller-status'),
                           style: AppTypography.text(
-                            color: const Color(0xFF667085),
+                            color: HomeAppColors.ink,
                             fontSize: 12,
                             fontWeight: FontWeight.w400,
                           ),
@@ -1761,6 +1922,83 @@ class _ProductBottomBar extends StatelessWidget {
                       cart,
                       const SizedBox(width: 12),
                       Expanded(child: buy),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Owner view of the bottom bar: buyers' cart and Buy Now are replaced by a
+/// short note and the Edit Product action.
+class _OwnerBottomBar extends StatelessWidget {
+  const _OwnerBottomBar({required this.onEdit});
+
+  final VoidCallback onEdit;
+
+  @override
+  Widget build(BuildContext context) {
+    final largeText = MediaQuery.textScalerOf(context).scale(14) > 20;
+    final note = Row(
+      key: const ValueKey('product-owner-note'),
+      children: [
+        const Icon(LucideIcons.info, size: 18, color: HomeAppColors.navy),
+        const SizedBox(width: 8),
+        Flexible(
+          child: Text(
+            'This is your product',
+            style: InterTypography.text(
+              color: HomeAppColors.ink,
+              fontSize: 14,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
+    final edit = ElevatedButton.icon(
+      key: const ValueKey('product-owner-edit-button'),
+      onPressed: onEdit,
+      icon: const Icon(LucideIcons.edit3, size: 18),
+      label: const Text('Edit Product'),
+      style: ElevatedButton.styleFrom(
+        backgroundColor: HomeAppColors.navy,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        minimumSize: const Size(0, 52),
+        shape: const StadiumBorder(),
+        textStyle: InterTypography.text(
+          fontSize: 14,
+          fontWeight: FontWeight.w600,
+        ),
+        padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+      ),
+    );
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        top: false,
+        minimum: const EdgeInsets.fromLTRB(16, 10, 16, 10),
+        child: Center(
+          heightFactor: 1,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 620),
+            child: largeText
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [note, const SizedBox(height: 8), edit],
+                  )
+                : Row(
+                    children: [
+                      Expanded(child: note),
+                      const SizedBox(width: 12),
+                      edit,
                     ],
                   ),
           ),
@@ -1899,7 +2137,7 @@ class _ProductReviewSummary extends StatelessWidget {
                     label,
                     key: const ValueKey('product-rating-value'),
                     style: AppTypography.text(
-                      color: ProductDetailsColors.muted,
+                      color: HomeAppColors.ink,
                       fontSize: 12,
                       fontWeight: rating == null
                           ? FontWeight.w400
@@ -2022,7 +2260,7 @@ class _ProductReviewsSection extends StatelessWidget {
           style: AppTypography.text(
             fontSize: 13,
             height: 1.5,
-            color: const Color(0xFF667085),
+            color: HomeAppColors.ink,
           ),
         ),
       ],
@@ -2062,7 +2300,7 @@ class _YouMayAlsoLikeSection extends StatelessWidget {
             style: AppTypography.text(
               fontSize: 13,
               height: 1.5,
-              color: const Color(0xFF667085),
+              color: HomeAppColors.ink,
             ),
           )
         else
@@ -2072,18 +2310,25 @@ class _YouMayAlsoLikeSection extends StatelessWidget {
                 MediaQuery.textScalerOf(context).scale(12) * 2.5 +
                 MediaQuery.textScalerOf(context).scale(13) * 1.5,
             width: double.infinity,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: products.length,
-              separatorBuilder: (_, _) => const SizedBox(width: 12),
-              itemBuilder: (context, index) {
-                final product = products[index];
-                return _RelatedProductCard(
-                  product: product,
-                  onTap: () => onTap(product),
-                  viewerId: viewerId,
-                );
-              },
+            // Same 24px right-edge fade as the Marketplace chip row; the end
+            // padding lets the last card scroll clear of the fade.
+            child: MarketplaceEdgeFade(
+              key: const ValueKey('product-related-fade'),
+              showStart: false,
+              child: ListView.separated(
+                padding: const EdgeInsets.only(right: 24),
+                scrollDirection: Axis.horizontal,
+                itemCount: products.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 12),
+                itemBuilder: (context, index) {
+                  final product = products[index];
+                  return _RelatedProductCard(
+                    product: product,
+                    onTap: () => onTap(product),
+                    viewerId: viewerId,
+                  );
+                },
+              ),
             ),
           ),
       ],

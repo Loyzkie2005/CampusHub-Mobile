@@ -12,7 +12,9 @@ import 'package:campushub/module_app/services/seller_application_service.dart';
 import 'package:campushub/module_app/session/session_service.dart';
 import 'package:campushub/module_app/widgets/navigation/floating_bottom_navbar.dart';
 import 'package:campushub/module_app/widgets/navigation/header_profile_button.dart';
+import 'package:campushub/module_app/widgets/navigation/drawer_page_scaffold.dart';
 import 'package:campushub/module_app/widgets/home/campus_home_banners.dart';
+import 'package:campushub/module_app/widgets/seller/seller_shop_card.dart';
 import 'package:campushub/module_app/screens/search_page.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:flutter/material.dart';
@@ -27,6 +29,12 @@ import 'seller_test_fixtures.dart';
 
 // Only test fixtures; production approval always comes from Django.
 class HomeAccessService extends SellerApplicationService {
+  @override
+  Future<Map<String, dynamic>> recommendations(String source) async => {
+    'source': source,
+    'rows': <Map<String, dynamic>>[],
+    'error': false,
+  };
   String state = 'none';
   bool fail = false, malformed = false;
   int reads = 0, workspaceReads = 0;
@@ -226,9 +234,7 @@ void main() {
         expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(48));
       }
       expect(
-        tester
-            .getRect(find.byKey(const ValueKey('seller-sales-overview-header')))
-            .top,
+        tester.getRect(find.byType(SellerShopCard)).top,
         closeTo(tester.getRect(header).bottom + 8, 1),
       );
       final semantics = tester.ensureSemantics();
@@ -258,20 +264,20 @@ void main() {
       expect(shell.isDrawerOpen, isTrue);
       final drawer = find.byType(CampusHubDrawer);
       expect(tester.widget<CampusHubDrawer>(drawer).sellerApproved, isTrue);
-      final overview = find.byKey(const ValueKey('seller-menu-overview'));
+      final homeMenu = find.byKey(const ValueKey('seller-menu-home'));
       await tester.scrollUntilVisible(
-        overview,
+        homeMenu,
         200,
         scrollable: find
             .descendant(of: drawer, matching: find.byType(Scrollable))
             .first,
       );
       await tester.pumpAndSettle();
-      expect(overview.hitTestable(), findsOneWidget);
-      await tester.tap(overview);
+      expect(homeMenu.hitTestable(), findsOneWidget);
+      await tester.tap(homeMenu);
       await tester.pumpAndSettle();
       expect(shell.isDrawerOpen, isFalse);
-      expect(find.text('Sales Overview'), findsOneWidget);
+      expect(find.byType(SellerShopCard), findsOneWidget);
       await tester.tap(search);
       await tester.pumpAndSettle();
       expect(find.byType(SearchPage), findsOneWidget);
@@ -305,20 +311,27 @@ void main() {
           find.byKey(const ValueKey('seller-header-gradient')),
           findsOneWidget,
         );
-        final gradient =
+        final background =
             tester
                     .widget<DecoratedBox>(
                       find.byKey(const ValueKey('seller-header-gradient')),
                     )
                     .decoration
                 as BoxDecoration;
-        expect((gradient.gradient! as LinearGradient).stops, [
-          0,
-          .12,
-          .3,
-          .55,
-          1,
-        ]);
+        expect(background.gradient, isNull);
+        expect(background.color, const Color(0xFF1A1851));
+        expect(
+          background.borderRadius,
+          const BorderRadius.vertical(bottom: Radius.circular(20)),
+        );
+        expect(
+          tester.getRect(find.byKey(const ValueKey('seller-header-gradient'))),
+          tester.getRect(header),
+        );
+        expect(
+          tester.getRect(header).bottom,
+          closeTo(tester.getRect(search).bottom + 12, 0.1),
+        );
         expect(
           find.byKey(const ValueKey('header-profile-outline')),
           findsOneWidget,
@@ -350,7 +363,7 @@ void main() {
   }
 
   for (final (width, scale) in [(280.0, 2.0), (390.0, 1.0), (768.0, 1.0)]) {
-    testWidgets('seller banner follows Sales Trend at $width / $scale', (
+    testWidgets('seller banner follows shop card at $width / $scale', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 844);
@@ -373,26 +386,25 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
+      final shopCard = find.byType(SellerShopCard);
       final banner = find.byKey(const ValueKey('home-campus-banners'));
-      final inventory = find.text('Inventory Alerts');
-      final suggestions = find.text('Suggested Product Bundles');
-      final salesTrend = find.text('Sales Trend');
+      expect(shopCard, findsOneWidget);
+      expect(find.byType(SellerDashboardPage), findsNothing);
+      final scrollable = find
+          .descendant(
+            of: find.byKey(const PageStorageKey('home-scroll')),
+            matching: find.byType(Scrollable),
+          )
+          .first;
+      final position = tester.state<ScrollableState>(scrollable).position;
+      final shopCardDocBottom =
+          position.pixels + tester.getRect(shopCard).bottom;
+      await tester.scrollUntilVisible(banner, 200, scrollable: scrollable);
+      await tester.pumpAndSettle();
       expect(banner, findsOneWidget);
       expect(
-        find.descendant(of: find.byType(SellerDashboardPage), matching: banner),
-        findsOneWidget,
-      );
-      expect(
-        tester.getRect(inventory).top,
-        greaterThan(tester.getRect(suggestions).bottom),
-      );
-      expect(
-        tester.getRect(salesTrend).top,
-        greaterThan(tester.getRect(inventory).bottom),
-      );
-      expect(
-        tester.getRect(banner).top,
-        greaterThan(tester.getRect(salesTrend).bottom),
+        position.pixels + tester.getRect(banner).top,
+        greaterThan(shopCardDocBottom),
       );
       await Scrollable.ensureVisible(tester.element(banner), alignment: .5);
       await tester.pumpAndSettle();
@@ -462,10 +474,9 @@ void main() {
       expect(find.text('View Services'), findsNothing);
       expect(find.text('Seller Dashboard'), findsNothing);
       expect(find.text('Quick Actions'), findsNothing);
+      expect(find.text('Sales Overview'), findsNothing);
       expect(
-        tester
-            .getRect(find.byKey(const ValueKey('seller-sales-overview-header')))
-            .top,
+        tester.getRect(find.byType(SellerShopCard)).top,
         closeTo(
           tester
                   .getRect(find.byKey(const ValueKey('dashboard-brand-header')))
@@ -474,7 +485,7 @@ void main() {
           1,
         ),
       );
-      final sellerState = tester.state(find.byType(SellerDashboardPage));
+      final cardState = tester.state(find.byType(SellerShopCard));
       final initialStatusReads = service.reads;
       final scrollable = find
           .descendant(
@@ -490,7 +501,7 @@ void main() {
       await tester.scrollUntilVisible(services, 450, scrollable: scrollable);
       await tester.pumpAndSettle();
       final belowSeller = position.pixels;
-      expect(belowSeller, greaterThan(500));
+      expect(belowSeller, greaterThan(200));
       expect(service.workspaceReads, 1);
       await tester.drag(scrollable, const Offset(0, 120));
       await tester.pumpAndSettle();
@@ -501,20 +512,14 @@ void main() {
         allOf(lessThan(belowSeller), greaterThanOrEqualTo(belowSeller - 120)),
       );
       await tester.scrollUntilVisible(
-        find.text('Sales Overview'),
+        find.byType(SellerShopCard),
         -350,
         scrollable: scrollable,
       );
       await tester.pumpAndSettle();
       expect(service.workspaceReads, 1);
-      expect(tester.state(find.byType(SellerDashboardPage)), same(sellerState));
+      expect(tester.state(find.byType(SellerShopCard)), same(cardState));
       expect(service.reads, initialStatusReads);
-      await tester.scrollUntilVisible(
-        find.text('Sales Overview'),
-        -350,
-        scrollable: scrollable,
-      );
-      await tester.pumpAndSettle();
       position.jumpTo(position.minScrollExtent);
       await tester.pumpAndSettle();
       await tester.dragFrom(
@@ -524,7 +529,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(service.workspaceReads, 2);
       expect(service.reads, greaterThan(initialStatusReads));
-      expect(tester.state(find.byType(SellerDashboardPage)), same(sellerState));
+      expect(tester.state(find.byType(SellerShopCard)), same(cardState));
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     },
@@ -540,7 +545,7 @@ void main() {
         final service = HomeAccessService()..state = 'approved';
         await tester.pumpWidget(MaterialApp(home: home(service)));
         await tester.pumpAndSettle();
-        final sellerState = tester.state(find.byType(SellerDashboardPage));
+        final cardState = tester.state(find.byType(SellerShopCard));
         final initialReads = service.reads;
         final scrollable = find
             .descendant(
@@ -559,7 +564,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         final offset = position.pixels;
-        expect(offset, greaterThan(500));
+        expect(offset, greaterThan(200));
         if (trigger == 'return to Home') {
           await tester.tap(find.byKey(const ValueKey('navbar-item-2')));
           await tester.pumpAndSettle();
@@ -577,16 +582,13 @@ void main() {
         expect(service.reads, initialReads + 1);
         expect(position.pixels, closeTo(offset, 1));
         await tester.scrollUntilVisible(
-          find.text('Sales Overview'),
+          find.byType(SellerShopCard),
           -350,
           scrollable: scrollable,
         );
         await tester.pumpAndSettle();
-        expect(
-          tester.state(find.byType(SellerDashboardPage)),
-          same(sellerState),
-        );
-        expect(find.text('Sales Overview'), findsOneWidget);
+        expect(tester.state(find.byType(SellerShopCard)), same(cardState));
+        expect(find.byType(SellerShopCard), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
@@ -617,9 +619,7 @@ void main() {
                   .selected,
               isNull,
             );
-            await tester.tap(
-              find.byKey(const ValueKey('seller-menu-overview')),
-            );
+            await tester.tap(find.byKey(const ValueKey('seller-menu-home')));
             await tester.pumpAndSettle();
             expect(shell.isDrawerOpen, isFalse);
             expect(tester.state(find.byType(DashboardScreen)), same(dashboard));
@@ -633,7 +633,7 @@ void main() {
             );
             expect(find.text('Welcome Back,'), findsOneWidget);
             expect(
-              find.byKey(const ValueKey('home-seller-sections')),
+              find.byType(SellerShopCard),
               seller ? findsOneWidget : findsNothing,
             );
             await tester.tap(find.byTooltip('Open menu'));
@@ -643,11 +643,9 @@ void main() {
               tester
                   .widget<CampusHubDrawer>(find.byType(CampusHubDrawer))
                   .selected,
-              SellerDestination.overview,
+              SellerDestination.home,
             );
-            await tester.tap(
-              find.byKey(const ValueKey('seller-menu-overview')),
-            );
+            await tester.tap(find.byKey(const ValueKey('seller-menu-home')));
             await tester.pumpAndSettle();
             expect(shell.isDrawerOpen, isFalse);
             expect(tester.state(find.byType(DashboardScreen)), same(dashboard));
@@ -679,6 +677,33 @@ void main() {
                 ),
                 findsOneWidget,
               );
+              expect(find.byType(DrawerPageScaffold), findsOneWidget);
+              expect(find.byType(BackButton), findsOneWidget);
+              expect(
+                find.byKey(const ValueKey('header-profile-outline')),
+                findsOneWidget,
+              );
+              expect(find.byTooltip('Search'), findsOneWidget);
+              expect(find.byTooltip('Notifications'), findsOneWidget);
+              if (destination == SellerDestination.purchases) {
+                expect(
+                  tester
+                      .widget<ProfileOrdersPage>(find.byType(ProfileOrdersPage))
+                      .fromDrawer,
+                  isTrue,
+                );
+                expect(find.text('My Purchases'), findsOneWidget);
+                expect(find.text('My Orders'), findsNothing);
+              } else {
+                expect(
+                  tester
+                      .widget<FacilityBookingHistoryScreen>(
+                        find.byType(FacilityBookingHistoryScreen),
+                      )
+                      .fromDrawer,
+                  isTrue,
+                );
+              }
               await tester.binding.handlePopRoute();
               await tester.pumpAndSettle();
               expect(find.byType(DashboardScreen), findsOneWidget);
@@ -794,18 +819,20 @@ void main() {
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
-      expect(find.byType(SellerDashboardPage), findsOneWidget);
+      expect(find.byType(SellerShopCard), findsOneWidget);
+      expect(find.byType(SellerDashboardPage), findsNothing);
       expect(find.byKey(const ValueKey('home-campus-banners')), findsOneWidget);
       expect(find.byTooltip('Open seller menu'), findsNothing);
       expect(find.byTooltip('Open menu'), findsOneWidget);
       expect(find.byType(FloatingBottomNavbar), findsOneWidget);
-      expect(find.text('Total Sales'), findsOneWidget);
+      expect(find.text('Total Sales'), findsNothing);
       expect(find.byKey(const Key('navbar-center-add-button')), findsOneWidget);
       expect((await SessionService.loadUser())!.id, 1);
       service.state = 'suspended';
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       await tester.pumpAndSettle();
+      expect(find.byType(SellerShopCard), findsNothing);
       expect(find.byType(SellerDashboardPage), findsNothing);
       expect(find.byKey(const ValueKey('home-campus-banners')), findsOneWidget);
       expect(find.byType(FloatingBottomNavbar), findsOneWidget);
@@ -844,7 +871,10 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(find.byType(SellerApplicationForm), findsNothing);
-          expect(find.byType(SellerDashboardPage), findsOneWidget);
+          expect(
+            find.byType(SellerShopCard, skipOffstage: false),
+            findsOneWidget,
+          );
           expect(find.byType(FloatingBottomNavbar), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
@@ -870,12 +900,14 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: home(service)));
     await tester.pumpAndSettle();
     expect(find.text('Status offline'), findsOneWidget);
+    expect(find.byType(SellerShopCard), findsNothing);
     expect(find.byType(SellerDashboardPage), findsNothing);
     service.fail = false;
     service.state = 'approved';
     await tester.tap(find.text('Status offline'));
     await tester.pumpAndSettle();
-    expect(find.byType(SellerDashboardPage), findsOneWidget);
+    expect(find.byType(SellerShopCard), findsOneWidget);
+    expect(find.byType(SellerDashboardPage), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
   });
@@ -906,7 +938,8 @@ void main() {
       );
       await tester.tap(find.text('Home').last);
       await tester.pumpAndSettle();
-      expect(find.byType(SellerDashboardPage), findsOneWidget);
+      expect(find.byType(SellerShopCard), findsOneWidget);
+      expect(find.byType(SellerDashboardPage), findsNothing);
       await tester.pumpWidget(const SizedBox.shrink());
     },
   );

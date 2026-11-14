@@ -10,7 +10,7 @@ abstract final class MarketplaceColors {
 abstract final class ProductDetailsColors {
   static const navy = Color(0xFF1A1851);
   // Explicit Product Details accent requested by the user.
-  static const gold = Color(0xFFFCB316);
+  static const gold = Color(0xFFFCB315);
   static const surface = Colors.white;
   static const muted = Color(0xFF667085);
   static const outline = Color(0xFFE8EAF0);

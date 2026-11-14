@@ -15,11 +15,87 @@ class ProductLoadException implements Exception {
   String toString() => message;
 }
 
+/// Optional Home feed with the server's recommendation source.
+class RecommendedFeed {
+  const RecommendedFeed({required this.products, required this.personalized});
+
+  final List<ProductItem> products;
+  final bool personalized;
+}
+
+/// Category name and expiry flag supplied by the shared Django registry.
+class ProductCategory {
+  const ProductCategory(this.name, {required this.perishable});
+  final String name;
+  final bool perishable;
+}
+
 /// ML product recommendations and interaction tracking.
 class ProductService {
   ProductService._();
 
   static List<String> get _baseUrls => ApiConfig.serverBaseUrls;
+
+  static const List<ProductCategory> fallbackCategories = [
+    ProductCategory('Meals', perishable: true),
+    ProductCategory('Snacks', perishable: true),
+    ProductCategory('Desserts', perishable: true),
+    ProductCategory('Beverages', perishable: true),
+    ProductCategory('School Supplies', perishable: false),
+    ProductCategory('Books and Reviewers', perishable: false),
+    ProductCategory('Clothing and Merch', perishable: false),
+    ProductCategory('Accessories', perishable: false),
+    ProductCategory('Gadgets', perishable: false),
+    ProductCategory('Others', perishable: false),
+  ];
+
+  /// Public category registry. Offline and older servers retain the same ten.
+  static Future<List<ProductCategory>> fetchCategories({
+    http.Client? client,
+    List<String>? baseUrls,
+    Duration timeout = const Duration(seconds: 3),
+  }) async {
+    final connection = client ?? http.Client();
+    try {
+      for (final baseUrl in baseUrls ?? _baseUrls) {
+        try {
+          final response = await connection
+              .get(Uri.parse('$baseUrl/api/products/categories/'),
+                   headers: const {'Accept': 'application/json'})
+              .timeout(timeout);
+          if (response.statusCode != 200) continue;
+          final body = jsonDecode(response.body);
+          if (body is! List || body.isEmpty) continue;
+          final categories = <ProductCategory>[];
+          for (final row in body) {
+            if (row is! Map ||
+                row['name'] is! String ||
+                (row['name'] as String).trim().isEmpty ||
+                row['perishable'] is! bool) {
+              throw const FormatException('Unreadable category definition');
+            }
+            categories.add(ProductCategory(
+              (row['name'] as String).trim(),
+              perishable: row['perishable'] as bool,
+            ));
+          }
+          ProductItem.updatePerishableCategories(
+            categories.where((category) => category.perishable).map((e) => e.name),
+          );
+          ApiConfig.recordWorkingBaseUrl(baseUrl);
+          return List.unmodifiable(categories);
+        } catch (_) {
+          // Read-only fallback: an unavailable address never blocks the catalog.
+        }
+      }
+      ProductItem.updatePerishableCategories(
+        fallbackCategories.where((e) => e.perishable).map((e) => e.name),
+      );
+      return fallbackCategories;
+    } finally {
+      if (client == null) connection.close();
+    }
+  }
 
   /// Prefer the configured/last working server, then race read-only fallbacks.
   /// One failed host cannot hold the spinner for every old address in sequence.
@@ -178,6 +254,43 @@ class ProductService {
       } catch (_) {}
     }
     return [];
+  }
+
+  /// Home can distinguish personal recommendations from popular discovery.
+  static Future<RecommendedFeed> fetchRecommendedFeed({
+    required int? userId,
+    int limit = 8,
+  }) async {
+    for (final baseUrl in _baseUrls) {
+      try {
+        final uri = Uri.parse('$baseUrl/api/products/recommended/').replace(
+          queryParameters: {
+            'limit': '$limit',
+            if (userId != null) 'user_id': '$userId',
+          },
+        );
+        final response = await http
+            .get(uri, headers: const {'Accept': 'application/json'})
+            .timeout(const Duration(seconds: 6));
+        if (response.statusCode < 200 || response.statusCode >= 300) continue;
+        final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        final rows = decoded['products'] as List;
+        final feed = RecommendedFeed(
+          products: rows
+              .map(
+                (row) =>
+                    ProductItem.fromJson(Map<String, dynamic>.from(row as Map)),
+              )
+              .toList(growable: false),
+          personalized: decoded['personalized'] == true,
+        );
+        ApiConfig.recordWorkingBaseUrl(baseUrl);
+        return feed;
+      } catch (_) {
+        // Optional data: try the next configured host before hiding the section.
+      }
+    }
+    return const RecommendedFeed(products: [], personalized: false);
   }
 
   /// No general-catalog fallback: only the existing account's interaction seeds.

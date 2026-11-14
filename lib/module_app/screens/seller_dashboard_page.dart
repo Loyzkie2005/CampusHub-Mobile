@@ -1,4 +1,3 @@
-import 'package:campushub/module_app/theme/app_typography.dart';
 import 'dart:math' as math;
 import 'dart:async';
 
@@ -13,8 +12,8 @@ import '../widgets/profile/profile_widgets.dart';
 import 'products_screen.dart';
 import 'messages_screen.dart';
 import 'profile_page.dart';
-import '../widgets/navigation/header_search_button.dart';
-import '../widgets/navigation/header_profile_button.dart';
+import 'search_page.dart';
+import '../widgets/navigation/drawer_page_scaffold.dart';
 import 'profile_details_pages.dart';
 import 'facilities/facility_booking_history_screen.dart';
 import 'seller_workspace_content.dart';
@@ -183,8 +182,11 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
   }
 
   void _changePeriod(String value) {
-    if (!{'day', '7', 'month'}.contains(value) ||
-        (value == _period && _salesError == null)) {
+    final periods =
+        widget.homeSection || _selected == SellerDestination.overview
+        ? {'day', '7', '30', '90', 'month'}
+        : {'day', '7', 'month'};
+    if (!periods.contains(value) || (value == _period && _salesError == null)) {
       return;
     }
     _refreshSales(value);
@@ -292,6 +294,16 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     );
   }
 
+  void _openSearch() {
+    if (widget.onSearch != null) {
+      widget.onSearch!();
+      return;
+    }
+    Navigator.of(
+      context,
+    ).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
+  }
+
   Future<void> _select(SellerDestination destination) async {
     if (widget.homeSection && widget.onOpenDestination != null) {
       widget.onOpenDestination!(destination);
@@ -304,15 +316,28 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => destination == SellerDestination.purchases
-              ? const ProfileOrdersPage()
-              : const FacilityBookingHistoryScreen(),
+              ? ProfileOrdersPage(
+                  fromDrawer: true,
+                  user: _profileUser ?? widget.user,
+                  onProfile: _openProfile,
+                  onSearch: _openSearch,
+                  onNotifications: widget.onNotifications,
+                )
+              : FacilityBookingHistoryScreen(
+                  fromDrawer: true,
+                  user: _profileUser ?? widget.user,
+                  onProfile: _openProfile,
+                  onSearch: _openSearch,
+                  onNotifications: widget.onNotifications,
+                ),
         ),
       );
       return;
     }
-    if (destination == SellerDestination.overview &&
-        widget.onBackToCampusHub != null) {
-      _backHome();
+    if (destination == SellerDestination.home) {
+      if (widget.onBackToCampusHub != null) {
+        _backHome();
+      }
       return;
     }
     setState(() {
@@ -428,6 +453,11 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
           pairId: '${verified['id']}',
           source: '${verified['source'] ?? 'live'}',
           revision: verified['revision'] as String?,
+          suggestedPrice:
+              (pair['pricing'] is Map
+                      ? (pair['pricing'] as Map)['suggested']
+                      : null)
+                  ?.toString(),
           products: products,
           service: widget.service,
         ),
@@ -537,7 +567,11 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     setState(() => _data = {..._data, 'recommendation_sections': sections});
   }
 
-  void _updateAdminDecision(Map<String, dynamic> pair, String status) {
+  void _updateAdminDecision(
+    Map<String, dynamic> pair,
+    String status, {
+    String? declineReason,
+  }) {
     _sectionRequests['admin'] = (_sectionRequests['admin'] ?? 0) + 1;
     _sectionLoading.remove('admin');
     final sections = Map<String, dynamic>.from(
@@ -547,7 +581,12 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     admin['rows'] = [
       for (final row in admin['rows'] as List? ?? [])
         if (row['id'] == pair['id'])
-          {...row as Map, 'status': status, 'can_create': status == 'accepted'}
+          {
+            ...row as Map,
+            'status': status,
+            'can_create': status == 'accepted',
+            if (status == 'declined') 'decline_reason': declineReason,
+          }
         else
           row,
     ];
@@ -555,12 +594,26 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     setState(() => _data = {..._data, 'recommendation_sections': sections});
   }
 
-  Future<void> _declineRecommendation(Map<String, dynamic> pair) async {
+  Future<void> _acceptRecommendation(Map<String, dynamic> pair) =>
+      _createBundle(pair);
+
+  Future<void> _declineRecommendation(
+    Map<String, dynamic> pair,
+    String? reason,
+  ) async {
     final request = _request;
     try {
-      final result = await widget.service.recommendationAction(pair, 'decline');
+      final result = await widget.service.recommendationAction(
+        pair,
+        'decline',
+        reason: reason,
+      );
       if (mounted && request == _request) {
-        _updateAdminDecision(pair, '${result['status']}');
+        _updateAdminDecision(
+          pair,
+          '${result['status']}',
+          declineReason: reason,
+        );
       }
     } on SellerApplicationException catch (error) {
       if ([401, 403].contains(error.statusCode) && mounted) await _load();
@@ -597,6 +650,7 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                   onCreateBundle: _createBundle,
                   onDismissRecommendation: _dismissRecommendation,
                   onDeclineRecommendation: _declineRecommendation,
+                  onAcceptRecommendation: _acceptRecommendation,
                   recommendationLoadingSources: _sectionLoading,
                   onRecommendationSource: _refreshRecommendations,
                   recommendationsLoading: _recommendationsLoading,
@@ -628,34 +682,24 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                 onProfile: _openProfile,
               )
             : null,
-        appBar: AppBar(
-          backgroundColor: Colors.white,
-          surfaceTintColor: Colors.white,
-          foregroundColor: HomeAppColors.navy,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          titleSpacing: 0,
+        appBar: DrawerPageScaffold.appBar(
+          context,
+          user: _profileUser ?? widget.user,
+          showLeading: !_approved,
+          onProfile: _approved
+              ? () => _scaffold.currentState?.openDrawer()
+              : _openProfile,
+          profileActionLabel: _approved ? 'Open menu' : null,
+          onSearch: _selected == SellerDestination.products && _approved
+              ? null
+              : _openSearch,
+          onNotifications: widget.onNotifications,
+          avatarKey: const ValueKey('seller-header-profile-avatar'),
+          nameKey: const ValueKey('seller-header-profile-name'),
           leading: _approved
-              ? IconButton(
-                  tooltip: 'Open seller menu',
-                  icon: const Icon(
-                    Iconsax.menu_1_copy,
-                    color: HomeAppColors.navy,
-                  ),
-                  onPressed: () => _scaffold.currentState?.openDrawer(),
-                )
+              ? null
               : BackButton(color: HomeAppColors.navy, onPressed: _backHome),
-          toolbarHeight: math.max(
-            kToolbarHeight,
-            MediaQuery.textScalerOf(context).scale(14) * 3 + 8,
-          ),
-          title: HeaderProfileButton(
-            user: _profileUser ?? widget.user,
-            onPressed: _openProfile,
-            avatarKey: const ValueKey('seller-header-profile-avatar'),
-            nameKey: const ValueKey('seller-header-profile-name'),
-          ),
-          actions: [
+          extraActions: [
             if (_selected == SellerDestination.products && _approved)
               IconButton(
                 tooltip: _productSearchOpen
@@ -678,41 +722,26 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                   if (_productSearchOpen) FocusScope.of(context).unfocus();
                   setState(() => _productSearchOpen = !_productSearchOpen);
                 },
-              )
-            else
-              HeaderSearchButton(onPressed: widget.onSearch),
-            IconButton(
-              tooltip: 'Notifications',
-              icon: const Icon(
-                Iconsax.notification_copy,
-                color: HomeAppColors.navy,
               ),
-              onPressed: widget.onNotifications,
-            ),
-            const SizedBox(width: 4),
           ],
         ),
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_selected != SellerDestination.overview &&
-                _selected != SellerDestination.messages &&
+            if (_selected != SellerDestination.messages &&
                 (_selected != SellerDestination.products ||
                     _loading ||
                     _error != null ||
                     !_approved))
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 4),
+                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
                 child: Semantics(
                   header: true,
                   child: Text(
-                    _selected.label,
-                    style: const TextStyle(
-                      fontFamily: AppTypography.family,
-                      fontSize: 20,
-                      fontWeight: FontWeight.w700,
-                      color: HomeAppColors.navy,
-                    ),
+                    _selected == SellerDestination.overview
+                        ? 'Seller Dashboard'
+                        : _selected.label,
+                    style: DrawerPageScaffold.titleStyle,
                   ),
                 ),
               ),
@@ -760,6 +789,7 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                               onCreateBundle: _createBundle,
                               onDismissRecommendation: _dismissRecommendation,
                               onDeclineRecommendation: _declineRecommendation,
+                              onAcceptRecommendation: _acceptRecommendation,
                               recommendationLoadingSources: _sectionLoading,
                               onRecommendationSource: _refreshRecommendations,
                               recommendationsLoading: _recommendationsLoading,

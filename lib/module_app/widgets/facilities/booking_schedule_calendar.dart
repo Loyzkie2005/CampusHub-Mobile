@@ -5,7 +5,7 @@ import 'booking_widgets.dart';
 
 // This screen's explicitly approved brand/status treatments.
 const scheduleFont = 'Montserrat';
-const scheduleGold = Color(0xFFFCB316);
+const scheduleGold = Color(0xFFFCB315);
 const scheduleMaintenance = Color(0xFF9333EA);
 
 /// Only presents server slot statuses; never generates or saves availability.

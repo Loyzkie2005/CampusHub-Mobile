@@ -7,7 +7,7 @@ import 'profile_setup_screen.dart';
 
 abstract final class _FoodStyle {
   static const navy = Color(0xFF1A1851);
-  static const gold = Color(0xFFFCB316);
+  static const gold = Color(0xFFFCB315);
   static const border = Color(0xFFE8EAF0);
   static const radius = BorderRadius.all(Radius.circular(14));
   static const spacing = 16.0;
@@ -39,12 +39,10 @@ abstract final class _FoodStyle {
     ),
   );
   static String emoji(String name) => switch (name) {
-    'Rice Meals' => '🍚',
+    'Meals' || 'Rice Meals' => '🍚',
     'Snacks' => '🍿',
     'Desserts' => '🍰',
     'Beverages' => '🥤',
-    'Combo Meals' => '🍱',
-    'Breakfast' => '🍳',
     _ => '',
   };
 }

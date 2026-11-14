@@ -114,7 +114,7 @@ class _ChairsQuantitySheetState extends State<ChairsQuantitySheet> {
       final confirm = FilledButton(
         onPressed: _valid ? () => _close(_quantity) : null,
         style: FilledButton.styleFrom(
-          backgroundColor: const Color(0xFFFCB316),
+          backgroundColor: const Color(0xFFFCB315),
           foregroundColor: bookingNavy,
           minimumSize: const Size(0, 52),
           elevation: 0,

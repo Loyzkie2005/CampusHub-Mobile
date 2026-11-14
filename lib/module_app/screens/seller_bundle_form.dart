@@ -13,12 +13,14 @@ class SellerBundleForm extends StatefulWidget {
     required this.service,
     this.source = 'live',
     this.revision,
+    this.suggestedPrice,
   });
   final String pairId;
   final List<Map<String, dynamic>> products;
   final SellerApplicationService service;
   final String source;
   final String? revision;
+  final String? suggestedPrice;
   @override
   State<SellerBundleForm> createState() => _SellerBundleFormState();
 }
@@ -37,7 +39,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
   late final name = TextEditingController(
     text: widget.products.map((p) => p['name']).join(' + '),
   );
-  final price = TextEditingController();
+  late final price = TextEditingController(text: widget.suggestedPrice ?? '');
   final notes = TextEditingController();
   late final quantities = [
     for (final _ in widget.products) TextEditingController(text: '1'),

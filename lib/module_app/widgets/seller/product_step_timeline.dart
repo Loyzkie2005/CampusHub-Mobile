@@ -1,0 +1,128 @@
+import 'package:campushub/module_app/theme/app_typography.dart';
+import 'package:flutter/material.dart';
+
+import 'product_inventory_fields.dart';
+
+/// 4-step horizontal timeline stepper for Add Product.
+class ProductStepTimeline extends StatelessWidget {
+  const ProductStepTimeline({
+    super.key,
+    required this.current,
+    required this.labels,
+    this.onTap,
+  });
+
+  final int current;
+  final List<String> labels;
+  final ValueChanged<int>? onTap;
+
+  @override
+  Widget build(BuildContext context) => Row(
+    key: const ValueKey('product-step-timeline'),
+    crossAxisAlignment: CrossAxisAlignment.start,
+    children: [
+      for (var i = 0; i < labels.length; i++) _step(i),
+    ],
+  );
+
+  Widget _step(int i) {
+    final done = i < current;
+    final active = i == current;
+    final circle = Container(
+      width: 28,
+      height: 28,
+      alignment: Alignment.center,
+      decoration: BoxDecoration(
+        shape: BoxShape.circle,
+        color: done || active ? ProductFormStyle.navy : Colors.white,
+        border: Border.all(
+          color: done || active
+              ? ProductFormStyle.navy
+              : ProductFormStyle.border,
+          width: 2,
+        ),
+      ),
+      child: done
+          ? const Icon(Icons.check, size: 14, color: Colors.white)
+          : Text(
+              '${i + 1}',
+              style: AppTypography.text(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: active ? ProductFormStyle.gold : ProductFormStyle.muted,
+              ),
+            ),
+    );
+    final target = done
+        ? Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              onTap: onTap == null ? null : () => onTap!(i),
+              child: SizedBox(width: 48, height: 48, child: Center(child: circle)),
+            ),
+          )
+        : SizedBox(height: 48, child: Center(child: circle));
+
+    return Expanded(
+      child: Semantics(
+        key: ValueKey('product-step-$i'),
+        label: 'Step ${i + 1} of ${labels.length}: ${labels[i]}',
+        selected: active,
+        button: done,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SizedBox(
+              height: 48,
+              child: Stack(
+                alignment: Alignment.center,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: i > 0
+                            ? Container(
+                                height: 2,
+                                color: (i - 1) < current
+                                    ? ProductFormStyle.navy
+                                    : ProductFormStyle.border,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                      const SizedBox(width: 28),
+                      Expanded(
+                        child: i < labels.length - 1
+                            ? Container(
+                                height: 2,
+                                color: done
+                                    ? ProductFormStyle.navy
+                                    : ProductFormStyle.border,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
+                    ],
+                  ),
+                  target,
+                ],
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              labels[i],
+              textAlign: TextAlign.center,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: AppTypography.text(
+                fontSize: 11,
+                fontWeight: FontWeight.w600,
+                color: active ? ProductFormStyle.navy : ProductFormStyle.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+

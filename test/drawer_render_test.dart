@@ -48,7 +48,7 @@ void main() {
                 body: CampusHubDrawer(
                   user: user,
                   sellerApproved: seller,
-                  selected: SellerDestination.overview,
+                  selected: SellerDestination.home,
                   onSelected: (_) {},
                   onProfile: () {},
                 ),
@@ -60,7 +60,7 @@ void main() {
         expect(find.text('MAIN'), findsOneWidget);
         expect(find.text('My Purchases'), findsOneWidget);
         expect(find.text('Home'), findsOneWidget);
-        expect(find.text('Seller Dashboard'), findsNothing);
+        expect(find.text('Dashboard'), seller ? findsOneWidget : findsNothing);
         expect(tester.takeException(), isNull);
         await tester.runAsync(() async {
           final boundary =

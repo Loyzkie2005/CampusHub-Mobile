@@ -21,7 +21,7 @@ class ResourceCatalogCard extends StatelessWidget {
 
   static const navy = Color(0xFF1A1851);
   // This card's requested star accent; the global mobile palette is unchanged.
-  static const gold = Color(0xFFFCB316);
+  static const gold = Color(0xFFFCB315);
   static const border = Color(0xFFE2E8F0);
   static const secondary = Color(0xFF475569);
 
@@ -229,13 +229,11 @@ class ResourceReviewBadge extends StatelessWidget {
         rating <= 5 &&
         count != null &&
         count > 0;
-    final label = rated
-        ? '${rating.toStringAsFixed(1)} ($count)'
-        : 'No reviews yet';
+    if (!rated) return const SizedBox.shrink();
+    final label = '${rating.toStringAsFixed(1)} ($count)';
     return Semantics(
-      label: rated
-          ? '${rating.toStringAsFixed(1)} out of 5 stars from $count ${count == 1 ? 'review' : 'reviews'}'
-          : label,
+      label:
+          '${rating.toStringAsFixed(1)} out of 5 stars from $count ${count == 1 ? 'review' : 'reviews'}',
       excludeSemantics: true,
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
@@ -247,11 +245,7 @@ class ResourceReviewBadge extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Icon(
-              rated ? Icons.star_rounded : Icons.star_outline_rounded,
-              size: 13,
-              color: ResourceCatalogCard.gold,
-            ),
+            Icon(Icons.star_rounded, size: 13, color: ResourceCatalogCard.gold),
             const SizedBox(width: 4),
             Flexible(
               child: Text(

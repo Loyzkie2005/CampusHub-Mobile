@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import '../theme/marketplace_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
@@ -25,8 +26,11 @@ import '../services/favorite_service.dart';
 import '../services/product_service.dart';
 import '../session/session_service.dart';
 import '../widgets/home/home_preview_cards.dart';
-import '../widgets/home/campus_home_banners.dart';
+import '../widgets/seller/seller_shop_card.dart';
 import '../widgets/product_image.dart';
+import '../widgets/marketplace/marketplace_category_bar.dart';
+import '../widgets/marketplace/marketplace_filter_sheet.dart';
+import '../widgets/marketplace/marketplace_filter_state.dart';
 import '../widgets/navigation/floating_bottom_navbar.dart';
 import '../widgets/navigation/retained_tab.dart';
 import '../widgets/navigation/header_profile_button.dart';
@@ -200,7 +204,7 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   void _openSellerTool(SellerDestination destination) {
     if (!_sellerApproved || _user == null) return;
-    if (destination == SellerDestination.overview) {
+    if (destination == SellerDestination.home) {
       _goToTab(0);
       return;
     }
@@ -237,9 +241,7 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         )
         .then((_) {
-          if (mounted &&
-              destination == SellerDestination.recommendations &&
-              _user?.id == seller.id) {
+          if (mounted && _user?.id == seller.id) {
             setState(() => _sellerRefreshRevision++);
           }
         });
@@ -299,16 +301,38 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   void _openDrawerDestination(SellerDestination destination) {
     Navigator.pop(context);
-    if (destination == SellerDestination.overview) {
+    if (destination == SellerDestination.home) {
       _goToTab(0);
+    } else if (destination == SellerDestination.overview) {
+      _openSellerTool(SellerDestination.overview);
     } else if (destination == SellerDestination.purchases) {
       Navigator.of(context).push(
-        MaterialPageRoute<void>(builder: (_) => const ProfileOrdersPage()),
+        MaterialPageRoute<void>(
+          builder: (_) => ProfileOrdersPage(
+            fromDrawer: _user != null,
+            user: _user,
+            onProfile: () {
+              Navigator.pop(context);
+              _goToTab(4);
+            },
+            onSearch: _openSearch,
+            onNotifications: _openNotifications,
+          ),
+        ),
       );
     } else if (destination == SellerDestination.bookings) {
       Navigator.of(context).push(
         MaterialPageRoute<void>(
-          builder: (_) => const FacilityBookingHistoryScreen(),
+          builder: (_) => FacilityBookingHistoryScreen(
+            fromDrawer: _user != null,
+            user: _user,
+            onProfile: () {
+              Navigator.pop(context);
+              _goToTab(4);
+            },
+            onSearch: _openSearch,
+            onNotifications: _openNotifications,
+          ),
         ),
       );
     } else if (destination == SellerDestination.messages) {
@@ -326,57 +350,56 @@ class _DashboardScreenState extends State<DashboardScreen>
     final header = Container(
       key: const ValueKey('dashboard-brand-header'),
       color: Colors.transparent,
-      child: Stack(
-        children: [
-          SafeArea(
-            bottom: false,
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 4, 4, 8),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: HeaderProfileButton(
-                          user: _user,
-                          outlinedAvatar: true,
-                          onDarkSurface: true,
-                          onPressed: () =>
-                              _scaffoldKey.currentState?.openDrawer(),
-                          greeting: 'Welcome Back,',
-                          actionLabel: 'Open menu',
-                          avatarKey: const ValueKey('dashboard-profile-avatar'),
-                          nameKey: const ValueKey('dashboard-profile-name'),
-                        ),
+      child: _NavyHeaderBackground(
+        child: SafeArea(
+          bottom: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 4, 8),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: HeaderProfileButton(
+                        user: _user,
+                        outlinedAvatar: true,
+                        onDarkSurface: true,
+                        onPressed: () =>
+                            _scaffoldKey.currentState?.openDrawer(),
+                        greeting: 'Welcome Back,',
+                        actionLabel: 'Open menu',
+                        avatarKey: const ValueKey('dashboard-profile-avatar'),
+                        nameKey: const ValueKey('dashboard-profile-name'),
                       ),
-                      IconButton(
-                        tooltip: 'Notifications',
+                    ),
+                    IconButton(
+                      tooltip: 'Notifications',
+                      color: Colors.white,
+                      onPressed: _openNotifications,
+                      icon: const Icon(
+                        Iconsax.notification_copy,
                         color: Colors.white,
-                        onPressed: _openNotifications,
-                        icon: const Icon(
-                          Iconsax.notification_copy,
-                          color: Colors.white,
-                        ),
                       ),
-                      const SizedBox(width: 4),
-                    ],
-                  ),
+                    ),
+                    const SizedBox(width: 4),
+                  ],
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
-                  child: HeaderSearchButton(
-                    key: const ValueKey('dashboard-search-bar'),
-                    onPressed: _openSearch,
-                    asSearchBar: true,
-                    hint: 'Search CampusHub...',
-                    fontFamily: 'Montserrat',
-                  ),
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 12),
+                child: HeaderSearchButton(
+                  key: const ValueKey('dashboard-search-bar'),
+                  onPressed: _openSearch,
+                  asSearchBar: true,
+                  hint: 'Search CampusHub...',
+                  fontFamily: 'Montserrat',
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-        ],
+        ),
       ),
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -390,12 +413,12 @@ class _DashboardScreenState extends State<DashboardScreen>
       child: Scaffold(
         key: _scaffoldKey,
         extendBody: true,
-        backgroundColor: HomeAppColors.appBackground,
+        backgroundColor: HomeAppColors.white,
         drawer: CampusHubDrawer(
           user: _user,
           sellerApproved: _sellerApproved && _user != null,
           selected: switch (_currentIndex) {
-            0 => SellerDestination.overview,
+            0 => SellerDestination.home,
             4 => SellerDestination.settings,
             _ => null,
           },
@@ -405,115 +428,109 @@ class _DashboardScreenState extends State<DashboardScreen>
             _goToTab(4);
           },
         ),
-        body: Stack(
-          fit: StackFit.expand,
+        body: Column(
           children: [
-            const Positioned.fill(
-              child: IgnorePointer(
-                child: _NavyGoldHeaderBackground(extended: true),
+            header,
+            Expanded(
+              child: PageView(
+                physics: const NeverScrollableScrollPhysics(),
+                controller: _pageController,
+                onPageChanged: (index) {
+                  FocusManager.instance.primaryFocus?.unfocus();
+                  setState(() => _currentIndex = index);
+                },
+                children:
+                    [
+                          HomePage(
+                            key: _homeKey,
+                            active: _currentIndex == 0,
+                            firstName: _firstName,
+                            preferredCategories:
+                                _user?.preferredCategoryIds ?? const [],
+                            onCategory: (category) {
+                              setState(() {
+                                _preferredCategory = category;
+                                _categorySelectionRevision++;
+                              });
+                              _goToTab(1);
+                            },
+                            showPromotionalBanners: true,
+                            showWelcomeGreeting: false,
+                            sellerSections: _sellerApproved && _user != null
+                                ? SellerShopCard(
+                                    key: ValueKey(
+                                      'home-seller-card-${_user!.id}',
+                                    ),
+                                    user: _user!,
+                                    service: widget.sellerService,
+                                    refreshRevision: _sellerRefreshRevision,
+                                    onOpen: () => _openSellerTool(
+                                      SellerDestination.overview,
+                                    ),
+                                  )
+                                : _accessError != null
+                                ? TextButton(
+                                    onPressed: _loadUserName,
+                                    child: Text(_accessError!),
+                                  )
+                                : null,
+                            onMarketplace: () => _goToTab(1),
+                            onFacilities: () => _goToTab(3),
+                            onServices: () => _goToTab(2),
+                            onRefresh: _refreshHome,
+                            catalog: widget.serviceCatalog,
+                            loadProducts: widget.loadHomeProducts,
+                            loadRecommended: _user == null
+                                ? null
+                                : () => ProductService.fetchRecommendedFeed(
+                                    userId: _user!.id,
+                                  ),
+                            loadFacilities: widget.loadHomeFacilities,
+                            // Same rule as Marketplace "Hide my products".
+                            viewerRef: _user == null
+                                ? null
+                                : 'mobile:${_user!.id}',
+                            productBuilder: (product) => MarketplacePreviewCard(
+                              product: product,
+                              viewerRef: _user == null
+                                  ? null
+                                  : 'mobile:${_user!.id}',
+                            ),
+                          ),
+                          _MarketplacePage(
+                            viewerRef: _user == null
+                                ? null
+                                : 'mobile:${_user!.id}',
+                            initialCategory: _preferredCategory,
+                            selectionRevision: _categorySelectionRevision,
+                          ),
+                          ServicesPage(catalog: widget.serviceCatalog),
+                          const FacilitiesPage(),
+                          ProfilePage(
+                            transparentBackground: true,
+                            active: _currentIndex == 4,
+                            onHome: () => _goToTab(0),
+                            onMarketplace: () => _goToTab(1),
+                            onMessages: _openMessages,
+                            onNotifications: _openNotifications,
+                            onSellerAccessChanged: _loadUserName,
+                            onUserChanged: (user) {
+                              if (mounted && user.id == _user?.id) {
+                                setState(() => _user = user);
+                              }
+                            },
+                          ),
+                        ]
+                        .asMap()
+                        .entries
+                        .map(
+                          (entry) => RetainedTab(
+                            key: ValueKey('dashboard-tab-${entry.key}'),
+                            child: entry.value,
+                          ),
+                        )
+                        .toList(),
               ),
-            ),
-            Column(
-              children: [
-                header,
-                Expanded(
-                  child: PageView(
-                    physics: const NeverScrollableScrollPhysics(),
-                    controller: _pageController,
-                    onPageChanged: (index) {
-                      FocusManager.instance.primaryFocus?.unfocus();
-                      setState(() => _currentIndex = index);
-                    },
-                    children:
-                        [
-                              HomePage(
-                                key: _homeKey,
-                                active: _currentIndex == 0,
-                                firstName: _firstName,
-                                preferredCategories:
-                                    _user?.preferredCategoryIds ?? const [],
-                                onCategory: (category) {
-                                  setState(() {
-                                    _preferredCategory = category;
-                                    _categorySelectionRevision++;
-                                  });
-                                  _goToTab(1);
-                                },
-                                showPromotionalBanners:
-                                    !(_sellerApproved && _user != null),
-                                showWelcomeGreeting: false,
-                                sellerSections: _sellerApproved && _user != null
-                                    ? SellerDashboardPage(
-                                        key: ValueKey(
-                                          'home-seller-${_user!.id}',
-                                        ),
-                                        user: _user!,
-                                        service: widget.sellerService,
-                                        homeSection: true,
-                                        afterSalesTrend: CampusHomeBanners(
-                                          active: _currentIndex == 0,
-                                          onMarketplace: () => _goToTab(1),
-                                          onFacilities: () => _goToTab(3),
-                                          onServices: () => _goToTab(2),
-                                        ),
-                                        refreshRevision: _sellerRefreshRevision,
-                                        initialRecommendationSource:
-                                            _sellerRecommendationSources['${_user!.id}'] ??
-                                            'live',
-                                        onRecommendationSourceChanged: (source) =>
-                                            _sellerRecommendationSources['${_user!.id}'] =
-                                                source,
-                                        onOpenDestination: _openSellerTool,
-                                      )
-                                    : _accessError != null
-                                    ? TextButton(
-                                        onPressed: _loadUserName,
-                                        child: Text(_accessError!),
-                                      )
-                                    : null,
-                                onMarketplace: () => _goToTab(1),
-                                onFacilities: () => _goToTab(3),
-                                onServices: () => _goToTab(2),
-                                onRefresh: _refreshHome,
-                                catalog: widget.serviceCatalog,
-                                loadProducts: widget.loadHomeProducts,
-                                loadFacilities: widget.loadHomeFacilities,
-                                productBuilder: (product) =>
-                                    MarketplacePreviewCard(product: product),
-                              ),
-                              _MarketplacePage(
-                                initialCategory: _preferredCategory,
-                                selectionRevision: _categorySelectionRevision,
-                              ),
-                              ServicesPage(catalog: widget.serviceCatalog),
-                              const FacilitiesPage(),
-                              ProfilePage(
-                                transparentBackground: true,
-                                active: _currentIndex == 4,
-                                onHome: () => _goToTab(0),
-                                onMarketplace: () => _goToTab(1),
-                                onMessages: _openMessages,
-                                onNotifications: _openNotifications,
-                                onSellerAccessChanged: _loadUserName,
-                                onUserChanged: (user) {
-                                  if (mounted && user.id == _user?.id) {
-                                    setState(() => _user = user);
-                                  }
-                                },
-                              ),
-                            ]
-                            .asMap()
-                            .entries
-                            .map(
-                              (entry) => RetainedTab(
-                                key: ValueKey('dashboard-tab-${entry.key}'),
-                                child: entry.value,
-                              ),
-                            )
-                            .toList(),
-                  ),
-                ),
-              ],
             ),
           ],
         ),
@@ -527,81 +544,32 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 }
 
-/// Brand-color gradient behind the shared header, fading into the white page.
-class _NavyGoldHeaderBackground extends StatelessWidget {
-  const _NavyGoldHeaderBackground({this.extended = false});
-  final bool extended;
+/// Solid navy follows the header's safe area, identity row and search bar.
+class _NavyHeaderBackground extends StatelessWidget {
+  const _NavyHeaderBackground({required this.child});
+  final Widget child;
 
   @override
-  Widget build(BuildContext context) => Stack(
-    fit: StackFit.expand,
-    children: [
-      DecoratedBox(
-        key: ValueKey('seller-header-gradient'),
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: extended ? const [0, .12, .3, .55, 1] : const [0, .5, 1],
-            colors: extended
-                ? [
-                    HomeAppColors.navy,
-                    Color.alphaBlend(
-                      const Color(0xD91A1851),
-                      HomeAppColors.appBackground,
-                    ),
-                    Color.alphaBlend(
-                      const Color(0x331A1851),
-                      HomeAppColors.appBackground,
-                    ),
-                    HomeAppColors.appBackground,
-                    HomeAppColors.appBackground,
-                  ]
-                : [
-                    HomeAppColors.navy,
-                    Color.alphaBlend(
-                      const Color(0xD91A1851),
-                      HomeAppColors.appBackground,
-                    ),
-                    HomeAppColors.appBackground,
-                  ],
-          ),
-        ),
-      ),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
-            center: extended
-                ? const Alignment(0, -.22)
-                : const Alignment(.75, -.6),
-            radius: 1,
-            colors: const [Color(0x40FCB316), Color(0x00FCB316)],
-          ),
-        ),
-      ),
-      DecoratedBox(
-        decoration: BoxDecoration(
-          gradient: LinearGradient(
-            begin: Alignment.topCenter,
-            end: Alignment.bottomCenter,
-            stops: extended ? const [0, .3, .58, 1] : const [0, .4, 1],
-            colors: [
-              Color(0x00FFFFFF),
-              Color(0x00FFFFFF),
-              if (extended) HomeAppColors.appBackground,
-              HomeAppColors.appBackground,
-            ],
-          ),
-        ),
-      ),
-    ],
+  Widget build(BuildContext context) => DecoratedBox(
+    // Retained for existing header finders, although the surface is now solid.
+    key: const ValueKey('seller-header-gradient'),
+    decoration: const BoxDecoration(
+      color: HomeAppColors.navy,
+      borderRadius: BorderRadius.vertical(bottom: Radius.circular(20)),
+    ),
+    child: child,
   );
 }
 
 class _MarketplacePage extends StatefulWidget {
-  const _MarketplacePage({this.initialCategory, this.selectionRevision = 0});
+  const _MarketplacePage({
+    this.initialCategory,
+    this.selectionRevision = 0,
+    this.viewerRef,
+  });
   final String? initialCategory;
   final int selectionRevision;
+  final String? viewerRef;
 
   @override
   State<_MarketplacePage> createState() => _MarketplacePageState();
@@ -613,67 +581,49 @@ class _MarketplacePageState extends State<_MarketplacePage> {
     super.didUpdateWidget(oldWidget);
     if (widget.selectionRevision != oldWidget.selectionRevision &&
         widget.initialCategory != null) {
-      _selectedCategory = widget.initialCategory!;
+      // Home -> Marketplace category shortcut: keep sort, price and toggles,
+      // replace only the category selection.
+      _filters = _filters.withSingleCategory(
+        ProductItem.canonicalCategory(widget.initialCategory!),
+      );
     }
   }
 
   bool _isLoading = true;
   String? _error;
   List<ProductItem> _products = const [];
-  List<ProductItem> _recommended = const [];
-  String _selectedCategory = 'All';
+  MarketplaceFilterState _filters = MarketplaceFilterState.defaults;
 
-  static const List<String> _webCategories = [
+  List<ProductCategory> _categoryEntries = ProductService.fallbackCategories;
+
+  List<String> get _categories => [
     'All',
-    'Rice Meals',
-    'Snacks',
-    'Desserts',
-    'Beverages',
-    'Combo Meals',
-    'Breakfast',
-    'School Supplies',
-    'Electronics',
-    'Clothing',
-    'Accessories',
-    'Personal Care',
-    'Services',
-    'Stationery',
-    'Books',
-    'Home & Living',
-    'Sports',
-    'Others',
+    ..._categoryEntries.map((category) => category.name),
   ];
 
-  List<String> get _categories {
-    final list = List<String>.from(_webCategories);
-    for (final p in _products) {
-      final cat = p.category.trim();
-      if (cat.isNotEmpty &&
-          !list.any((c) => c.toLowerCase() == cat.toLowerCase())) {
-        list.add(cat);
-      }
-    }
-    return list;
+  Future<void> _fetchCategories() async {
+    final categories = await ProductService.fetchCategories();
+    if (mounted) setState(() => _categoryEntries = categories);
   }
 
-  List<ProductItem> get _filteredCategoryProducts {
-    if (_selectedCategory.toLowerCase() == 'all') {
-      return _products;
-    }
-    return _products
-        .where(
-          (p) =>
-              p.category.trim().toLowerCase() ==
-              _selectedCategory.toLowerCase(),
-        )
-        .toList(growable: false);
+  Future<void> _openCategoryFilter() async {
+    final applied = await showMarketplaceFilterSheet(
+      context,
+      initial: _filters,
+      categories: _categories,
+    );
+    if (applied == null || !mounted) return;
+    setState(() => _filters = applied);
   }
+
+  List<ProductItem> get _filteredCategoryProducts =>
+      _filters.apply(_products, viewerRef: widget.viewerRef);
 
   IconData _getCategoryIcon(String category) {
     switch (category.toLowerCase()) {
       case 'all':
         return Icons.grid_view_rounded;
-      case 'rice meals':
+      case 'meals':
         return Icons.restaurant_rounded;
       case 'snacks':
         return Icons.cookie_outlined;
@@ -687,9 +637,9 @@ class _MarketplacePageState extends State<_MarketplacePage> {
         return Icons.breakfast_dining_rounded;
       case 'school supplies':
         return Icons.backpack_outlined;
-      case 'electronics':
+      case 'gadgets':
         return Icons.devices_rounded;
-      case 'clothing':
+      case 'clothing and merch':
         return Icons.checkroom_rounded;
       case 'accessories':
         return Icons.watch_outlined;
@@ -699,7 +649,7 @@ class _MarketplacePageState extends State<_MarketplacePage> {
         return Icons.build_outlined;
       case 'stationery':
         return Icons.edit_note_rounded;
-      case 'books':
+      case 'books and reviewers':
         return Icons.menu_book_rounded;
       case 'home & living':
         return Iconsax.home_copy;
@@ -711,113 +661,24 @@ class _MarketplacePageState extends State<_MarketplacePage> {
     }
   }
 
-  Widget _buildCategoryCards() {
-    final categories = _categories;
-    return SizedBox(
-      height: 38,
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        itemCount: categories.length,
-        separatorBuilder: (context, index) => const SizedBox(width: 8),
-        itemBuilder: (context, index) {
-          final cat = categories[index];
-          final isSelected =
-              _selectedCategory.toLowerCase() == cat.toLowerCase();
-          final icon = _getCategoryIcon(cat);
-
-          return Material(
-            color: Colors.transparent,
-            child: InkWell(
-              onTap: () {
-                setState(() {
-                  _selectedCategory = cat;
-                });
-              },
-              borderRadius: BorderRadius.circular(20),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 200),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
-                ),
-                decoration: BoxDecoration(
-                  color: isSelected
-                      ? DashboardScreen.primaryNavy
-                      : Colors.white,
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: isSelected
-                        ? DashboardScreen.primaryNavy
-                        : const Color(0xFFE2E8F0),
-                    width: isSelected ? 1.4 : 1.0,
-                  ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: isSelected
-                          ? DashboardScreen.primaryNavy.withValues(alpha: 0.16)
-                          : Colors.black.withValues(alpha: 0.03),
-                      blurRadius: isSelected ? 4 : 2,
-                      offset: const Offset(0, 1),
-                    ),
-                  ],
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      icon,
-                      size: 15,
-                      color: isSelected
-                          ? DashboardScreen.campusGold
-                          : DashboardScreen.primaryNavy,
-                    ),
-                    const SizedBox(width: 6),
-                    Text(
-                      cat,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: isSelected
-                            ? FontWeight.w700
-                            : FontWeight.w600,
-                        color: isSelected
-                            ? Colors.white
-                            : const Color(0xFF1E293B),
-                        height: 1.1,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
+  Widget _buildCategoryCards() => MarketplaceCategoryBar(
+    categories: _categories,
+    selected: {for (final c in _filters.categories) c.toLowerCase()},
+    iconFor: _getCategoryIcon,
+    onSelected: (category) =>
+        setState(() => _filters = _filters.selectOrClearCategory(category)),
+    filterActive: !_filters.isDefault,
+    onFilter: _openCategoryFilter,
+  );
 
   @override
   void initState() {
     super.initState();
-    _selectedCategory = widget.initialCategory ?? 'All';
-    _fetchApprovedProducts();
-  }
-
-  Future<void> _fetchRecommended(int? userId) async {
-    final rows = await ProductService.fetchRecommended(
-      userId: userId,
-      limit: 8,
+    _filters = MarketplaceFilterState.defaults.withSingleCategory(
+      ProductItem.canonicalCategory(widget.initialCategory ?? 'All'),
     );
-    if (!mounted) return;
-    setState(() {
-      _recommended = rows
-          .map(
-            (row) => ProductItem.fromJson(
-              row.map((key, value) => MapEntry(key.toString(), value)),
-            ),
-          )
-          .toList(growable: false);
-    });
+    unawaited(_fetchCategories());
+    _fetchApprovedProducts();
   }
 
   Future<void> _fetchApprovedProducts() async {
@@ -830,8 +691,6 @@ class _MarketplacePageState extends State<_MarketplacePage> {
       final products = await ProductService.fetchApproved();
       if (!mounted) return;
       setState(() => _products = products);
-      // Optional recommendations must not hold the product spinner or refresh.
-      unawaited(_loadCurrentUserRecommendations());
     } catch (_) {
       if (!mounted) return;
       setState(() => _error = ProductService.connectionMessage);
@@ -840,29 +699,26 @@ class _MarketplacePageState extends State<_MarketplacePage> {
     }
   }
 
-  Future<void> _loadCurrentUserRecommendations() async {
-    try {
-      final user = await SessionService.loadUser();
-      if (mounted) await _fetchRecommended(user?.id);
-    } catch (_) {
-      // Keep the real catalog visible when optional recommendations fail.
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
-    final recentlyAdded = _products.take(4).toList(growable: false);
-    final popular = _recommended.isNotEmpty
-        ? _recommended
-        : (_products.length > 4
-              ? _products.skip(4).toList(growable: false)
-              : const <ProductItem>[]);
     final filteredCategoryProducts = _filteredCategoryProducts;
+    final selectedCategories = _filters.categories;
+    final heading = selectedCategories.isEmpty
+        ? 'Products'
+        : selectedCategories.join(', ');
+    final onlyCategoryFiltered = _filters
+        .copyWith(categories: const <String>{})
+        .isDefault;
+    final emptyMessage = !onlyCategoryFiltered
+        ? 'No products match your filters.'
+        : selectedCategories.isEmpty
+        ? 'No products found.'
+        : 'No products found in $heading.';
 
     return RefreshIndicator(
       onRefresh: _fetchApprovedProducts,
       child: ListView(
-        cacheExtent: 700,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(700),
         padding: EdgeInsets.fromLTRB(
           16,
           18,
@@ -875,14 +731,16 @@ class _MarketplacePageState extends State<_MarketplacePage> {
           Row(
             mainAxisAlignment: MainAxisAlignment.spaceBetween,
             children: [
-              Text(
-                _selectedCategory.toLowerCase() == 'all'
-                    ? 'Products'
-                    : _selectedCategory,
-                style: const TextStyle(
-                  color: Colors.black,
-                  fontSize: 17,
-                  fontWeight: FontWeight.w800,
+              Expanded(
+                child: Text(
+                  heading,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.black,
+                    fontSize: 17,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
               ),
             ],
@@ -890,30 +748,8 @@ class _MarketplacePageState extends State<_MarketplacePage> {
           const SizedBox(height: 12),
           _buildProductsSection(
             products: filteredCategoryProducts,
-            emptyMessage: _selectedCategory.toLowerCase() == 'all'
-                ? 'No products found.'
-                : 'No products found in $_selectedCategory.',
-            showLoadingPlaceholder: true,
+            emptyMessage: emptyMessage,
           ),
-          if (_selectedCategory.toLowerCase() == 'all') ...[
-            const SizedBox(height: 24),
-            const _PageTitle('Recently Added'),
-            const SizedBox(height: 14),
-            _buildProductsSection(
-              products: recentlyAdded,
-              emptyMessage: 'New approved products will appear here.',
-              showLoadingPlaceholder: false,
-            ),
-            const SizedBox(height: 24),
-            const _PageTitle('Recommended For You'),
-            const SizedBox(height: 14),
-            _buildProductsSection(
-              products: popular,
-              emptyMessage:
-                  'Browse products to get personalized recommendations.',
-              showLoadingPlaceholder: false,
-            ),
-          ],
         ],
       ),
     );
@@ -922,15 +758,14 @@ class _MarketplacePageState extends State<_MarketplacePage> {
   Widget _buildProductsSection({
     required List<ProductItem> products,
     required String emptyMessage,
-    bool showLoadingPlaceholder = true,
   }) {
-    if (_isLoading && showLoadingPlaceholder) {
+    if (_isLoading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 28),
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (_error != null && showLoadingPlaceholder) {
+    if (_error != null) {
       return _ProductsMessageCard(
         icon: Icons.cloud_off_outlined,
         title: 'Unable to load products',
@@ -948,7 +783,7 @@ class _MarketplacePageState extends State<_MarketplacePage> {
         onAction: _fetchApprovedProducts,
       );
     }
-    return _ProductGrid(products: products);
+    return _ProductGrid(products: products, viewerRef: widget.viewerRef);
   }
 }
 
@@ -1008,28 +843,11 @@ class _ProductsMessageCard extends StatelessWidget {
   }
 }
 
-class _PageTitle extends StatelessWidget {
-  const _PageTitle(this.title);
-
-  final String title;
-
-  @override
-  Widget build(BuildContext context) {
-    return Text(
-      title,
-      style: const TextStyle(
-        color: Colors.black,
-        fontSize: 20,
-        fontWeight: FontWeight.w800,
-      ),
-    );
-  }
-}
-
 class _ProductGrid extends StatelessWidget {
-  const _ProductGrid({required this.products});
+  const _ProductGrid({required this.products, this.viewerRef});
 
   final List<ProductItem> products;
+  final String? viewerRef;
 
   @override
   Widget build(BuildContext context) {
@@ -1044,16 +862,20 @@ class _ProductGrid extends StatelessWidget {
         childAspectRatio: 0.68,
       ),
       itemBuilder: (context, index) {
-        return _LargeProductCard(product: products[index]);
+        return _LargeProductCard(
+          product: products[index],
+          viewerRef: viewerRef,
+        );
       },
     );
   }
 }
 
 class _LargeProductCard extends StatefulWidget {
-  const _LargeProductCard({required this.product});
+  const _LargeProductCard({required this.product, this.viewerRef});
 
   final ProductItem product;
+  final String? viewerRef;
 
   @override
   State<_LargeProductCard> createState() => _LargeProductCardState();
@@ -1061,6 +883,9 @@ class _LargeProductCard extends StatefulWidget {
 
 class _LargeProductCardState extends State<_LargeProductCard> {
   ProductItem get product => widget.product;
+
+  bool get _isOwn =>
+      widget.viewerRef != null && product.sellerRef == widget.viewerRef;
 
   String get _favoriteKey =>
       favoriteKeyForProduct(id: product.id, name: product.name);
@@ -1117,6 +942,7 @@ class _LargeProductCardState extends State<_LargeProductCard> {
   }
 
   Future<void> _handleQuickAdd() async {
+    if (_isOwn) return;
     if (!product.isPurchasable) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1250,18 +1076,22 @@ class _LargeProductCardState extends State<_LargeProductCard> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
-                      product.seller.trim().isNotEmpty
-                          ? product.seller.trim()
-                          : 'Campus Marketplace',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF94A3B8),
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w500,
+                    // Own product: the chip replaces the seller name.
+                    if (_isOwn)
+                      OwnProductChip(key: ValueKey('product-own-${product.id}'))
+                    else
+                      Text(
+                        product.seller.trim().isNotEmpty
+                            ? product.seller.trim()
+                            : 'Campus Marketplace',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: HomeAppColors.ink,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
-                    ),
                     const SizedBox(height: 2),
                     Text(
                       product.name,
@@ -1347,22 +1177,24 @@ class _LargeProductCardState extends State<_LargeProductCard> {
                       ),
                     ),
                   ),
-                  Material(
-                    color: const Color(0xFF1A1851),
-                    borderRadius: BorderRadius.circular(10),
-                    child: InkWell(
+                  // Own products show the chip above instead of a cart button.
+                  if (!_isOwn)
+                    Material(
+                      color: const Color(0xFF1A1851),
                       borderRadius: BorderRadius.circular(10),
-                      onTap: _handleQuickAdd,
-                      child: const Padding(
-                        padding: EdgeInsets.all(7),
-                        child: Icon(
-                          Iconsax.bag_2_copy,
-                          color: Colors.white,
-                          size: 17,
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: _handleQuickAdd,
+                        child: const Padding(
+                          padding: EdgeInsets.all(7),
+                          child: Icon(
+                            Iconsax.bag_2_copy,
+                            color: Colors.white,
+                            size: 17,
+                          ),
                         ),
                       ),
                     ),
-                  ),
                 ],
               ),
             ),

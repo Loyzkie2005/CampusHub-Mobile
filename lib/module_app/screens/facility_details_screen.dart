@@ -16,7 +16,7 @@ import 'facilities/facility_booking_screen.dart';
 // request action. Django remains the authority for all quotes.
 // Scoped to Details: preserve the rest of the app's current typography/palette.
 const _facilityDetailFont = 'Montserrat';
-const _facilityDetailGold = Color(0xFFFCB316);
+const _facilityDetailGold = Color(0xFFFCB315);
 const _facilityControlSurface = Color(0xFFF5F6FA);
 const _facilityMuted = Color(0xFF50596D);
 const _facilityOutline = Color(0xFFE3E5ED);

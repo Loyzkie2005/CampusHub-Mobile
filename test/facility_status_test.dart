@@ -39,6 +39,38 @@ Map<String, dynamic> record(String status) => {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  for (final (status, foreground, background) in [
+    ('Open for Booking', HomeAppColors.navy, const Color(0xFFEEF0F8)),
+    (
+      'Temporarily Unavailable',
+      const Color(0xFF4A3300),
+      const Color(0xFFFEF3D6),
+    ),
+    ('Under Maintenance', const Color(0xFF17172A), Colors.white),
+    ('Inactive', const Color(0xFF17172A), const Color(0xFFF7F8FC)),
+  ]) {
+    testWidgets('$status badge uses the CampusHub palette', (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(home: FacilityStatusBadge(status: status)),
+      );
+      final badge = tester.widget<Container>(
+        find.descendant(
+          of: find.byType(FacilityStatusBadge),
+          matching: find.byType(Container),
+        ),
+      );
+      final decoration = badge.decoration! as BoxDecoration;
+      expect(decoration.color, background);
+      expect(tester.widget<Text>(find.text(status)).style!.color, foreground);
+      expect(
+        decoration.border,
+        status == 'Under Maintenance'
+            ? Border.all(color: const Color(0xFFE2E8F0), width: 1)
+            : isNull,
+      );
+    });
+  }
+
   Future<void> show(
     WidgetTester tester,
     Widget child, {

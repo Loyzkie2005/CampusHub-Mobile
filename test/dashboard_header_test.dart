@@ -184,6 +184,20 @@ void main() {
         find.byKey(const ValueKey('seller-header-gradient')),
         findsOneWidget,
       );
+      final navyBlock = find.byKey(const ValueKey('seller-header-gradient'));
+      final background =
+          tester.widget<DecoratedBox>(navyBlock).decoration as BoxDecoration;
+      expect(background.color, HomeAppColors.navy);
+      expect(background.gradient, isNull);
+      expect(
+        background.borderRadius,
+        const BorderRadius.vertical(bottom: Radius.circular(20)),
+      );
+      expect(tester.getRect(navyBlock), tester.getRect(header));
+      expect(
+        tester.getRect(navyBlock).bottom,
+        closeTo(tester.getRect(searchButton).bottom + 12, 0.1),
+      );
       expect(tester.getRect(searchButton).left, 20);
       expect(tester.getRect(searchButton).right, width - 20);
       expect(find.byTooltip('Cart'), findsNothing);

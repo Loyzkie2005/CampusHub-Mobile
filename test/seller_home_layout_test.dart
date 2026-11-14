@@ -535,12 +535,14 @@ void main() {
           ),
         );
         if (scale == 1) {
-          expect(trigger.width, closeTo(94, 4));
+          expect(trigger.width, lessThanOrEqualTo(width - 32));
           expect(trigger.height, 48);
-          expect(
-            tester.getCenter(find.text('Sales Overview')).dy,
-            closeTo(trigger.center.dy, 0.1),
-          );
+          final titleBounds = tester.getRect(find.text('Sales Overview'));
+          if (titleBounds.right + 8 <= trigger.left) {
+            expect(titleBounds.center.dy, closeTo(trigger.center.dy, 0.1));
+          } else {
+            expect(titleBounds.bottom, lessThan(trigger.top));
+          }
         }
         final directory = Platform.environment['SELLER_HOME_REVIEW_DIR'];
         if (directory != null) {
@@ -764,7 +766,7 @@ void main() {
       final dot = tester.widget<Container>(
         find.byKey(const ValueKey('recent-order-dot-1')),
       );
-      expect((dot.decoration as BoxDecoration).color, const Color(0xFFFCB316));
+      expect((dot.decoration as BoxDecoration).color, const Color(0xFFFCB315));
       final card = find.byKey(const ValueKey('recent-order-99'));
       await tester.tap(
         find.descendant(of: card, matching: find.text('View Order Details')),
@@ -870,7 +872,7 @@ void main() {
           scale: scale,
           capture: capture,
         );
-        final labels = ['Total Orders', 'Completed Orders', 'Pending Orders'];
+        final labels = ['Completed', 'Cancelled', 'Pending now'];
         final heights = <double>[];
         for (final label in labels) {
           final text = tester.widget<Text>(find.text(label));
@@ -891,7 +893,7 @@ void main() {
           greaterThan(banner.bottom),
         );
         expect(tester.getTopLeft(find.text(labels[0])).dx, banner.left + 12);
-        expect(find.text('All-time order counts'), findsOneWidget);
+        expect(find.text('Last 30 Days'), findsOneWidget);
         final directory = Platform.environment['SELLER_HOME_REVIEW_DIR'];
         if (directory != null) {
           await tester.runAsync(() async {
@@ -985,7 +987,7 @@ void main() {
     expect(positions, orderedEquals([...positions]..sort()));
     await tester.tap(find.text('Total Sales'));
     expect(destination, SellerDestination.analytics);
-    await tester.tap(find.text('Completed Orders'));
+    await tester.tap(find.text('Completed').first);
     expect(destination, SellerDestination.orders);
     for (final target in [
       SellerDestination.orders,
@@ -1008,11 +1010,11 @@ void main() {
     final data = layoutData(orders: 0);
     (data['recommendations'] as Map)['rows'] = [];
     await show(tester, content(data));
-    expect(find.text('No bundle suggestions yet'), findsOneWidget);
+    expect(find.text('No suggestions yet.'), findsOneWidget);
     (data['recommendations'] as Map)['error'] = true;
     await show(tester, content(data));
-    expect(find.text('Unable to load bundle suggestions.'), findsOneWidget);
-    expect(find.text('No bundle suggestions yet'), findsNothing);
+    expect(find.text('Unable to load your suggestions.'), findsOneWidget);
+    expect(find.text('No suggestions yet.'), findsOneWidget);
     await show(
       tester,
       const SellerSalesTrend(
@@ -1048,44 +1050,28 @@ void main() {
             capture: capture,
           );
           final empty = find.byKey(
-            const ValueKey('seller-bundle-suggestions-empty'),
+            const ValueKey('seller-bundle-preview-empty'),
           );
           await reach(tester, empty);
           final bounds = tester.getRect(empty);
           final icon = find.descendant(
             of: empty,
-            matching: find.byIcon(LucideIcons.packageSearch),
+            matching: find.byIcon(LucideIcons.package),
           );
-          final title = find.text('No bundle suggestions yet');
-          final description = find.text(
-            'Suggested product combinations will appear here when enough transaction data is available.',
-          );
+          final title = find.text('No suggestions yet.');
           expect(icon, findsOneWidget);
-          for (final child in [icon, title, description]) {
-            final rect = tester.getRect(child);
-            expect(rect.center.dx, closeTo(bounds.center.dx, .01));
-            expect(rect.left, greaterThanOrEqualTo(bounds.left + 16));
-            expect(rect.right, lessThanOrEqualTo(bounds.right - 16));
-            expect(rect.bottom, lessThanOrEqualTo(bounds.bottom - 20));
-          }
+          final textBounds = tester.getRect(title);
+          expect(textBounds.left, greaterThan(tester.getRect(icon).right));
+          expect(textBounds.right, lessThanOrEqualTo(bounds.right - 12));
+          expect(textBounds.bottom, lessThanOrEqualTo(bounds.bottom - 12));
           expect(
-            tester.getRect(title).top - tester.getRect(icon).bottom,
-            greaterThanOrEqualTo(16),
+            tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
+            isFalse,
           );
-          expect(
-            tester.getRect(description).top - tester.getRect(title).bottom,
-            closeTo(8, .01),
-          );
-          for (final text in [title, description]) {
-            expect(tester.widget<Text>(text).textAlign, TextAlign.center);
-            expect(tester.widget<Text>(text).maxLines, isNull);
-            final paragraph = tester.renderObject<RenderParagraph>(text);
-            expect(paragraph.didExceedMaxLines, isFalse);
-          }
           final decoration =
               tester.widget<Container>(empty).decoration! as BoxDecoration;
-          expect(decoration.color, HomeAppColors.white);
-          expect(decoration.border, Border.all(color: HomeAppColors.border));
+          expect(decoration.color, HomeAppColors.bundleLight);
+          expect(decoration.border, isNull);
           expect(decoration.borderRadius, BorderRadius.circular(12));
           expect(tester.widget<Icon>(icon).color, HomeAppColors.navy);
           expect(find.text('Retry'), findsNothing);
@@ -1125,8 +1111,8 @@ void main() {
     expect(find.text('Retry'), findsNothing);
     (data['recommendations'] as Map)['error'] = true;
     await show(tester, content(data, onReload: () => reloads++));
-    expect(find.text('Unable to load bundle suggestions.'), findsOneWidget);
-    expect(find.text('No bundle suggestions yet'), findsNothing);
+    expect(find.text('Unable to load your suggestions.'), findsOneWidget);
+    expect(find.text('No suggestions yet.'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Create Bundle'), findsNothing);
     expect(find.text('Dismiss'), findsNothing);
@@ -1148,7 +1134,7 @@ void main() {
       tester,
       content(data, onNavigate: (value) => destination = value),
     );
-    expect(find.text('No bundle suggestions yet'), findsOneWidget);
+    expect(find.text('No suggestions yet.'), findsOneWidget);
     final header = find.byKey(const ValueKey('seller-section-recommendations'));
     await reach(tester, header);
     await tester.tap(
@@ -1158,7 +1144,7 @@ void main() {
     recommendations['rows'] = [sellerPairFixture()];
     data['saved_suggestions'] = [];
     await show(tester, content(data));
-    expect(find.text('No bundle suggestions yet'), findsNothing);
+    expect(find.text('No suggestions yet.'), findsNothing);
     expect(find.text('View Suggestion'), findsNothing);
     expect(find.text('Create Bundle'), findsOneWidget);
     recommendations['rows'] = [
@@ -1171,7 +1157,7 @@ void main() {
       },
     ];
     await show(tester, content(data));
-    expect(find.text('No bundle suggestions yet'), findsOneWidget);
+    expect(find.text('No suggestions yet.'), findsOneWidget);
     expect(find.text('Create Bundle'), findsNothing);
     expect(tester.takeException(), isNull);
   });

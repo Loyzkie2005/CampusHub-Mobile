@@ -55,7 +55,7 @@ abstract final class CheckoutTypography {
 }
 
 class OrderSummaryConstants {
-  static const gold = Color(0xFFFCB316);
+  static const gold = Color(0xFFFCB315);
   static const navy = Color(0xFF1A1851);
   static const pageBg = Colors.white;
   static const checkoutBg = Color(0xFFF5F5F5);

@@ -522,7 +522,7 @@ class _PasswordChecklist extends StatelessWidget {
           duration: const Duration(milliseconds: 220),
           transitionBuilder: (child, animation) => SizeTransition(
             sizeFactor: animation,
-            axisAlignment: -1,
+            alignment: AlignmentDirectional.topStart,
             child: FadeTransition(opacity: animation, child: child),
           ),
           child: password.isEmpty

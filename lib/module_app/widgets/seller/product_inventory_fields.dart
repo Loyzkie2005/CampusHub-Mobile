@@ -8,11 +8,12 @@ import 'product_expiry_field.dart';
 
 /// Scoped to Add Product; other CampusHub screens keep their current theme.
 abstract class ProductFormStyle {
-  static const navy = Color(0xFF0B1F3A);
-  static const gold = Color(0xFFFCB316);
+  static const navy = Color(0xFF1A1851);
+  static const gold = Color(0xFFFCB315);
   static const border = Color(0xFFE8EAF0);
   static const selectedSurface = Color(0xFFF7F8FC);
-  static const muted = Color(0xFF667085);
+  static const muted = Color(0xFF17172A);
+  static const placeholder = Color(0xFF5A5B6E);
   static const error = Color(0xFFB91C1C);
   static const radius = 12.0;
   static const gap = 16.0;

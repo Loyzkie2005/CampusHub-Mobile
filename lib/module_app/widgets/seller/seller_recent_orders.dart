@@ -24,7 +24,7 @@ class SellerRecentOrders extends StatefulWidget {
 }
 
 class _SellerRecentOrdersState extends State<SellerRecentOrders> {
-  static const _indicatorGold = Color(0xFFFCB316);
+  static const _indicatorGold = Color(0xFFFCB315);
   final _controller = PageController();
   int _page = 0;
   List<Map<String, dynamic>> get _rows => widget.orders.take(5).toList();

@@ -184,7 +184,7 @@ void main() {
         expect(location.top, greaterThan(badge.bottom));
         expect(find.text(record.location), findsOneWidget);
         expect(find.text('4.8 (12)'), findsOneWidget);
-        expect(find.text('No reviews yet'), findsOneWidget);
+        expect(find.text('No reviews yet'), findsNothing);
         expect(find.text('Under Maintenance'), findsNWidgets(2));
         expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
         final buttons = find.widgetWithText(TextButton, 'View Details');
@@ -261,7 +261,8 @@ void main() {
         await show(tester, [
           FacilityPreviewCard(facility: FacilityItem.fromJson(data)),
         ]);
-        expect(find.text('No reviews yet'), findsOneWidget);
+        expect(find.text('No reviews yet'), findsNothing);
+        expect(find.byIcon(Icons.star_rounded), findsNothing);
         expect(find.text('4.8 (99)'), findsNothing);
         expect(tester.takeException(), isNull);
       }
@@ -451,39 +452,40 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('facility listing retains selected details without top My Bookings button', (
-    tester,
-  ) async {
-    final observer = _RouteObserver();
-    await tester.pumpWidget(
-      MaterialApp(
-        navigatorObservers: [observer],
-        home: Scaffold(
-          body: FacilitiesPage(
-            loadFacilities: () async => FacilityServiceResult(
-              success: true,
-              facilities: [
-                fixture(),
-                {...fixture(name: 'Fixture Hostel'), 'id': 'hostel'},
-              ],
+  testWidgets(
+    'facility listing retains selected details without top My Bookings button',
+    (tester) async {
+      final observer = _RouteObserver();
+      await tester.pumpWidget(
+        MaterialApp(
+          navigatorObservers: [observer],
+          home: Scaffold(
+            body: FacilitiesPage(
+              loadFacilities: () async => FacilityServiceResult(
+                success: true,
+                facilities: [
+                  fixture(),
+                  {...fixture(name: 'Fixture Hostel'), 'id': 'hostel'},
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('My Bookings'), findsNothing);
-    expect(find.byType(ResourceCatalogCard), findsNWidgets(2));
-    await tester.tap(find.text('Fixture Court'));
-    final route = observer.pushed! as MaterialPageRoute<void>;
-    final destination =
-        route.builder(tester.element(find.byType(FacilitiesPage)))
-            as FacilityDetailsScreen;
-    expect(destination.facility.id, 'fixture-court');
-    // Inspect the real route before mounting its authenticated booking loader.
-    await tester.pumpWidget(const SizedBox.shrink());
-    expect(tester.takeException(), isNull);
-  });
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('My Bookings'), findsNothing);
+      expect(find.byType(ResourceCatalogCard), findsNWidgets(2));
+      await tester.tap(find.text('Fixture Court'));
+      final route = observer.pushed! as MaterialPageRoute<void>;
+      final destination =
+          route.builder(tester.element(find.byType(FacilitiesPage)))
+              as FacilityDetailsScreen;
+      expect(destination.facility.id, 'fixture-court');
+      // Inspect the real route before mounting its authenticated booking loader.
+      await tester.pumpWidget(const SizedBox.shrink());
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets('image fallback preserves overlay and real image aspect', (
     tester,

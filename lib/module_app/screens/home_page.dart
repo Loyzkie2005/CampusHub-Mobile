@@ -29,6 +29,7 @@ class HomePage extends StatefulWidget {
     required this.productBuilder,
     this.catalog = const ServiceCatalog(),
     this.loadProducts = ProductService.fetchApproved,
+    this.loadRecommended,
     this.loadFacilities = FacilityService.fetchFacilities,
     this.sellerSections,
     this.showPromotionalBanners = true,
@@ -36,6 +37,7 @@ class HomePage extends StatefulWidget {
     this.active = true,
     this.preferredCategories = const [],
     this.onCategory,
+    this.viewerRef,
   });
 
   final String firstName;
@@ -44,6 +46,7 @@ class HomePage extends StatefulWidget {
   final Widget Function(ProductItem) productBuilder;
   final ServiceCatalog catalog;
   final Future<List<ProductItem>> Function() loadProducts;
+  final Future<RecommendedFeed> Function()? loadRecommended;
   final Future<FacilityServiceResult> Function() loadFacilities;
   final Widget? sellerSections;
   final bool showPromotionalBanners;
@@ -52,12 +55,17 @@ class HomePage extends StatefulWidget {
   final List<String> preferredCategories;
   final ValueChanged<String>? onCategory;
 
+  /// Signed-in seller reference (for example `mobile:7`). The Marketplace
+  /// preview leaves out this seller's own products.
+  final String? viewerRef;
+
   @override
   State<HomePage> createState() => HomePageState();
 }
 
 class HomePageState extends State<HomePage> {
   late Future<List<ProductItem>> _products;
+  late Future<RecommendedFeed>? _recommended;
   late Future<List<FacilityItem>> _facilities;
   late Future<List<ServiceItem>> _services;
 
@@ -65,6 +73,21 @@ class HomePageState extends State<HomePage> {
   void initState() {
     super.initState();
     _load();
+  }
+
+  @override
+  void didUpdateWidget(covariant HomePage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    // Dashboard loads the signed-in account after Home's first build.
+    if ((oldWidget.loadRecommended == null) !=
+        (widget.loadRecommended == null)) {
+      _recommended = _readRecommended();
+    }
+  }
+
+  Future<RecommendedFeed>? _readRecommended() {
+    final load = widget.loadRecommended;
+    return load == null ? null : _observed(Future.sync(load));
   }
 
   Future<T> _observed<T>(Future<T> future) {
@@ -75,6 +98,7 @@ class HomePageState extends State<HomePage> {
 
   void _load() {
     _products = _readProducts();
+    _recommended = _readRecommended();
     _facilities = _readFacilities();
     _services = _readServices();
   }
@@ -138,46 +162,92 @@ class HomePageState extends State<HomePage> {
     required VoidCallback retry,
     required String empty,
     required Widget Function(List<T>) content,
-  }) => Padding(
-    padding: const EdgeInsets.only(top: 18),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        HomeSectionHeader(title: title, onSeeAll: onAll),
-        const SizedBox(height: 12),
-        FutureBuilder<List<T>>(
-          future: future,
-          builder: (context, snapshot) {
-            if (snapshot.connectionState != ConnectionState.done) {
-              return const Padding(
-                padding: EdgeInsets.symmetric(vertical: 30),
-                child: Center(
-                  child: SizedBox.square(
-                    dimension: 22,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 2,
-                      color: HomeAppColors.navy,
-                    ),
-                  ),
-                ),
-              );
-            }
-            if (snapshot.hasError) {
-              return _CatalogMessage(
-                text: 'Unable to load ${title.toLowerCase()}.',
-                onRetry: retry,
-              );
-            }
-            final rows = snapshot.data ?? <T>[];
-            if (rows.isEmpty) {
-              return _CatalogMessage(text: empty);
-            }
-            return content(rows);
-          },
+    bool hideWhenEmpty = false,
+  }) => FutureBuilder<List<T>>(
+    future: future,
+    builder: (context, snapshot) {
+      final loaded = snapshot.connectionState == ConnectionState.done;
+      final rows = snapshot.data ?? <T>[];
+      if (hideWhenEmpty && loaded && !snapshot.hasError && rows.isEmpty) {
+        return const SizedBox.shrink();
+      }
+
+      final Widget body;
+      if (!loaded) {
+        body = _catalogLoader;
+      } else if (snapshot.hasError) {
+        body = _CatalogMessage(
+          text: 'Unable to load ${title.toLowerCase()}.',
+          onRetry: retry,
+        );
+      } else if (rows.isEmpty) {
+        body = _CatalogMessage(text: empty);
+      } else {
+        body = content(rows);
+      }
+      return Padding(
+        padding: const EdgeInsets.only(top: 18),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            HomeSectionHeader(title: title, onSeeAll: onAll),
+            const SizedBox(height: 12),
+            body,
+          ],
         ),
-      ],
+      );
+    },
+  );
+
+  static const _catalogLoader = Padding(
+    padding: EdgeInsets.symmetric(vertical: 30),
+    child: Center(
+      child: SizedBox.square(
+        dimension: 22,
+        child: CircularProgressIndicator(
+          strokeWidth: 2,
+          color: HomeAppColors.navy,
+        ),
+      ),
     ),
   );
+
+  Widget _recommendedSection(Widget Function(List<ProductItem>) content) =>
+      FutureBuilder<RecommendedFeed>(
+        future: _recommended,
+        builder: (context, snapshot) {
+          final loaded = snapshot.connectionState == ConnectionState.done;
+          final feed = snapshot.data;
+          if (snapshot.hasError ||
+              (loaded && (feed == null || feed.products.isEmpty))) {
+            return const SizedBox.shrink();
+          }
+          final personalized = feed?.personalized == true;
+          return Padding(
+            key: const ValueKey('home-recommended'),
+            padding: const EdgeInsets.only(top: 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                HomeSectionHeader(
+                  title: personalized ? 'Picked for you' : 'Popular now',
+                  onSeeAll: widget.onMarketplace,
+                ),
+                if (personalized)
+                  Text(
+                    'Based on your activity',
+                    style: InterTypography.text(
+                      fontSize: 12,
+                      color: HomeAppColors.ink,
+                    ),
+                  ),
+                const SizedBox(height: 12),
+                if (!loaded) _catalogLoader else content(feed!.products),
+              ],
+            ),
+          );
+        },
+      );
 
   @override
   Widget build(BuildContext context) {
@@ -236,6 +306,10 @@ class HomePageState extends State<HomePage> {
             ),
             const SizedBox(height: 12),
           ],
+          if (widget.sellerSections != null) ...[
+            widget.sellerSections!,
+            if (widget.showPromotionalBanners) const SizedBox(height: 12),
+          ],
           if (widget.showPromotionalBanners)
             CampusHomeBanners(
               active: widget.active,
@@ -243,21 +317,12 @@ class HomePageState extends State<HomePage> {
               onFacilities: widget.onFacilities,
               onServices: widget.onServices,
             ),
-          if (widget.sellerSections != null) ...[
-            widget.sellerSections!,
-            Padding(
-              padding: const EdgeInsets.only(top: 20),
-              child: Text(
-                'EXPLORE CAMPUSHUB',
-                style: InterTypography.text(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  letterSpacing: 1.0,
-                  color: HomeAppColors.secondaryText,
-                ),
-              ),
+          if (widget.loadRecommended != null)
+            _recommendedSection(
+              (rows) => strip('recommended', 176, [
+                for (final row in rows.take(6)) widget.productBuilder(row),
+              ]),
             ),
-          ],
           _section<ProductItem>(
             title: 'Marketplace',
             future: _products,
@@ -266,9 +331,29 @@ class HomePageState extends State<HomePage> {
               _products = _readProducts();
             }),
             empty: 'No marketplace products are available right now.',
-            content: (rows) => strip('marketplace', 176, [
-              for (final row in rows.take(6)) widget.productBuilder(row),
-            ]),
+            content: (rows) {
+              // Same rule as Marketplace "Hide my products".
+              final viewer = widget.viewerRef;
+              final others = [
+                for (final row in rows)
+                  if (viewer == null || row.sellerRef != viewer) row,
+              ];
+              if (others.isEmpty) {
+                return const _CatalogMessage(
+                  text: 'No marketplace products are available right now.',
+                );
+              }
+              if (others.length < 2) {
+                return _CatalogMessage(
+                  text: 'Browse all products in the Marketplace.',
+                  actionLabel: 'See All',
+                  onRetry: widget.onMarketplace,
+                );
+              }
+              return strip('marketplace', 176, [
+                for (final row in others.take(6)) widget.productBuilder(row),
+              ]);
+            },
           ),
           _section<FacilityItem>(
             title: 'Facilities',
@@ -285,6 +370,7 @@ class HomePageState extends State<HomePage> {
           ),
           _section<ServiceItem>(
             title: 'Services',
+            hideWhenEmpty: true,
             future: _services,
             onAll: widget.onServices,
             retry: () => setState(() {
@@ -303,9 +389,14 @@ class HomePageState extends State<HomePage> {
 }
 
 class _CatalogMessage extends StatelessWidget {
-  const _CatalogMessage({required this.text, this.onRetry});
+  const _CatalogMessage({
+    required this.text,
+    this.onRetry,
+    this.actionLabel = 'Retry',
+  });
   final String text;
   final VoidCallback? onRetry;
+  final String actionLabel;
   @override
   Widget build(BuildContext context) => Container(
     padding: const EdgeInsets.all(20),
@@ -331,7 +422,7 @@ class _CatalogMessage extends StatelessWidget {
             onPressed: onRetry,
             style: TextButton.styleFrom(foregroundColor: HomeAppColors.navy),
             child: Text(
-              'Retry',
+              actionLabel,
               style: InterTypography.text(
                 fontWeight: FontWeight.w600,
                 color: HomeAppColors.navy,

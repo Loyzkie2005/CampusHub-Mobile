@@ -13,6 +13,7 @@ import '../services/seller_application_service.dart';
 import '../widgets/product_image.dart';
 import '../widgets/seller/product_inventory_fields.dart';
 import '../widgets/seller/product_expiry_field.dart';
+import '../widgets/seller/product_step_timeline.dart';
 import '../widgets/seller/product_tag_input.dart';
 import '../widgets/seller/product_upload_icon.dart';
 
@@ -757,49 +758,24 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
   }
 
   Widget _progress() => Padding(
-    padding: const EdgeInsets.only(bottom: 16),
+    padding: const EdgeInsets.only(bottom: 20),
     child: Semantics(
       liveRegion: true,
-      child: Row(
-        children: [
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(2),
-              child: ColoredBox(
-                color: _line,
-                child: ShaderMask(
-                  key: const ValueKey('product-step-gradient'),
-                  blendMode: BlendMode.srcIn,
-                  shaderCallback: (bounds) => const LinearGradient(
-                    colors: [
-                      ProductFormStyle.gold,
-                      ProductFormStyle.gold,
-                      ProductFormStyle.navy,
-                      ProductFormStyle.navy,
-                    ],
-                    stops: [0, .5, .75, 1],
-                  ).createShader(bounds),
-                  child: LinearProgressIndicator(
-                    key: const ValueKey('product-step-progress'),
-                    value: (_step + 1) / 4,
-                    minHeight: 4,
-                    borderRadius: BorderRadius.circular(2),
-                    color: Colors.white,
-                    backgroundColor: Colors.transparent,
-                    semanticsLabel: 'Product listing progress',
-                    semanticsValue: 'Step ${_step + 1} of 4',
-                  ),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 16),
-          Text(
-            'Step ${_step + 1} of 4',
-            key: const ValueKey('product-step-label'),
-            style: AppTypography.progress,
-          ),
-        ],
+      label: 'Step ${_step + 1} of 4',
+      child: Container(
+        padding: const EdgeInsets.only(bottom: 14),
+        decoration: const BoxDecoration(
+          border: Border(bottom: BorderSide(color: _line)),
+        ),
+        child: ProductStepTimeline(
+          current: _step,
+          labels: const ['Details', 'Price & Stock', 'Photos', 'Review'],
+          onTap: _busy
+              ? null
+              : (step) {
+                  if (step < _step) _changeStep(step);
+                },
+        ),
       ),
     ),
   );
@@ -963,13 +939,13 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     final threshold = int.tryParse(_lowStockThreshold.text.trim());
     final tags = ProductTagInput.values(_tags);
     final images = _orderedImages;
-    return _section('Review & Submit', [
+    return _section('Review', [
       Text(
         'Review your product details before submitting for approval.',
         style: AppTypography.helper.copyWith(color: _muted),
       ),
       const SizedBox(height: 12),
-      _reviewGroup('Product Information', 0, [
+      _reviewGroup('Details', 0, [
         _reviewValue('Product Name', _name.text.trim()),
         _reviewValue('Category', _category ?? ''),
         _reviewValue('Description', _description.text.trim()),
@@ -1008,7 +984,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           ),
         ],
       ]),
-      _reviewGroup('Pricing & Inventory', 1, [
+      _reviewGroup('Price & stock', 1, [
         _reviewValue(
           'Selling Price',
           '₱${double.tryParse(_price.text.trim())?.toStringAsFixed(2) ?? _price.text.trim()}',
@@ -1189,7 +1165,9 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
 
   InputDecoration _decoration(String hint) => InputDecoration(
     hintText: hint,
-    hintStyle: AppTypography.placeholder.copyWith(color: _muted),
+    hintStyle: AppTypography.placeholder.copyWith(
+      color: ProductFormStyle.placeholder,
+    ),
     helperStyle: AppTypography.helper.copyWith(color: _muted),
     filled: true,
     fillColor: Colors.white,
@@ -1643,7 +1621,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                             children: [
                               _progress(),
                               if (_step == 0)
-                                _section('Product Information', [
+                                _section('Product details', [
                                   _label(
                                     'Product Name *',
                                     TextFormField(
@@ -1655,7 +1633,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                           TextCapitalization.sentences,
                                       textInputAction: TextInputAction.next,
                                       decoration: _decoration(
-                                        'Enter product name',
+                                        'e.g. Iced Chocolate',
                                       ),
                                       validator: (value) =>
                                           _required(value, 'Product name'),
@@ -1685,7 +1663,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       maxLines: 5,
                                       keyboardType: TextInputType.multiline,
                                       decoration: _decoration(
-                                        'Describe your product and relevant details',
+                                        'What it is, size, and anything buyers should know',
                                       ),
                                       validator: (value) =>
                                           _required(value, 'Description'),
@@ -1693,19 +1671,34 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   ),
                                   _label(
                                     'Tags (Optional)',
-                                    ProductTagInput(
-                                      tags: _tags,
-                                      entry: _tagEntry,
-                                      enabled: !_busy,
-                                      decoration: _decoration(
-                                        'e.g. homemade, snacks',
-                                      ),
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        ProductTagInput(
+                                          tags: _tags,
+                                          entry: _tagEntry,
+                                          enabled: !_busy,
+                                          decoration: _decoration(
+                                            'e.g. homemade, snacks',
+                                          ),
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 6,
+                                          ),
+                                          child: Text(
+                                            'Helps buyers find your product in search.',
+                                            style: AppTypography.helper
+                                                .copyWith(color: _muted),
+                                          ),
+                                        ),
+                                      ],
                                     ),
-                                    labelAction: const ProductTagsHelp(),
                                   ),
                                 ]),
                               if (_step == 1)
-                                _section('Pricing & Inventory', [
+                                _section('Price & stock', [
                                   _label(
                                     'Selling Price (₱) *',
                                     TextFormField(

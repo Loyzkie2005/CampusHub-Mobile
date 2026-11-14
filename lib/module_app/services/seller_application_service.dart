@@ -136,8 +136,9 @@ class SellerApplicationService {
 
   Future<Map<String, dynamic>> recommendationAction(
     Map<String, dynamic> row,
-    String action,
-  ) async {
+    String action, {
+    String? reason,
+  }) async {
     final response = await http
         .post(
           Uri.parse(
@@ -149,6 +150,7 @@ class SellerApplicationService {
             'source': row['source'] ?? 'live',
             if (row.containsKey('revision')) 'revision': row['revision'],
             'action': action,
+            'reason': ?reason,
           }),
         )
         .timeout(const Duration(seconds: 15));

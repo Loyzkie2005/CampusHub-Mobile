@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
 import '../models/facility_item.dart';
 import '../services/facility_service.dart';
@@ -69,7 +70,7 @@ class _FacilitiesPageState extends State<FacilitiesPage> {
       onRefresh: _fetchFacilities,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
-        cacheExtent: 700,
+        scrollCacheExtent: const ScrollCacheExtent.pixels(700),
         padding: EdgeInsets.fromLTRB(
           16,
           18,

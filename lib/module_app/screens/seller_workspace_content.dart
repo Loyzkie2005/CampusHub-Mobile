@@ -9,8 +9,9 @@ import '../widgets/navigation/seller_drawer.dart';
 import '../widgets/product_image.dart';
 import '../widgets/seller/seller_sales_trend.dart';
 import '../widgets/seller/seller_recent_orders.dart';
-import '../widgets/seller/seller_bundle_carousel.dart';
+import '../widgets/seller/seller_bundle_card.dart';
 import '../widgets/seller/seller_inventory_alert.dart';
+import '../widgets/seller/seller_shop_card.dart';
 import '../widgets/profile/profile_widgets.dart';
 import '../services/seller_application_service.dart';
 
@@ -37,6 +38,7 @@ class SellerWorkspaceContent extends StatefulWidget {
     this.onSalesRetry,
     this.onDismissRecommendation,
     this.onDeclineRecommendation,
+    this.onAcceptRecommendation,
     this.recommendationLoadingSources = const {},
     this.onRecommendationSource,
     this.recommendationsLoading = false,
@@ -47,7 +49,9 @@ class SellerWorkspaceContent extends StatefulWidget {
   final VoidCallback onAddProduct, onReload;
   final FutureOr<void> Function(Map<String, dynamic>) onCreateBundle;
   final Future<void> Function(Map<String, dynamic>)? onDismissRecommendation;
-  final Future<void> Function(Map<String, dynamic>)? onDeclineRecommendation;
+  final Future<void> Function(Map<String, dynamic>, String?)?
+  onDeclineRecommendation;
+  final Future<void> Function(Map<String, dynamic>)? onAcceptRecommendation;
   final Set<String> recommendationLoadingSources;
   final Future<void> Function(String)? onRecommendationSource;
   final bool recommendationsLoading;
@@ -68,6 +72,7 @@ class SellerWorkspaceContent extends StatefulWidget {
 }
 
 class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
+  bool _showBundleHistory = false;
   bool _savingDelivery = false;
   Widget? get _banner => widget.afterSalesTrend ?? widget.afterInventoryAlerts;
   bool? _savedDelivery;
@@ -130,6 +135,11 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     'day': 'Daily',
     '7': 'Weekly',
     'month': 'Monthly',
+  };
+  static const _homeSalesPeriods = {
+    ..._salesPeriods,
+    '30': 'Last 30 days',
+    '90': 'Last 90 days',
   };
 
   String _productSearch = '';
@@ -461,17 +471,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
   Map<String, dynamic> get recommendations =>
       Map<String, dynamic>.from(widget.data['recommendations'] as Map);
 
-  String money(dynamic amount) {
-    if ('$amount'.startsWith('₱')) return '$amount';
-    final number = double.tryParse('$amount');
-    if (number == null) return 'Not recorded';
-    final parts = number.toStringAsFixed(2).split('.');
-    final whole = parts[0].replaceAllMapped(
-      RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
-      (Match m) => '${m[1]},',
-    );
-    return '₱$whole.${parts[1]}';
-  }
+  String money(dynamic amount) => formatSellerMoney(amount);
 
   String quantity(dynamic value) => value == null ? '—' : '$value';
 
@@ -1434,68 +1434,143 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     ];
   }
 
-  Widget _bundleSuggestionsEmptyState({
-    String source = 'live',
-    String title = 'No bundle suggestions yet',
-    String detail =
-        'Suggested product combinations will appear here when enough transaction data is available.',
-  }) => Padding(
-    padding: const EdgeInsets.only(bottom: 12),
-    child: Container(
-      key: ValueKey(
-        source == 'live'
-            ? 'seller-bundle-suggestions-empty'
-            : 'seller-bundle-$source-empty',
-      ),
-      width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
-      decoration: BoxDecoration(
-        color: HomeAppColors.white,
-        border: Border.all(color: HomeAppColors.border),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          ExcludeSemantics(
-            child: Container(
-              width: 64,
-              height: 64,
-              decoration: BoxDecoration(
-                color: HomeAppColors.navy.withValues(alpha: .05),
-                shape: BoxShape.circle,
-              ),
-              child: const Icon(
-                LucideIcons.packageSearch,
-                size: 26,
-                color: HomeAppColors.navy,
-              ),
+  Widget _bundleQueueEmpty() => Padding(
+    key: const ValueKey('seller-bundle-suggestions-empty'),
+    padding: const EdgeInsets.symmetric(vertical: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Center(
+          child: Container(
+            width: 44,
+            height: 44,
+            decoration: BoxDecoration(
+              border: Border.all(color: HomeAppColors.border),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: const Icon(
+              LucideIcons.package,
+              color: HomeAppColors.navy,
+              size: 24,
             ),
           ),
-          const SizedBox(height: 16),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            style: InterTypography.sized(16, weight: 600),
+        ),
+        const SizedBox(height: 12),
+        Text(
+          'No suggestions yet',
+          textAlign: TextAlign.center,
+          style: InterTypography.sized(
+            14,
+            weight: 600,
+            color: HomeAppColors.ink,
           ),
-          const SizedBox(height: 8),
-          ConstrainedBox(
-            constraints: const BoxConstraints(maxWidth: 360),
-            child: Text(
-              detail,
-              textAlign: TextAlign.center,
-              style: InterTypography.sized(13, color: ProfileStyle.secondary),
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Pairs show up here when the admin sends one or when customers buy your items together.',
+          textAlign: TextAlign.center,
+          style: InterTypography.sized(12, color: HomeAppColors.ink),
+        ),
+        const SizedBox(height: 16),
+        for (final (number, label) in [
+          (1, 'Customers order from your shop'),
+          (2, 'The system finds items bought together'),
+          (3, 'You review the pair and set a bundle price'),
+        ]) ...[
+          if (number > 1)
+            const Divider(height: 1, color: HomeAppColors.bundleDivider),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 12),
+            child: Row(
+              children: [
+                Container(
+                  constraints: const BoxConstraints(
+                    minWidth: 20,
+                    minHeight: 20,
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 4,
+                    vertical: 2,
+                  ),
+                  decoration: const BoxDecoration(
+                    color: HomeAppColors.bundleDivider,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Text(
+                    '$number',
+                    textAlign: TextAlign.center,
+                    style: InterTypography.sized(
+                      11,
+                      weight: 600,
+                      color: HomeAppColors.navy,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    label,
+                    style: InterTypography.sized(12, color: HomeAppColors.ink),
+                  ),
+                ),
+              ],
             ),
           ),
         ],
-      ),
+      ],
+    ),
+  );
+
+  Widget _bundleQueueGroup(
+    String key,
+    String title,
+    int count, {
+    bool review = false,
+  }) => Padding(
+    key: ValueKey('bundle-group-$key'),
+    padding: const EdgeInsets.only(top: 12, bottom: 8),
+    child: Row(
+      children: [
+        Expanded(
+          child: Text(
+            title,
+            style: InterTypography.sized(
+              13.5,
+              weight: 600,
+              color: HomeAppColors.navy,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+          decoration: BoxDecoration(
+            color: review
+                ? HomeAppColors.bundlePaleGold
+                : HomeAppColors.bundleDivider,
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            '$count',
+            style: InterTypography.sized(
+              12,
+              weight: 600,
+              color: review
+                  ? HomeAppColors.todoAttentionText
+                  : HomeAppColors.navy,
+            ),
+          ),
+        ),
+      ],
     ),
   );
 
   List<Widget> suggestions(BuildContext context, {bool preview = false}) {
     final sections = widget.data['recommendation_sections'] as Map? ?? {};
     final ownedIds = rows('products').map((p) => '${p['id']}').toSet();
-    final result = <Widget>[];
+    final bySource = <String, List<Map<String, dynamic>>>{};
+    final errors = <String>[];
+    var loadingAny = false;
     for (final source in ['admin', 'live', 'synthetic']) {
       final section = Map<String, dynamic>.from(
         sections[source] as Map? ??
@@ -1504,105 +1579,202 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
                 ? recommendations
                 : {'source': source, 'rows': [], 'error': false}),
       );
-      final list = maps(section['rows'])
-          .where((row) {
-            final pair = maps(row['products']);
-            return pair.length == 2 &&
-                (source == 'synthetic' ||
-                    pair.every((p) => ownedIds.contains('${p['id']}')));
-          })
-          .map((row) => {...row, 'source': source})
-          .toList();
-      if (source == 'admin') {
-        list.sort(
-          (a, b) => (a['status'] == 'pending' ? 0 : 1).compareTo(
-            b['status'] == 'pending' ? 0 : 1,
-          ),
-        );
-      }
-      final title = switch (source) {
-        'admin' => 'From Marketplace Admin',
-        'synthetic' => 'Synthetic Demo (Testing Only)',
-        _ => 'Recommended for You (Live Data)',
-      };
-      final detail = switch (source) {
-        'admin' => 'Recommendations sent to you by Marketplace Admin.',
-        'synthetic' => 'Sample product combination — Not for Sale',
-        _ => 'Based on completed marketplace orders',
-      };
       final loading =
           widget.recommendationLoadingSources.contains(source) ||
           (widget.recommendationsLoading && source == 'live');
-      final empty = _bundleSuggestionsEmptyState(
-        source: source,
-        title: source == 'admin'
-            ? 'No admin recommendations yet'
-            : source == 'synthetic'
-            ? 'No demo bundles available'
-            : 'No bundle suggestions yet',
-        detail: source == 'admin'
-            ? 'Recommendations sent to you will appear here.'
-            : source == 'synthetic'
-            ? (section['status'] == 'not_generated'
-                  ? 'Run Synthetic Analysis to view suggestions.'
-                  : 'No product pairs meet the analysis criteria.')
-            : 'Suggested product combinations will appear here when enough transaction data is available.',
-      );
-      result.addAll([
-        Padding(
-          key: ValueKey('bundle-section-$source'),
-          padding: const EdgeInsets.only(top: 12, bottom: 8),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(title, style: InterTypography.sized(15, weight: 600)),
-              const SizedBox(height: 4),
-              Text(
-                detail,
-                style: InterTypography.sized(12, color: ProfileStyle.secondary),
-              ),
-            ],
+      loadingAny |= loading;
+      if (!loading && section['error'] == true) errors.add(source);
+      bySource[source] = loading ||
+              section['error'] == true ||
+              (source == 'synthetic' &&
+                  ['not_generated', 'disabled'].contains(section['status']))
+          ? []
+          : maps(section['rows'])
+                .where((row) {
+                  final pair = maps(row['products']);
+                  return pair.length == 2 &&
+                      (source == 'synthetic' ||
+                          pair.every((p) => ownedIds.contains('${p['id']}')));
+                })
+                .map((row) => {...row, 'source': source})
+                .toList();
+    }
+    final admin = bySource['admin']!;
+    final review = admin.where((row) => row['status'] == 'pending').toList();
+    final ready = [
+      ...admin.where((row) => row['status'] == 'accepted'),
+      ...bySource['live']!,
+    ];
+    final history = admin
+        .where((row) => ['declined', 'bundle_created'].contains(row['status']))
+        .toList();
+    final demo = bySource['synthetic']!;
+    Widget bundleCard(
+      Map<String, dynamic> row,
+      SellerBundleCardVariant variant,
+    ) => SellerBundleCard(
+      key: ValueKey('bundle-card-${row['source']}-${row['id']}'),
+      row: row,
+      variant: variant,
+      money: money,
+      date: date,
+      onAccept: widget.onAcceptRecommendation,
+      onDecline: widget.onDeclineRecommendation,
+      onCreate: widget.onCreateBundle,
+      onDismiss: row['source'] == 'live'
+          ? widget.onDismissRecommendation
+          : null,
+    );
+    final result = <Widget>[
+      if (loadingAny)
+        const Padding(
+          padding: EdgeInsets.symmetric(vertical: 8),
+          child: LinearProgressIndicator(
+            minHeight: 2,
+            color: HomeAppColors.navy,
+            backgroundColor: HomeAppColors.bundleDivider,
           ),
         ),
-        if (loading)
-          const Padding(
-            padding: EdgeInsets.symmetric(vertical: 12),
-            child: LinearProgressIndicator(minHeight: 2),
-          )
-        else if (section['error'] == true)
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
+      for (final source in errors)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Row(
             children: [
-              Text(
-                source == 'live'
-                    ? 'Unable to load bundle suggestions.'
-                    : 'Unable to load this section.',
-                style: InterTypography.sized(13),
+              Expanded(
+                child: Text(
+                  'Unable to load ${source == 'admin' ? 'admin recommendations' : 'your suggestions'}.',
+                  style: InterTypography.sized(12, color: HomeAppColors.ink),
+                ),
               ),
               TextButton(
                 key: ValueKey('bundle-retry-$source'),
+                style: TextButton.styleFrom(
+                  foregroundColor: HomeAppColors.navy,
+                  textStyle: InterTypography.sized(
+                    12,
+                    weight: 600,
+                    color: HomeAppColors.navy,
+                  ),
+                ),
                 onPressed: () => widget.onRecommendationSource != null
                     ? widget.onRecommendationSource!(source)
                     : widget.onReload(),
                 child: const Text('Retry'),
               ),
             ],
-          )
-        else
-          SellerBundleCarousel(
-            key: ValueKey('seller-bundles-$source'),
-            rows: list,
-            carousel: true,
-            onCreate: widget.onCreateBundle,
-            onDismiss: source == 'admin'
-                ? null
-                : widget.onDismissRecommendation,
-            onDecline: source == 'admin'
-                ? widget.onDeclineRecommendation
-                : null,
-            emptyState: empty,
           ),
-      ]);
+        ),
+    ];
+    if (preview) {
+      if (review.isNotEmpty) {
+        result.add(bundleCard(review.first, SellerBundleCardVariant.review));
+      } else if (ready.isNotEmpty) {
+        result.add(bundleCard(ready.first, SellerBundleCardVariant.compact));
+      } else if (demo.isNotEmpty) {
+        result.add(bundleCard(demo.first, SellerBundleCardVariant.demo));
+      } else {
+        result.add(
+          Container(
+            key: const ValueKey('seller-bundle-preview-empty'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: HomeAppColors.bundleLight,
+              borderRadius: BorderRadius.circular(12),
+            ),
+            child: Row(
+              children: [
+                const Icon(
+                  LucideIcons.package,
+                  color: HomeAppColors.navy,
+                  size: 20,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'No suggestions yet.',
+                    style: InterTypography.sized(12, color: HomeAppColors.ink),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      }
+      return result;
+    }
+    if (review.isEmpty && ready.isEmpty) {
+      result.add(_bundleQueueEmpty());
+      for (final row in demo.take(5)) {
+        result.add(
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: bundleCard(row, SellerBundleCardVariant.demo),
+          ),
+        );
+      }
+    } else {
+      for (final (key, title, list, variant) in [
+        ('review', 'Needs your review', review, SellerBundleCardVariant.review),
+        ('ready', 'Ready to create', ready, SellerBundleCardVariant.compact),
+      ]) {
+        if (list.isEmpty) continue;
+        result.add(
+          _bundleQueueGroup(key, title, list.length, review: key == 'review'),
+        );
+        for (final row in list) {
+          result.add(
+            Padding(
+              padding: const EdgeInsets.only(bottom: 8),
+              child: bundleCard(row, variant),
+            ),
+          );
+        }
+      }
+    }
+    // Completed decisions remain reachable after the last active task is handled.
+    if (history.isNotEmpty) {
+      result.add(const Divider(height: 1, color: HomeAppColors.bundleDivider));
+      result.add(
+        Semantics(
+          expanded: _showBundleHistory,
+          child: TextButton(
+            key: const ValueKey('bundle-group-history'),
+            style: TextButton.styleFrom(
+              foregroundColor: HomeAppColors.navy,
+              padding: EdgeInsets.zero,
+              minimumSize: const Size(48, 48),
+            ),
+            onPressed: () =>
+                setState(() => _showBundleHistory = !_showBundleHistory),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    'History',
+                    style: InterTypography.sized(13.5, weight: 600),
+                  ),
+                ),
+                Text(
+                  '${history.length}',
+                  style: InterTypography.sized(12, color: HomeAppColors.navy),
+                ),
+                const SizedBox(width: 8),
+                Icon(
+                  _showBundleHistory
+                      ? Icons.keyboard_arrow_up
+                      : Icons.keyboard_arrow_down,
+                  color: HomeAppColors.navy,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (_showBundleHistory) {
+        for (final row in history) {
+          result.add(bundleCard(row, SellerBundleCardVariant.history));
+        }
+      }
     }
     return result;
   }
@@ -1654,7 +1826,192 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     ),
   );
 
+  Map get _overview => widget.data['overview'] is Map
+      ? widget.data['overview'] as Map
+      : const {};
+
+  Map get _trendBadge => analytics['trend_badge'] is Map
+      ? analytics['trend_badge'] as Map
+      : const {};
+
+  Widget _homeToDo() {
+    final pending = _overview['pending_orders'] as int? ?? 0;
+    final ready = _overview['ready_orders'] as int? ?? 0;
+    final stock = _overview['stock_alerts'] as int? ?? 0;
+    final days = _overview['oldest_pending_days'];
+    final entries = [
+      if (pending > 0)
+        (
+          title: 'Start preparing',
+          subtitle: days == null
+              ? 'Orders waiting to be prepared'
+              : 'Oldest waiting $days ${days == 1 ? 'day' : 'days'}',
+          count: pending,
+          icon: Icons.schedule_outlined,
+          destination: SellerDestination.orders,
+          ready: false,
+        ),
+      if (ready > 0)
+        (
+          title: 'Ready for pickup',
+          subtitle: 'Waiting for the customer',
+          count: ready,
+          icon: Icons.inventory_2_outlined,
+          destination: SellerDestination.orders,
+          ready: true,
+        ),
+      if (stock > 0)
+        (
+          title: 'Low or out of stock',
+          subtitle: 'Restock to keep selling',
+          count: stock,
+          icon: Icons.warning_amber_rounded,
+          destination: SellerDestination.inventory,
+          ready: false,
+        ),
+    ];
+    return Column(
+      key: const ValueKey('seller-home-todo-section'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 16, bottom: 8),
+          child: Text('To do', style: InterTypography.sized(16, weight: 600)),
+        ),
+        Material(
+          key: const ValueKey('seller-home-todo'),
+          color: HomeAppColors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+            side: const BorderSide(color: HomeAppColors.border),
+          ),
+          clipBehavior: Clip.antiAlias,
+          child: Column(
+            children: [
+              if (entries.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.check_circle_outline,
+                        color: HomeAppColors.navy,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              "You're all caught up",
+                              style: InterTypography.sized(13, weight: 600),
+                            ),
+                            Text(
+                              'New orders and stock alerts will show here.',
+                              style: InterTypography.sized(
+                                12,
+                                color: HomeAppColors.secondaryText,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              for (var i = 0; i < entries.length; i++) ...[
+                if (i > 0)
+                  const Divider(height: 1, color: HomeAppColors.border),
+                InkWell(
+                  key: ValueKey(
+                    'seller-todo-${entries[i].destination.name}-$i',
+                  ),
+                  onTap: () => widget.onNavigate(entries[i].destination),
+                  child: Padding(
+                    padding: const EdgeInsets.all(12),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 30,
+                          height: 30,
+                          decoration: BoxDecoration(
+                            color: entries[i].ready
+                                ? HomeAppColors.trendNeutralBg
+                                : HomeAppColors.warningBg,
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          child: Icon(
+                            entries[i].icon,
+                            size: 18,
+                            color: entries[i].ready
+                                ? HomeAppColors.navy
+                                : HomeAppColors.todoAttentionText,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                entries[i].title,
+                                style: InterTypography.sized(13, weight: 600),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                entries[i].subtitle,
+                                style: InterTypography.sized(
+                                  12,
+                                  color: HomeAppColors.secondaryText,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: entries[i].ready
+                                ? HomeAppColors.navy
+                                : HomeAppColors.gold,
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            '${entries[i].count}',
+                            style: InterTypography.sized(
+                              12,
+                              weight: 600,
+                              color: entries[i].ready
+                                  ? HomeAppColors.white
+                                  : HomeAppColors.todoAttentionText,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        const Icon(
+                          Icons.chevron_right,
+                          size: 16,
+                          color: HomeAppColors.navy,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
   List<Widget> homeHighlights(BuildContext context) => [
+    _homeToDo(),
+    const SizedBox(height: 16),
     LayoutBuilder(
       key: const ValueKey('seller-sales-overview-header'),
       builder: (context, constraints) {
@@ -1701,7 +2058,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     _salesOverviewBanner(),
     const SizedBox(height: 12),
     Text(
-      'All-time order counts',
+      '${analytics['label']}',
       style: InterTypography.sized(12, color: HomeAppColors.secondaryText),
     ),
     const SizedBox(height: 8),
@@ -1718,18 +2075,17 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
             : const {};
         final entries = <_SellerOverviewMetric>[
           _SellerOverviewMetric(
-            title: 'Total Orders',
-            value: '${widget.data['order_count'] ?? 0}',
-            icon: Iconsax.bag_2_copy,
-          ),
-          _SellerOverviewMetric(
-            title: 'Completed Orders',
-            value:
-                '${overview['completed_orders'] ?? analytics['completed_orders'] ?? 0}',
+            title: 'Completed',
+            value: '${analytics['completed_orders'] ?? 0}',
             icon: Iconsax.tick_circle_copy,
           ),
           _SellerOverviewMetric(
-            title: 'Pending Orders',
+            title: 'Cancelled',
+            value: '${analytics['cancelled_orders'] ?? 0}',
+            icon: Icons.cancel_outlined,
+          ),
+          _SellerOverviewMetric(
+            title: 'Pending now',
             value: '${overview['pending_orders'] ?? 0}',
             icon: Iconsax.clock_copy,
           ),
@@ -1869,17 +2225,27 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
               ],
             ),
             const SizedBox(height: 16),
-            Text(
-              money(analytics['revenue']),
-              style: InterTypography.sized(
-                26,
-                weight: 700,
-                color: Colors.white,
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  money(analytics['revenue']),
+                  style: InterTypography.sized(
+                    26,
+                    weight: 700,
+                    color: Colors.white,
+                  ),
+                ),
+                _SalesTrendBadge(data: _trendBadge),
+              ],
             ),
             const SizedBox(height: 4),
             Text(
-              '${analytics['label']} · Completed and paid orders',
+              _trendBadge['visible'] == true
+                  ? '${_trendBadge['comparison_text']} · completed and paid orders'
+                  : '${analytics['label']} · Completed and paid orders',
               style: InterTypography.sized(12, color: Colors.white),
             ),
             if (analytics['completed_orders'] == 0) ...[
@@ -1977,15 +2343,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     ),
   );
 
-  List<Widget> overview(BuildContext context) => [
-    Text(
-      widget.sellerFirstName.trim().isEmpty
-          ? 'Welcome back!'
-          : 'Welcome back, ${widget.sellerFirstName.trim()}!',
-      style: _text(15, weight: 600),
-    ),
-    ...homeHighlights(context),
-  ];
+  List<Widget> overview(BuildContext context) => [...homeHighlights(context)];
 
   Widget sectionHeader(
     String title,
@@ -2025,8 +2383,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
   double _salesPeriodWidth() {
     var width = 94.0;
     final label =
-        _salesPeriods['${analytics['period']}'] ?? '${analytics['label']}';
-    for (final text in {..._salesPeriods.values, label}) {
+        _homeSalesPeriods['${analytics['period']}'] ?? '${analytics['label']}';
+    for (final text in {..._homeSalesPeriods.values, label}) {
       final painter = TextPainter(
         text: TextSpan(text: text, style: _salesPeriodLabelStyle),
         textDirection: Directionality.of(context),
@@ -2044,7 +2402,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
   Widget salesPeriod({bool compact = false}) {
     if (compact) {
       final label =
-          _salesPeriods['${analytics['period']}'] ?? '${analytics['label']}';
+          _homeSalesPeriods['${analytics['period']}'] ??
+          '${analytics['label']}';
       final labelStyle = _salesPeriodLabelStyle;
       final controlWidth = _salesPeriodWidth();
       final theme = Theme.of(context);
@@ -2063,7 +2422,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
           ),
         ),
         child: Semantics(
-          value: _salesPeriods['${analytics['period']}'],
+          value: label,
           child: PopupMenuButton<String>(
             tooltip: 'Filter sales period',
             position: PopupMenuPosition.under,
@@ -2079,7 +2438,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
             ),
             onSelected: widget.onPeriod,
             itemBuilder: (_) => [
-              for (final period in _salesPeriods.entries)
+              for (final period in _homeSalesPeriods.entries)
                 CheckedPopupMenuItem<String>(
                   value: period.key,
                   padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -2137,6 +2496,12 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
         border: const OutlineInputBorder(),
       ),
       items: [
+        // A rolling period selected on Home must remain valid on this page.
+        if (!_salesPeriods.containsKey('${analytics['period']}'))
+          DropdownMenuItem(
+            value: '${analytics['period']}',
+            child: Text('${analytics['label']}'),
+          ),
         for (final period in _salesPeriods.entries)
           DropdownMenuItem(value: period.key, child: Text(period.value)),
       ],
@@ -2210,6 +2575,57 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
             _ => const <Widget>[],
           },
         );
+}
+
+class _SalesTrendBadge extends StatelessWidget {
+  const _SalesTrendBadge({required this.data});
+
+  final Map data;
+
+  @override
+  Widget build(BuildContext context) {
+    if (data['visible'] != true) return const SizedBox.shrink();
+    final (color, background) = switch (data['performance']) {
+      'positive' => (
+        HomeAppColors.trendPositive,
+        HomeAppColors.trendPositiveBg,
+      ),
+      'negative' => (
+        HomeAppColors.trendNegative,
+        HomeAppColors.trendNegativeBg,
+      ),
+      _ => (HomeAppColors.trendNeutral, HomeAppColors.trendNeutralBg),
+    };
+    final icon = switch (data['direction']) {
+      'up' => Icons.trending_up,
+      'down' => Icons.trending_down,
+      _ => Icons.trending_flat,
+    };
+    return Semantics(
+      container: true,
+      label: 'Sales ${data['label']} ${data['comparison_text']}',
+      excludeSemantics: true,
+      child: Container(
+        key: const ValueKey('seller-sales-trend-badge'),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: background,
+          borderRadius: BorderRadius.circular(999),
+        ),
+        child: Wrap(
+          spacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            Icon(icon, size: 14, color: color),
+            Text(
+              '${data['label']}',
+              style: InterTypography.sized(12, weight: 600, color: color),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }
 
 class _SellerOverviewMetric {

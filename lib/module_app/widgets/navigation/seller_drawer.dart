@@ -15,37 +15,32 @@ abstract final class _DrawerStyle {
   static const iconSize = 20.0;
   static const chevronSize = 16.0;
   static const radius = 8.0;
-  // Grouped-card layout (Design B): white rounded cards with subtle gray borders.
+  // Clean white grouped cards with a solid-navy selected destination.
   static const cardRadius = 16.0;
-  static const indicatorWidth = 3.5;
-  // Exact design token colors from the design specification.
-  static const ink = Color(0xFF0B1F3A);
-  static const gold = Color(0xFFFCB316);
-  static const muted = HomeAppColors.mutedText;
-  static const border = Color(0xFFE3E7EF);
-  static const selectedSurface = Color(0xFFF4F5F9);
-  static const chevronColor = Color(0xFFA8B1BF);
+  static const ink = HomeAppColors.navy;
+  static const gold = Color(0xFFFCB315);
+  static const border = Color(0xFFE2E8F0);
+  static const activeSurface = Color(0xFF1A1851);
+  static const onActive = Colors.white;
+  static const chevronColor = Color(0x731A1851);
 
   static TextStyle text(double size, Color color, {int weight = 500}) =>
       InterTypography.sized(size, weight: weight, color: color);
 }
 
 // Keep workspace destinations intact: Home still links to saved suggestions.
-// Visible labels and section headers match the Design B reference screen.
+// Visible labels and section headers match the clean-white seller drawer.
 enum SellerDestination {
-  overview('Home', 'MAIN', Iconsax.home_2_copy),
+  home('Home', 'MAIN', Iconsax.home_2_copy),
+  overview('Dashboard', 'MY SHOP', Iconsax.element_3_copy),
   purchases('My Purchases', 'MAIN', Iconsax.bag_2_copy),
   bookings('My Bookings', 'MAIN', Iconsax.calendar_tick_copy),
-  products('My Products', 'SELLER TOOLS', Iconsax.box_copy),
-  inventory('Inventory', 'SELLER TOOLS', Iconsax.category_2_copy),
-  orders('Orders Received', 'SELLER TOOLS', Iconsax.shopping_cart_copy),
-  bundles('My Bundles', 'SELLER TOOLS', Iconsax.box_add_copy),
-  analytics('Sales Analytics', 'SELLER TOOLS', Iconsax.chart_21_copy),
-  recommendations(
-    'Suggested Product Bundles',
-    'RECOMMENDATIONS',
-    Iconsax.lamp_on_copy,
-  ),
+  products('Products', 'MY SHOP', Iconsax.box_copy),
+  inventory('Inventory', 'MY SHOP', Iconsax.layer_copy),
+  orders('Orders', 'MY SHOP', Iconsax.shopping_cart_copy),
+  bundles('Bundles', 'MY SHOP', Iconsax.box_add_copy),
+  analytics('Sales & Statements', 'MY SHOP', Iconsax.chart_21_copy),
+  recommendations('Suggested Product Bundles', 'MY SHOP', Iconsax.lamp_on_copy),
   messages('Messages', 'MESSAGES', Iconsax.message_copy),
   settings('Account Settings', 'ACCOUNT', Iconsax.setting_2_copy);
 
@@ -72,6 +67,7 @@ class CampusHubDrawer extends StatelessWidget {
   final VoidCallback? onProfile;
 
   static const sellerDestinations = [
+    SellerDestination.overview,
     SellerDestination.products,
     SellerDestination.inventory,
     SellerDestination.orders,
@@ -79,10 +75,10 @@ class CampusHubDrawer extends StatelessWidget {
     SellerDestination.analytics,
   ];
 
-  // Sections: MAIN, SELLER TOOLS (approved sellers only), MESSAGES.
+  // Sections: MAIN, MY SHOP (approved sellers only), MESSAGES.
   // Account Settings is accessed through Profile > Account & Security.
   List<SellerDestination> get destinations => [
-    SellerDestination.overview,
+    SellerDestination.home,
     SellerDestination.purchases,
     SellerDestination.bookings,
     if (sellerApproved) ...sellerDestinations,
@@ -136,88 +132,68 @@ class CampusHubDrawer extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
         child: Material(
-          color: active ? _DrawerStyle.selectedSurface : Colors.transparent,
+          key: active ? ValueKey('seller-menu-active-${item.name}') : null,
+          color: active ? _DrawerStyle.activeSurface : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           child: InkWell(
             key: ValueKey('seller-menu-${item.name}'),
             borderRadius: BorderRadius.circular(10),
             onTap: () => onSelected(item),
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                if (active)
-                  Positioned(
-                    key: ValueKey('seller-menu-indicator-${item.name}'),
-                    left: 8,
-                    top: 11,
-                    bottom: 11,
-                    child: Container(
-                      width: _DrawerStyle.indicatorWidth,
-                      decoration: BoxDecoration(
-                        color: _DrawerStyle.gold,
-                        borderRadius: BorderRadius.circular(
-                          _DrawerStyle.indicatorWidth / 2,
-                        ),
+            child: Container(
+              constraints: const BoxConstraints(
+                minHeight: _DrawerStyle.rowHeight,
+              ),
+              padding: const EdgeInsets.fromLTRB(7, 12, 7, 12),
+              child: Row(
+                children: [
+                  ExcludeSemantics(
+                    child: Icon(
+                      item.icon,
+                      size: _DrawerStyle.iconSize,
+                      color: active ? _DrawerStyle.onActive : _DrawerStyle.ink,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Text(
+                      item.label,
+                      softWrap: true,
+                      style: _DrawerStyle.text(
+                        14,
+                        active ? _DrawerStyle.onActive : _DrawerStyle.ink,
+                        weight: active ? 600 : 500,
                       ),
                     ),
                   ),
-                Container(
-                  constraints: const BoxConstraints(
-                    minHeight: _DrawerStyle.rowHeight,
-                  ),
-                  padding: const EdgeInsets.fromLTRB(20, 12, 14, 12),
-                  child: Row(
-                    children: [
-                      ExcludeSemantics(
-                        child: Icon(
-                          item.icon,
-                          size: _DrawerStyle.iconSize,
-                          color: _DrawerStyle.ink,
-                        ),
-                      ),
-                      const SizedBox(width: 14),
-                      Expanded(
-                        child: Text(
-                          item.label,
-                          style: _DrawerStyle.text(
-                            14,
-                            _DrawerStyle.ink,
-                            weight: 500,
+                  if (item == SellerDestination.messages)
+                    AnimatedBuilder(
+                      animation: ChatService.instance,
+                      builder: (context, _) {
+                        final unread = ChatService.instance.conversations
+                            .fold<int>(0, (sum, row) => sum + row.unreadCount);
+                        if (unread <= 0) return const SizedBox.shrink();
+                        return Padding(
+                          padding: const EdgeInsets.only(left: 8),
+                          child: Badge(
+                            backgroundColor: _DrawerStyle.gold,
+                            textColor: _DrawerStyle.ink,
+                            label: Text(unread > 99 ? '99+' : '$unread'),
                           ),
-                        ),
-                      ),
-                      if (item == SellerDestination.messages)
-                        AnimatedBuilder(
-                          animation: ChatService.instance,
-                          builder: (context, _) {
-                            final unread = ChatService.instance.conversations
-                                .fold<int>(
-                                  0,
-                                  (sum, row) => sum + row.unreadCount,
-                                );
-                            if (unread <= 0) return const SizedBox.shrink();
-                            return Padding(
-                              padding: const EdgeInsets.only(left: 8),
-                              child: Badge(
-                                backgroundColor: _DrawerStyle.gold,
-                                textColor: _DrawerStyle.ink,
-                                label: Text(unread > 99 ? '99+' : '$unread'),
-                              ),
-                            );
-                          },
-                        ),
-                      const SizedBox(width: 8),
-                      ExcludeSemantics(
-                        child: Icon(
-                          Iconsax.arrow_right_3_copy,
-                          size: _DrawerStyle.chevronSize,
-                          color: _DrawerStyle.chevronColor,
-                        ),
-                      ),
-                    ],
+                        );
+                      },
+                    ),
+                  const SizedBox(width: 8),
+                  ExcludeSemantics(
+                    child: Icon(
+                      Iconsax.arrow_right_3_copy,
+                      size: _DrawerStyle.chevronSize,
+                      color: active
+                          ? _DrawerStyle.onActive.withValues(alpha: .8)
+                          : _DrawerStyle.chevronColor,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),
@@ -226,14 +202,14 @@ class CampusHubDrawer extends StatelessWidget {
   }
 
   Widget _sectionHeading(String section) => Padding(
-    padding: const EdgeInsets.fromLTRB(4, 20, 4, 8),
+    padding: const EdgeInsets.fromLTRB(12, 20, 12, 8),
     child: Semantics(
       header: true,
       child: Text(
         section,
         style: _DrawerStyle.text(
           11,
-          _DrawerStyle.muted,
+          HomeAppColors.navy,
           weight: 600,
         ).copyWith(letterSpacing: .6),
       ),
@@ -244,7 +220,7 @@ class CampusHubDrawer extends StatelessWidget {
   Widget build(BuildContext context) {
     // The sidebar surface is pure white.
     const ink = _DrawerStyle.ink;
-    const muted = HomeAppColors.secondaryText;
+    const muted = ink;
     const surface = Colors.white;
     final fullName = user?.fullName.trim() ?? '';
     final parts = [
@@ -287,7 +263,7 @@ class CampusHubDrawer extends StatelessWidget {
                 // Vertically scrollable menu for smaller screens.
                 child: ListView(
                   key: const ValueKey('seller-navigation-list'),
-                  padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
                   children: [
                     Tooltip(
                       message: 'Open Profile',
@@ -492,8 +468,7 @@ class SellerDrawer extends StatelessWidget {
     sellerApproved: true,
     selected: selected,
     onSelected: (destination) {
-      if (destination == SellerDestination.overview &&
-          onBackToCampusHub != null) {
+      if (destination == SellerDestination.home && onBackToCampusHub != null) {
         Navigator.pop(context);
         onBackToCampusHub!();
       } else {

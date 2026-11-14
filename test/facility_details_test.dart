@@ -1181,7 +1181,7 @@ void main() {
     );
     expect(
       (activeDot.decoration! as BoxDecoration).color,
-      const Color(0xFFFCB316),
+      const Color(0xFFFCB315),
     );
     final inactiveDot = tester.widget<AnimatedContainer>(
       find.byKey(const ValueKey('facility-carousel-dot-1')),
@@ -1409,7 +1409,7 @@ void main() {
       );
       expect(
         request.style!.backgroundColor!.resolve({}),
-        const Color(0xFFFCB316),
+        const Color(0xFFFCB315),
       );
 
       await show(tester, data: data, highContrast: true);

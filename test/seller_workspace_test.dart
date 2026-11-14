@@ -73,8 +73,9 @@ class WorkspaceService extends SellerApplicationService {
   @override
   Future<Map<String, dynamic>> recommendationAction(
     Map<String, dynamic> row,
-    String action,
-  ) async {
+    String action, {
+    String? reason,
+  }) async {
     if (action == 'validate') {
       final ids = (row['products'] as List).map((p) => p['id']).toSet();
       return {
@@ -122,7 +123,7 @@ class WorkspaceService extends SellerApplicationService {
 
 Future<void> menu(WidgetTester tester, String label) async {
   if (label == 'Dashboard') {
-    await menu(tester, 'My Products');
+    await menu(tester, 'Products');
     await tester.tap(find.byTooltip('Back to Dashboard'));
     await tester.pumpAndSettle();
     return;
@@ -147,8 +148,10 @@ Future<void> menu(WidgetTester tester, String label) async {
     await tester.pumpAndSettle();
     return;
   }
-  await tester.tap(find.byTooltip('Open seller menu'));
+  expect(find.byTooltip('Open seller menu'), findsNothing);
+  await tester.tap(find.byKey(const ValueKey('seller-header-profile-avatar')));
   await tester.pumpAndSettle();
+  expect(find.byType(SellerDrawer), findsOneWidget);
   final item = find.descendant(
     of: find.byType(SellerDrawer),
     matching: find.text(label),
@@ -208,7 +211,7 @@ void main() {
           .currentIndex,
       0,
     );
-    expect(find.byKey(const ValueKey('home-seller-sections')), findsOneWidget);
+    expect(find.byKey(ValueKey('home-seller-card-${user.id}')), findsOneWidget);
     expect(find.byTooltip('Open seller menu'), findsNothing);
     expect(tester.takeException(), isNull);
     await tester.pumpWidget(const SizedBox.shrink());
@@ -250,6 +253,10 @@ void main() {
         await (FontLoader('Montserrat')..addFont(
               rootBundle.load('assets/fonts/Montserrat-VariableFont_wght.ttf'),
             ))
+            .load();
+        await (FontLoader(
+              'Inter',
+            )..addFont(rootBundle.load('assets/fonts/inter/InterVariable.ttf')))
             .load();
         await (FontLoader(
           'MaterialIcons',
@@ -303,8 +310,11 @@ void main() {
       );
       await tester.pumpAndSettle();
       await save('seller-overview-bottom');
-      await tester.tap(find.byTooltip('Open seller menu'));
+      await tester.tap(
+        find.byKey(const ValueKey('seller-header-profile-avatar')),
+      );
       await tester.pumpAndSettle();
+      expect(find.byType(SellerDrawer), findsOneWidget);
       await save('seller-drawer-top');
       await tester.scrollUntilVisible(
         find.text('Messages'),
@@ -329,7 +339,7 @@ void main() {
       await save('seller-drawer-bottom');
       tester.state<ScaffoldState>(find.byType(Scaffold)).closeDrawer();
       await tester.pumpAndSettle();
-      await menu(tester, 'My Products');
+      await menu(tester, 'Products');
       await save('seller-my-products');
       await tester.tap(find.byTooltip('Search my products'));
       await tester.pumpAndSettle();
@@ -338,7 +348,7 @@ void main() {
       await tester.pumpAndSettle();
       (service.data['products'] as List).clear();
       await menu(tester, 'Inventory');
-      await menu(tester, 'My Products');
+      await menu(tester, 'Products');
       await save('seller-my-products-empty');
       expect(tester.takeException(), isNull);
     },
@@ -451,6 +461,15 @@ void main() {
       await tester.tap(
         find.byKey(const ValueKey('seller-header-profile-name')),
       );
+      await tester.pumpAndSettle();
+      expect(find.byType(SellerDrawer), findsOneWidget);
+      expect(profiles, 0);
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('seller-profile-avatar')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byTooltip('Open Profile'));
+      await tester.pumpAndSettle();
       expect(profiles, 1);
       expect(find.byType(SellerDashboardPage), findsOneWidget);
       for (final section in [
@@ -491,6 +510,32 @@ void main() {
     },
   );
 
+  testWidgets('overview subtitle omits empty or Unassigned programs', (
+    tester,
+  ) async {
+    for (final program in ['', ' Unassigned ']) {
+      final profile = AuthUser.fromJson({
+        'id': 1,
+        'full_name': 'Test Student Seller',
+        'first_name': 'Test',
+        'program': program,
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SellerDashboardPage(user: profile, service: WorkspaceService()),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('seller-overview-subtitle')),
+        findsNothing,
+      );
+      expect(find.text('Seller Dashboard'), findsWidgets);
+      expect(tester.takeException(), isNull);
+      await tester.pumpWidget(const SizedBox.shrink());
+    }
+  });
+
   testWidgets(
     'all seller sections keep a white shell and the same branded header',
     (tester) async {
@@ -515,6 +560,10 @@ void main() {
         );
         expect(find.byType(AppBar), findsOneWidget);
         expect(find.byTooltip('Notifications'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('seller-overview-subtitle')),
+          findsNothing,
+        );
         expect(find.byTooltip('Open Profile'), findsNothing);
         expect(
           find.byTooltip(
@@ -585,18 +634,18 @@ void main() {
       expect(find.text('Sales Overview'), findsOneWidget);
       expect(find.text('Add Product'), findsNothing);
       expect(find.byType(FloatingBottomNavbar), findsNothing);
-      await menu(tester, 'My Products');
+      await menu(tester, 'Products');
       expect(find.text('Add'), findsOneWidget);
       expect(find.text('Test Notebook'), findsOneWidget);
       await menu(tester, 'Inventory');
       expect(find.text('Large · SKU: TST-L-001'), findsOneWidget);
       expect(find.text('On Hand'), findsOneWidget);
       expect(find.text('Reserved'), findsOneWidget);
-      await menu(tester, 'My Bundles');
+      await menu(tester, 'Bundles');
       expect(find.text('Test Bundle'), findsOneWidget);
       expect(find.text('Derived Availability'), findsOneWidget);
       expect(find.text('Add Product'), findsNothing);
-      await menu(tester, 'Orders Received');
+      await menu(tester, 'Orders');
       expect(find.text('TEST-ORDER'), findsOneWidget);
       await tester.tap(find.text('TEST-ORDER'));
       await tester.pumpAndSettle();
@@ -783,17 +832,25 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Welcome back, Test!'), findsOneWidget);
+      expect(find.text('Welcome back, Test!'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('seller-overview-subtitle')),
+        findsNothing,
+      );
+      expect(
+        tester.getRect(find.text('Seller Dashboard')).bottom,
+        lessThan(tester.getRect(find.text('To do')).top),
+      );
       for (final label in [
         'Total Sales',
-        'Total Orders',
-        'Completed Orders',
-        'Pending Orders',
+        'Completed',
+        'Cancelled',
+        'Pending now',
       ]) {
         expect(find.text(label), findsOneWidget);
       }
       expect(find.byIcon(Iconsax.wallet_2_copy), findsOneWidget);
-      expect(find.byIcon(Iconsax.bag_2_copy), findsOneWidget);
+      expect(find.byIcon(Icons.cancel_outlined), findsOneWidget);
       expect(find.byIcon(Iconsax.tick_circle_copy), findsOneWidget);
       expect(find.byIcon(Iconsax.clock_copy), findsOneWidget);
       await menu(tester, 'Suggested Product Bundles');
@@ -876,7 +933,7 @@ void main() {
       expect(find.textContaining('Pending Review'), findsWidgets);
       expect(find.text('My Bundle Suggestions'), findsNothing);
       expect(tester.takeException(), isNull);
-      await menu(tester, 'Sales Analytics');
+      await menu(tester, 'Sales & Statements');
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Weekly').last);
@@ -884,8 +941,11 @@ void main() {
       expect(service.period, '7');
       // Account Settings is no longer a sidebar row (Design B); it stays
       // reachable through the profile header > Account & Security.
-      await tester.tap(find.byTooltip('Open seller menu'));
+      await tester.tap(
+        find.byKey(const ValueKey('seller-header-profile-avatar')),
+      );
       await tester.pumpAndSettle();
+      expect(find.byType(SellerDrawer), findsOneWidget);
       expect(
         find.descendant(
           of: find.byType(SellerDrawer),
@@ -931,6 +991,32 @@ void main() {
   );
 
   testWidgets(
+    'unapproved seller shows BackButton and tapping avatar opens Profile, not drawer',
+    (tester) async {
+      final service = WorkspaceService()..approved = false;
+      var openedProfile = 0;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: SellerDashboardPage(
+            user: user,
+            service: service,
+            onProfile: () => openedProfile++,
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byTooltip('Open seller menu'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('seller-header-profile-avatar')),
+      );
+      await tester.pumpAndSettle();
+      expect(openedProfile, 1);
+      expect(find.byType(SellerDrawer), findsNothing);
+    },
+  );
+
+  testWidgets(
     'seller additions share Home and navbar; existing tools return without hiding catalogs',
     (tester) async {
       final service = WorkspaceService();
@@ -964,6 +1050,13 @@ void main() {
           expect(find.byType(FloatingBottomNavbar), findsOneWidget);
           expect(find.byTooltip('Open menu'), findsOneWidget);
           expect(find.byTooltip('Open seller menu'), findsNothing);
+          expect(
+            find.byKey(const ValueKey('home-seller-card-1')),
+            findsOneWidget,
+          );
+          expect(find.text('Sales Overview'), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('home-seller-card-1')));
+          await tester.pumpAndSettle();
           expect(find.text('Sales Overview'), findsOneWidget);
           expect(find.textContaining('Total Sales ·'), findsNothing);
           expect(find.byType(DropdownButtonFormField<String>), findsNothing);
@@ -1021,10 +1114,11 @@ void main() {
           );
           await tester.pumpAndSettle();
           expect(service.period, 'month');
+          await menu(tester, 'Home');
           expect(find.byType(FloatingBottomNavbar), findsOneWidget);
           await tester.tap(find.byKey(const Key('navbar-center-add-button')));
           await tester.pumpAndSettle();
-          expect(find.text('Product Information'), findsOneWidget);
+          expect(find.text('Product details'), findsOneWidget);
           expect(find.byType(FloatingBottomNavbar), findsNothing);
           await tester.tap(find.byType(BackButton));
           await tester.pumpAndSettle();
@@ -1080,7 +1174,7 @@ void main() {
           );
           final productTool = find.descendant(
             of: find.byType(Drawer),
-            matching: find.text('My Products'),
+            matching: find.text('Products'),
           );
           await tester.scrollUntilVisible(
             productTool,
@@ -1096,8 +1190,11 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.text('Add'), findsOneWidget);
           // The drawer profile shortcut stays available alongside the header shortcut.
-          await tester.tap(find.byTooltip('Open seller menu'));
+          await tester.tap(
+            find.byKey(const ValueKey('seller-header-profile-avatar')),
+          );
           await tester.pumpAndSettle();
+          expect(find.byType(SellerDrawer), findsOneWidget);
           await tester.ensureVisible(
             find.byKey(const ValueKey('seller-profile-avatar')),
           );
@@ -1117,7 +1214,7 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('Open menu'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('My Products'));
+          await tester.tap(find.text('Products'));
           await tester.pumpAndSettle();
           await menu(tester, 'Home');
           expect(find.byTooltip('Open seller menu'), findsNothing);
@@ -1152,7 +1249,10 @@ void main() {
           await tester.pumpAndSettle();
           expect(find.byType(FloatingBottomNavbar), findsOneWidget);
           expect(find.byTooltip('Open menu'), findsOneWidget);
-          expect(find.text('Sales Overview'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('home-seller-card-1')),
+            findsOneWidget,
+          );
           // Mount the lazy catalog section, then let its FutureBuilder resolve.
           await tester.scrollUntilVisible(
             find.descendant(
