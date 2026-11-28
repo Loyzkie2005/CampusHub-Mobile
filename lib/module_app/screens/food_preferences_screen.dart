@@ -2,8 +2,12 @@ import 'package:campushub/module_app/theme/app_typography.dart';
 import 'package:flutter/material.dart';
 import '../routes/app_routes.dart';
 import '../services/food_preferences_service.dart';
-import '../session/session_service.dart';
+import '../controllers/session_controller.dart';
 import 'profile_setup_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/food_preferences_screen_controllers.dart';
 
 abstract final class _FoodStyle {
   static const navy = Color(0xFF1A1851);
@@ -60,10 +64,23 @@ class FoodPreferencesScreen extends StatefulWidget {
 }
 
 class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
-  FoodPreferenceState? _data;
-  final Set<String> _selected = {};
-  bool _loading = true, _saving = false;
-  String? _error;
+  late final FoodPreferencesScreenController _screen =
+      FoodPreferencesScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<FoodPreferencesScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -71,9 +88,9 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
+    _screen.change(() {
+      _screen._loading = true;
+      _screen._error = null;
     });
     try {
       final data = await widget.service.load();
@@ -84,28 +101,28 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
         ).pushNamedAndRemoveUntil(AppRoutes.forUser(data.user), (_) => false);
         return;
       }
-      setState(() {
-        _data = data;
-        _selected.clear();
-        _selected.addAll(data.user.preferredCategoryIds);
+      _screen.change(() {
+        _screen._data = data;
+        _screen._selected.clear();
+        _screen._selected.addAll(data.user.preferredCategoryIds);
       });
     } on FoodPreferenceException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) _screen.change(() => _screen._error = error.message);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) _screen.change(() => _screen._loading = false);
     }
   }
 
   Future<void> _save({bool skip = false}) async {
-    if (_saving) return;
-    setState(() {
-      _saving = true;
-      _error = null;
+    if (_screen._saving) return;
+    _screen.change(() {
+      _screen._saving = true;
+      _screen._error = null;
     });
     try {
       final data = skip
           ? await widget.service.skip()
-          : await widget.service.save(_selected.toList());
+          : await widget.service.save(_screen._selected.toList());
       if (!mounted) return;
       if (widget.editing) {
         Navigator.of(context).pop(data.user);
@@ -115,19 +132,20 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
         ).pushNamedAndRemoveUntil(AppRoutes.forUser(data.user), (_) => false);
       }
     } on FoodPreferenceException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) _screen.change(() => _screen._error = error.message);
     } finally {
-      if (mounted) setState(() => _saving = false);
+      if (mounted) _screen.change(() => _screen._saving = false);
     }
   }
 
   Future<void> _back() async {
-    if (_saving) return;
+    if (_screen._saving) return;
     if (widget.editing) {
       Navigator.of(context).pop();
       return;
     }
-    final user = _data?.user ?? await SessionService.loadUser();
+    final user =
+        _screen._data?.user ?? await SessionController.instance.loadUser();
     if (!mounted) return;
     if (user == null) {
       Navigator.of(
@@ -142,12 +160,11 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => Theme(
+  Widget _buildView(BuildContext context) => Theme(
     data: _FoodStyle.theme(context),
     child: Builder(
       builder: (context) => PopScope(
-        canPop: widget.editing && !_saving,
+        canPop: widget.editing && !_screen._saving,
         onPopInvokedWithResult: (didPop, result) {
           if (!didPop) _back();
         },
@@ -160,7 +177,7 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
             backgroundColor: Colors.white,
             surfaceTintColor: Colors.transparent,
             leading: IconButton(
-              onPressed: _saving ? null : _back,
+              onPressed: _screen._saving ? null : _back,
               tooltip: 'Back',
               icon: const Icon(Icons.arrow_back),
             ),
@@ -195,15 +212,15 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
                       'Select your favorites to personalize your CampusHub experience.',
                     ),
                     const SizedBox(height: 24),
-                    if (_loading)
+                    if (_screen._loading)
                       const Center(child: CircularProgressIndicator()),
-                    if (_data != null)
+                    if (_screen._data != null)
                       LayoutBuilder(
                         builder: (context, constraints) => Wrap(
                           spacing: 12,
                           runSpacing: 12,
                           children: [
-                            for (final category in _data!.categories)
+                            for (final category in _screen._data!.categories)
                               SizedBox(
                                 width: (constraints.maxWidth - 12) / 2,
                                 child: _card(category),
@@ -211,22 +228,25 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
                           ],
                         ),
                       ),
-                    if (_error != null) ...[
+                    if (_screen._error != null) ...[
                       const SizedBox(height: _FoodStyle.spacing),
-                      Semantics(liveRegion: true, child: Text(_error!)),
-                      if (_data == null)
+                      Semantics(liveRegion: true, child: Text(_screen._error!)),
+                      if (_screen._data == null)
                         TextButton(
-                          onPressed: _loading ? null : _load,
+                          onPressed: _screen._loading ? null : _load,
                           child: const Text('Retry'),
                         ),
                     ],
                     const SizedBox(height: 24),
                     FilledButton(
-                      onPressed: _loading || _saving || _data == null
+                      onPressed:
+                          _screen._loading ||
+                              _screen._saving ||
+                              _screen._data == null
                           ? null
                           : () => _save(),
                       child: Text(
-                        _saving
+                        _screen._saving
                             ? 'Saving...'
                             : widget.editing
                             ? 'Save Preferences'
@@ -235,7 +255,9 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
                     ),
                     if (!widget.editing)
                       TextButton(
-                        onPressed: _saving ? null : () => _save(skip: true),
+                        onPressed: _screen._saving
+                            ? null
+                            : () => _save(skip: true),
                         child: const Text('Skip for Now'),
                       ),
                   ],
@@ -249,12 +271,12 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
   );
 
   Widget _card(FoodCategory category) {
-    final selected = _selected.contains(category.id);
+    final selected = _screen._selected.contains(category.id);
     return Semantics(
       button: true,
       selected: selected,
       label: category.name,
-      enabled: !_saving,
+      enabled: !_screen._saving,
       child: AnimatedContainer(
         duration: MediaQuery.disableAnimationsOf(context)
             ? Duration.zero
@@ -274,13 +296,13 @@ class _FoodPreferencesScreenState extends State<FoodPreferencesScreen> {
           borderRadius: _FoodStyle.radius,
           child: InkWell(
             borderRadius: _FoodStyle.radius,
-            onTap: _saving
+            onTap: _screen._saving
                 ? null
-                : () => setState(() {
-                    if (!_selected.add(category.id)) {
-                      _selected.remove(category.id);
+                : () => _screen.change(() {
+                    if (!_screen._selected.add(category.id)) {
+                      _screen._selected.remove(category.id);
                     }
-                    _error = null;
+                    _screen._error = null;
                   }),
             child: ConstrainedBox(
               constraints: const BoxConstraints(minHeight: 48),
@@ -361,9 +383,23 @@ class CampusWelcomeScreen extends StatefulWidget {
 }
 
 class _CampusWelcomeScreenState extends State<CampusWelcomeScreen> {
-  bool _busy = false;
-  bool _loading = true;
-  String? _error;
+  late final CampusWelcomeScreenController _screen =
+      CampusWelcomeScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<CampusWelcomeScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
@@ -371,9 +407,9 @@ class _CampusWelcomeScreenState extends State<CampusWelcomeScreen> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _loading = true;
-      _error = null;
+    _screen.change(() {
+      _screen._loading = true;
+      _screen._error = null;
     });
     try {
       final state = await widget.service.load();
@@ -384,17 +420,17 @@ class _CampusWelcomeScreenState extends State<CampusWelcomeScreen> {
         ).pushNamedAndRemoveUntil(AppRoutes.forUser(state.user), (_) => false);
       }
     } on FoodPreferenceException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) _screen.change(() => _screen._error = error.message);
     } finally {
-      if (mounted) setState(() => _loading = false);
+      if (mounted) _screen.change(() => _screen._loading = false);
     }
   }
 
   Future<void> _finish() async {
-    if (_busy) return;
-    setState(() {
-      _busy = true;
-      _error = null;
+    if (_screen._busy) return;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._error = null;
     });
     try {
       final data = await widget.service.finish();
@@ -404,14 +440,14 @@ class _CampusWelcomeScreenState extends State<CampusWelcomeScreen> {
         ).pushNamedAndRemoveUntil(AppRoutes.forUser(data.user), (_) => false);
       }
     } on FoodPreferenceException catch (error) {
-      if (mounted) setState(() => _error = error.message);
+      if (mounted) _screen.change(() => _screen._error = error.message);
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
   Future<void> _back() async {
-    if (!_busy) {
+    if (!_screen._busy) {
       await Navigator.of(context).push(
         MaterialPageRoute<void>(
           settings: const RouteSettings(name: AppRoutes.foodPreferences),
@@ -422,8 +458,7 @@ class _CampusWelcomeScreenState extends State<CampusWelcomeScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Theme(
+  Widget _buildView(BuildContext context) => Theme(
     data: _FoodStyle.theme(context),
     child: PopScope(
       canPop: false,
@@ -434,7 +469,7 @@ class _CampusWelcomeScreenState extends State<CampusWelcomeScreen> {
         appBar: AppBar(
           backgroundColor: Colors.white,
           leading: IconButton(
-            onPressed: _busy ? null : _back,
+            onPressed: _screen._busy ? null : _back,
             tooltip: 'Back',
             icon: const Icon(Icons.arrow_back),
           ),
@@ -463,24 +498,27 @@ class _CampusWelcomeScreenState extends State<CampusWelcomeScreen> {
                       textAlign: TextAlign.center,
                     ),
                     const SizedBox(height: 28),
-                    if (_error != null)
+                    if (_screen._error != null)
                       Padding(
                         padding: const EdgeInsets.only(bottom: 16),
                         child: Semantics(
                           liveRegion: true,
-                          child: Text(_error!),
+                          child: Text(_screen._error!),
                         ),
                       ),
-                    if (_error != null)
+                    if (_screen._error != null)
                       TextButton(
-                        onPressed: _loading ? null : _load,
+                        onPressed: _screen._loading ? null : _load,
                         child: const Text('Retry'),
                       ),
                     FilledButton(
-                      onPressed: _busy || _loading || _error != null
+                      onPressed:
+                          _screen._busy ||
+                              _screen._loading ||
+                              _screen._error != null
                           ? null
                           : _finish,
-                      child: Text(_busy ? 'Saving...' : 'Get Started'),
+                      child: Text(_screen._busy ? 'Saving...' : 'Get Started'),
                     ),
                   ],
                 ),

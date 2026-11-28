@@ -3,6 +3,10 @@ import 'dart:math';
 import '../models/product_customization.dart';
 import '../services/seller_application_service.dart';
 import '../widgets/profile/profile_widgets.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/seller_bundle_form_controllers.dart';
 
 /// A recipe editor for the existing Product submission/approval workflow.
 class SellerBundleForm extends StatefulWidget {
@@ -26,7 +30,18 @@ class SellerBundleForm extends StatefulWidget {
 }
 
 class _SellerBundleFormState extends State<SellerBundleForm> {
-  final submissionKey = _newSubmissionKey();
+  late final SellerBundleFormController _screen = SellerBundleFormController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<SellerBundleFormController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
   static String _newSubmissionKey() {
     final random = Random.secure();
     return List.generate(
@@ -44,11 +59,10 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
   late final quantities = [
     for (final _ in widget.products) TextEditingController(text: '1'),
   ];
-  final selections = <String, Set<String>>{};
-  String? category, error;
-  bool saving = false;
+
   @override
   void dispose() {
+    _screen.onDelete();
     for (final controller in [name, price, notes, ...quantities]) {
       controller.dispose();
     }
@@ -59,10 +73,10 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
       ProductCustomizationConfig.fromJson(product).groups;
 
   Future<void> submit() async {
-    if (saving || !form.currentState!.validate()) return;
-    setState(() {
-      saving = true;
-      error = null;
+    if (_screen.saving || !form.currentState!.validate()) return;
+    _screen.change(() {
+      _screen.saving = true;
+      _screen.error = null;
     });
     try {
       final components = <Map<String, dynamic>>[];
@@ -74,7 +88,8 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
           'selections': [
             for (final group in groups(product))
               for (final option
-                  in selections['${product['id']}:${group.name}'] ?? <String>{})
+                  in _screen.selections['${product['id']}:${group.name}'] ??
+                      <String>{})
                 {'group': group.name, 'option': option},
           ],
         });
@@ -82,12 +97,12 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
       await widget.service.createProduct({
         'name': name.text.trim(),
         'price': price.text.trim(),
-        'category': category,
+        'category': _screen.category,
         'description': notes.text.trim(),
         'product_type': 'bundle',
         'suggestion_id': widget.pairId,
         'suggestion_source': widget.source,
-        'submission_key': submissionKey,
+        'submission_key': _screen.submissionKey,
         if (widget.revision != null) 'suggestion_revision': widget.revision,
         'bundle_components': components,
       });
@@ -96,14 +111,14 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
       }
     } catch (failure) {
       if (mounted) {
-        setState(
-          () => error = failure is SellerApplicationException
+        _screen.change(
+          () => _screen.error = failure is SellerApplicationException
               ? failure.message
               : 'Unable to confirm submission. Check My Bundles before trying again.',
         );
       }
     } finally {
-      if (mounted) setState(() => saving = false);
+      if (mounted) _screen.change(() => _screen.saving = false);
     }
   }
 
@@ -112,8 +127,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
   Widget space(Widget child) =>
       Padding(padding: const EdgeInsets.only(bottom: 16), child: child);
 
-  @override
-  Widget build(BuildContext context) => ProfileTheme(
+  Widget _buildView(BuildContext context) => ProfileTheme(
     child: Scaffold(
       appBar: AppBar(title: const Text('Create Bundle')),
       body: Form(
@@ -129,7 +143,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
             space(
               TextFormField(
                 controller: name,
-                enabled: !saving,
+                enabled: !_screen.saving,
                 decoration: field('Bundle Name'),
                 maxLength: 150,
                 validator: (value) => (value ?? '').trim().isEmpty
@@ -140,7 +154,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
             space(
               TextFormField(
                 controller: price,
-                enabled: !saving,
+                enabled: !_screen.saving,
                 decoration: field('Bundle Price (₱)'),
                 keyboardType: const TextInputType.numberWithOptions(
                   decimal: true,
@@ -169,9 +183,9 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
                           DropdownMenuItem(value: value, child: Text(value)),
                     )
                     .toList(),
-                onChanged: saving
+                onChanged: _screen.saving
                     ? null
-                    : (value) => setState(() => category = value),
+                    : (value) => _screen.change(() => _screen.category = value),
                 validator: (value) =>
                     value == null ? 'Select a category.' : null,
               ),
@@ -185,7 +199,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
               space(
                 TextFormField(
                   controller: quantities[i],
-                  enabled: !saving,
+                  enabled: !_screen.saving,
                   decoration: field('Required Quantity'),
                   keyboardType: TextInputType.number,
                   validator: (value) => (int.tryParse(value ?? '') ?? 0) < 1
@@ -198,7 +212,8 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
                   FormField<Set<String>>(
                     validator: (_) {
                       final selected =
-                          selections['${widget.products[i]['id']}:${group.name}'] ??
+                          _screen
+                              .selections['${widget.products[i]['id']}:${group.name}'] ??
                           {};
                       return group.required && selected.isEmpty
                           ? 'Select ${group.name}.'
@@ -219,19 +234,23 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
                               dense: true,
                               title: Text(option.name),
                               value:
-                                  selections[key]?.contains(option.name) ??
+                                  _screen.selections[key]?.contains(
+                                    option.name,
+                                  ) ??
                                   false,
-                              onChanged: saving
+                              onChanged: _screen.saving
                                   ? null
-                                  : (checked) => setState(() {
-                                      final values = {...?selections[key]};
+                                  : (checked) => _screen.change(() {
+                                      final values = {
+                                        ...?_screen.selections[key],
+                                      };
                                       if (!group.isMultiple) values.clear();
                                       if (checked == true) {
                                         values.add(option.name);
                                       } else {
                                         values.remove(option.name);
                                       }
-                                      selections[key] = values;
+                                      _screen.selections[key] = values;
                                       state.didChange(values);
                                     }),
                             ),
@@ -249,23 +268,23 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
             space(
               TextFormField(
                 controller: notes,
-                enabled: !saving,
+                enabled: !_screen.saving,
                 decoration: field('Description'),
                 maxLines: 3,
               ),
             ),
-            if (error != null)
+            if (_screen.error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
-                child: Text(error!),
+                child: Text(_screen.error!),
               ),
             FilledButton(
-              onPressed: saving ? null : submit,
+              onPressed: _screen.saving ? null : submit,
               style: FilledButton.styleFrom(
                 minimumSize: const Size(48, 48),
                 textStyle: ProfileStyle.text(13, weight: 600),
               ),
-              child: Text(saving ? 'Submitting…' : 'Submit for Review'),
+              child: Text(_screen.saving ? 'Submitting…' : 'Submit for Review'),
             ),
           ],
         ),

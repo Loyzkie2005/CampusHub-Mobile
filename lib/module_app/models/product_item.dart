@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import 'product_bundle.dart';
 import 'product_customization.dart';
 
 /// Marketplace product parsed from `/api/products/approved/` and related endpoints.
@@ -17,6 +18,8 @@ class ProductItem {
     this.seller = '',
     this.sellerPhotoUrl = '',
     this.sellerContact = '',
+    this.program = '',
+    this.pickupSpot = '',
     this.category = '',
     this.description = '',
     this.stock,
@@ -29,6 +32,8 @@ class ProductItem {
     this.rating,
     this.reviewsCount = 0,
     this.customization = const ProductCustomizationConfig(),
+    this.productType = 'single',
+    this.bundle,
   });
 
   factory ProductItem.fromJson(Map<String, dynamic> json) {
@@ -73,6 +78,8 @@ class ProductItem {
         : (int.tryParse('$reviewsRaw') ?? 0);
     final primaryImage = (json['image_url'] as String? ?? '').trim();
     final images = _parseProductImages(json['images'], primaryImage);
+    final rawType = '${json['product_type'] ?? 'single'}'.trim();
+    final productType = rawType.isEmpty ? 'single' : rawType;
 
     return ProductItem(
       name.isEmpty ? 'Untitled Product' : name,
@@ -87,6 +94,8 @@ class ProductItem {
       seller: (json['seller'] as String? ?? '').trim(),
       sellerPhotoUrl: (json['seller_photo_url'] as String? ?? '').trim(),
       sellerContact: (json['seller_contact'] as String? ?? '').trim(),
+      program: (json['program'] as String? ?? '').trim(),
+      pickupSpot: (json['effective_pickup_spot'] as String? ?? '').trim(),
       category: category,
       description: (json['description'] as String? ?? '').trim(),
       stock: stock,
@@ -101,6 +110,10 @@ class ProductItem {
       rating: rating,
       reviewsCount: reviewsCount,
       customization: ProductCustomizationConfig.fromJson(json),
+      productType: productType,
+      bundle: productType == 'bundle'
+          ? ProductBundleInfo.fromJson(json['bundle'])
+          : null,
     );
   }
 
@@ -116,6 +129,8 @@ class ProductItem {
   final String seller;
   final String sellerPhotoUrl;
   final String sellerContact;
+  final String program;
+  final String pickupSpot;
   final String category;
   final String description;
   final int? stock;
@@ -128,6 +143,10 @@ class ProductItem {
   final double? rating;
   final int reviewsCount;
   final ProductCustomizationConfig customization;
+  final String productType;
+  final ProductBundleInfo? bundle;
+
+  bool get isBundle => productType == 'bundle' && bundle != null;
 
   bool get hasReviews => rating != null && rating! > 0 && reviewsCount > 0;
 
@@ -216,7 +235,7 @@ class ProductItem {
     'Combo Meals': 'Meals',
     'Breakfast': 'Meals',
     'Clothing': 'Clothing and Merch',
-    'Electronics': 'Gadgets',
+    'Electronics': 'Others',
     'Stationery': 'School Supplies',
     'Books': 'Books and Reviewers',
     'Personal Care': 'Others',
@@ -240,6 +259,11 @@ class ProductItem {
   static void updatePerishableCategories(Iterable<String> categories) {
     _perishableCategories = categories.map((e) => e.trim()).toSet();
   }
+
+  /// Snapshot key for quiet marketplace polling: rebuilds only when listings,
+  /// stock, prices, or sold counts change.
+  static String listSignature(List<ProductItem> rows) =>
+      rows.map((p) => '${p.id}:${p.stock}:${p.price}:${p.soldCount}').join('|');
 
   static bool isPerishableCategory(String? category) =>
       _perishableCategories.contains(canonicalCategory(category));

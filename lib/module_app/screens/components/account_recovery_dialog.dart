@@ -2,9 +2,13 @@ import 'package:campushub/module_app/theme/app_typography.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
-import '../../session/session_service.dart';
+import '../../controllers/session_controller.dart';
 import '../../validation/password_policy.dart';
 import '../../widgets/six_digit_code_input.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/account_recovery_dialog_controllers.dart';
 
 /// Owner-only recovery. A login token fixes initial verification to the saved email.
 class AccountRecoveryDialog extends StatefulWidget {
@@ -22,6 +26,18 @@ class AccountRecoveryDialog extends StatefulWidget {
 enum _RecoveryStep { email, code, password, complete }
 
 class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
+  late final AccountRecoveryDialogController _screen =
+      AccountRecoveryDialogController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<AccountRecoveryDialogController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   static const _navy = Color(0xFF1A1851);
   final _formKey = GlobalKey<FormState>();
   late final _email = TextEditingController(
@@ -29,18 +45,12 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
   );
   final _password = TextEditingController(),
       _confirmation = TextEditingController();
-  late String _purpose = widget.verificationToken == null
-      ? 'password'
-      : 'email_verification';
-  _RecoveryStep _step = _RecoveryStep.email;
-  String _code = '', _masked = '', _username = '';
-  String? _grant, _error;
-  bool _busy = false, _showPassword = false, _showConfirmation = false;
-  int _cooldown = 0, _codeVersion = 0;
+
   Timer? _timer;
 
   @override
   void dispose() {
+    _screen.onDelete();
     _timer?.cancel();
     _email.dispose();
     _password.dispose();
@@ -49,7 +59,7 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
   }
 
   String get _maskedEmail {
-    if (_masked.isNotEmpty) return _masked;
+    if (_screen._masked.isNotEmpty) return _screen._masked;
     final parts = _email.text.trim().split('@');
     return parts.length == 2
         ? '${parts.first.substring(0, parts.first.length.clamp(0, 2))}***@${parts.last}'
@@ -58,139 +68,138 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
 
   void _startCooldown() {
     _timer?.cancel();
-    _cooldown = 60;
+    _screen._cooldown = 60;
     _timer = Timer.periodic(const Duration(seconds: 1), (timer) {
       if (!mounted) {
         timer.cancel();
         return;
       }
-      setState(() => _cooldown--);
-      if (_cooldown <= 0) timer.cancel();
+      _screen.change(() => _screen._cooldown--);
+      if (_screen._cooldown <= 0) timer.cancel();
     });
   }
 
   Future<void> _send({bool existingCode = false}) async {
-    if (_busy ||
-        (_step == _RecoveryStep.email &&
+    if (_screen._busy ||
+        (_screen._step == _RecoveryStep.email &&
             !(_formKey.currentState?.validate() ?? false))) {
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._error = null;
     });
     final result = existingCode
         ? null
         : await AuthService.sendRecoveryCode(
             email: _email.text,
-            purpose: _purpose,
+            purpose: _screen._purpose,
             token: widget.verificationToken,
           );
     if (!mounted) return;
-    setState(() {
-      _busy = false;
+    _screen.change(() {
+      _screen._busy = false;
       if (result != null && !result.success) {
-        _error = result.message;
+        _screen._error = result.message;
         return;
       }
-      _masked = result?.maskedEmail ?? '';
-      _code = '';
-      _grant = null;
-      _codeVersion++;
-      _step = _RecoveryStep.code;
+      _screen._masked = result?.maskedEmail ?? '';
+      _screen._code = '';
+      _screen._grant = null;
+      _screen._codeVersion++;
+      _screen._step = _RecoveryStep.code;
       if (!existingCode) _startCooldown();
     });
   }
 
   Future<void> _verify() async {
-    if (_busy || _code.length != 6) return;
-    setState(() {
-      _busy = true;
-      _error = null;
+    if (_screen._busy || _screen._code.length != 6) return;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._error = null;
     });
     final result = await AuthService.verifyRecoveryCode(
       email: _email.text,
-      code: _code,
-      purpose: _purpose,
+      code: _screen._code,
+      purpose: _screen._purpose,
       token: widget.verificationToken,
     );
     if (!mounted) return;
     if (result.success && result.user != null) {
-      if (!await SessionService.updateUser(
+      if (!await SessionController.instance.updateUser(
         result.user!,
         expectedToken: widget.verificationToken,
       )) {
         if (mounted) {
-          setState(() {
-            _busy = false;
-            _error = 'Your session changed. Please log in again.';
+          _screen.change(() {
+            _screen._busy = false;
+            _screen._error = 'Your session changed. Please log in again.';
           });
         }
         return;
       }
     }
     if (!mounted) return;
-    setState(() {
-      _busy = false;
+    _screen.change(() {
+      _screen._busy = false;
       if (!result.success) {
-        _error = result.message ?? 'Invalid verification code.';
+        _screen._error = result.message ?? 'Invalid verification code.';
         return;
       }
-      _code =
+      _screen._code =
           ''; // The code has been consumed. Never reuse it for password completion.
-      _grant = result.recoveryGrant;
-      _username = result.recoveredUsername ?? '';
-      _step = _purpose == 'password'
+      _screen._grant = result.recoveryGrant;
+      _screen._username = result.recoveredUsername ?? '';
+      _screen._step = _screen._purpose == 'password'
           ? _RecoveryStep.password
           : _RecoveryStep.complete;
     });
   }
 
   Future<void> _save() async {
-    if (_busy ||
-        _grant == null ||
+    if (_screen._busy ||
+        _screen._grant == null ||
         !(_formKey.currentState?.validate() ?? false)) {
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._error = null;
     });
     final result = await AuthService.confirmPasswordReset(
       email: _email.text,
-      recoveryGrant: _grant!,
+      recoveryGrant: _screen._grant!,
       newPassword: _password.text,
       confirmPassword: _confirmation.text,
     );
     if (!mounted) return;
-    setState(() {
-      _busy = false;
+    _screen.change(() {
+      _screen._busy = false;
       if (!result.success) {
-        _error = result.message;
+        _screen._error = result.message;
         return;
       }
-      _grant = null;
+      _screen._grant = null;
       _password.clear();
       _confirmation.clear();
-      _step = _RecoveryStep.complete;
+      _screen._step = _RecoveryStep.complete;
     });
   }
 
-  String get _title => switch (_step) {
+  String get _title => switch (_screen._step) {
     _RecoveryStep.email =>
       widget.verificationToken != null ? 'Verify Email' : 'Account Recovery',
     _RecoveryStep.code => 'Verify Your Account',
     _RecoveryStep.password => 'Create New Password',
     _RecoveryStep.complete =>
-      _purpose == 'password'
+      _screen._purpose == 'password'
           ? 'Password Updated Successfully'
-          : _purpose == 'username'
+          : _screen._purpose == 'username'
           ? 'Username Recovered'
           : 'Email Verified',
   };
 
-  @override
-  Widget build(BuildContext context) => Theme(
+  Widget _buildView(BuildContext context) => Theme(
     data: AppTypography.theme(
       ThemeData.light().copyWith(
         colorScheme: const ColorScheme.light(
@@ -221,7 +230,7 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (_step == _RecoveryStep.email) ...[
+                if (_screen._step == _RecoveryStep.email) ...[
                   if (widget.verificationToken == null) ...[
                     const Text(
                       'Use your recorded, verified email. Request a code here, then enter it on your own device.',
@@ -229,7 +238,7 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                     const SizedBox(height: 16),
                     DropdownButtonFormField<String>(
                       isExpanded: true,
-                      initialValue: _purpose,
+                      initialValue: _screen._purpose,
                       decoration: const InputDecoration(
                         labelText: 'Recovery action',
                         border: OutlineInputBorder(),
@@ -248,14 +257,15 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                           child: Text('Verify Email'),
                         ),
                       ],
-                      onChanged: _busy
+                      onChanged: _screen._busy
                           ? null
-                          : (value) => setState(() => _purpose = value!),
+                          : (value) =>
+                                _screen.change(() => _screen._purpose = value!),
                     ),
                     const SizedBox(height: 16),
                     TextFormField(
                       controller: _email,
-                      enabled: !_busy,
+                      enabled: !_screen._busy,
                       keyboardType: TextInputType.emailAddress,
                       decoration: const InputDecoration(
                         labelText: 'Recorded Email',
@@ -270,7 +280,9 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                           : 'Enter a valid email address.',
                     ),
                     TextButton(
-                      onPressed: _busy ? null : () => _send(existingCode: true),
+                      onPressed: _screen._busy
+                          ? null
+                          : () => _send(existingCode: true),
                       child: const Text('I already have a code'),
                     ),
                   ] else ...[
@@ -280,12 +292,14 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                     const SizedBox(height: 12),
                     Text(_maskedEmail),
                     TextButton(
-                      onPressed: _busy ? null : () => _send(existingCode: true),
+                      onPressed: _screen._busy
+                          ? null
+                          : () => _send(existingCode: true),
                       child: const Text('I already have a code'),
                     ),
                   ],
                 ],
-                if (_step == _RecoveryStep.code) ...[
+                if (_screen._step == _RecoveryStep.code) ...[
                   Text(
                     'Enter the 6-digit verification code sent to:\n$_maskedEmail',
                   ),
@@ -293,38 +307,41 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                   const Text('Verification Code'),
                   const SizedBox(height: 8),
                   SixDigitCodeInput(
-                    key: ValueKey(_codeVersion),
-                    enabled: !_busy,
-                    onChanged: (value) => setState(() => _code = value),
+                    key: ValueKey(_screen._codeVersion),
+                    enabled: !_screen._busy,
+                    onChanged: (value) =>
+                        _screen.change(() => _screen._code = value),
                   ),
                   const SizedBox(height: 12),
                   const Text('Code expires in 15 minutes.'),
                   const SizedBox(height: 12),
                   const Text("Didn't receive the code?"),
                   TextButton(
-                    onPressed: _busy || _cooldown > 0 ? null : () => _send(),
+                    onPressed: _screen._busy || _screen._cooldown > 0
+                        ? null
+                        : () => _send(),
                     child: Text(
-                      _cooldown > 0
-                          ? 'Resend Code (${_cooldown}s)'
+                      _screen._cooldown > 0
+                          ? 'Resend Code (${_screen._cooldown}s)'
                           : 'Resend Code',
                     ),
                   ),
                   TextButton(
-                    onPressed: _busy
+                    onPressed: _screen._busy
                         ? null
-                        : () => setState(() {
-                            _step = _RecoveryStep.email;
-                            _grant = null;
-                            _error = null;
+                        : () => _screen.change(() {
+                            _screen._step = _RecoveryStep.email;
+                            _screen._grant = null;
+                            _screen._error = null;
                           }),
                     child: const Text('Change recovery action or email'),
                   ),
                 ],
-                if (_step == _RecoveryStep.password) ...[
+                if (_screen._step == _RecoveryStep.password) ...[
                   TextFormField(
                     controller: _password,
-                    obscureText: !_showPassword,
-                    enabled: !_busy,
+                    obscureText: !_screen._showPassword,
+                    enabled: !_screen._busy,
                     validator: PasswordPolicy.validate,
                     decoration: InputDecoration(
                       labelText: 'New Password *',
@@ -332,13 +349,14 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                       helperText: PasswordPolicy.requirements,
                       helperMaxLines: 4,
                       suffixIcon: IconButton(
-                        tooltip: _showPassword
+                        tooltip: _screen._showPassword
                             ? 'Hide password'
                             : 'Show password',
-                        onPressed: () =>
-                            setState(() => _showPassword = !_showPassword),
+                        onPressed: () => _screen.change(
+                          () => _screen._showPassword = !_screen._showPassword,
+                        ),
                         icon: Icon(
-                          _showPassword
+                          _screen._showPassword
                               ? Icons.visibility_off
                               : Icons.visibility,
                         ),
@@ -348,8 +366,8 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                   const SizedBox(height: 16),
                   TextFormField(
                     controller: _confirmation,
-                    obscureText: !_showConfirmation,
-                    enabled: !_busy,
+                    obscureText: !_screen._showConfirmation,
+                    enabled: !_screen._busy,
                     validator: (value) => value == _password.text
                         ? null
                         : 'Passwords do not match.',
@@ -357,14 +375,15 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                       labelText: 'Confirm New Password *',
                       border: const OutlineInputBorder(),
                       suffixIcon: IconButton(
-                        tooltip: _showConfirmation
+                        tooltip: _screen._showConfirmation
                             ? 'Hide confirmation'
                             : 'Show confirmation',
-                        onPressed: () => setState(
-                          () => _showConfirmation = !_showConfirmation,
+                        onPressed: () => _screen.change(
+                          () => _screen._showConfirmation =
+                              !_screen._showConfirmation,
                         ),
                         icon: Icon(
-                          _showConfirmation
+                          _screen._showConfirmation
                               ? Icons.visibility_off
                               : Icons.visibility,
                         ),
@@ -372,23 +391,26 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                     ),
                   ),
                 ],
-                if (_step == _RecoveryStep.complete) ...[
-                  if (_purpose == 'username') ...[
+                if (_screen._step == _RecoveryStep.complete) ...[
+                  if (_screen._purpose == 'username') ...[
                     const Text('Username / School ID'),
                     const SizedBox(height: 8),
-                    SelectableText(_username),
+                    SelectableText(_screen._username),
                   ] else
                     Text(
-                      _purpose == 'password'
+                      _screen._purpose == 'password'
                           ? 'Your password has been changed.'
                           : 'Your recorded email is now verified.',
                     ),
                 ],
-                if (_error != null) ...[
+                if (_screen._error != null) ...[
                   const SizedBox(height: 12),
                   Semantics(
                     liveRegion: true,
-                    child: Text(_error!, style: const TextStyle(color: _navy)),
+                    child: Text(
+                      _screen._error!,
+                      style: const TextStyle(color: _navy),
+                    ),
                   ),
                 ],
               ],
@@ -397,16 +419,21 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
         ),
       ),
       actions: [
-        if (_step != _RecoveryStep.complete)
+        if (_screen._step != _RecoveryStep.complete)
           TextButton(
-            onPressed: _busy ? null : () => Navigator.pop(context, false),
+            onPressed: _screen._busy
+                ? null
+                : () => Navigator.pop(context, false),
             child: const Text('Cancel'),
           ),
         FilledButton(
-          onPressed: _busy || (_step == _RecoveryStep.code && _code.length != 6)
+          onPressed:
+              _screen._busy ||
+                  (_screen._step == _RecoveryStep.code &&
+                      _screen._code.length != 6)
               ? null
               : () {
-                  switch (_step) {
+                  switch (_screen._step) {
                     case _RecoveryStep.email:
                       _send();
                     case _RecoveryStep.code:
@@ -417,7 +444,7 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                       Navigator.pop(context, true);
                   }
                 },
-          child: _busy
+          child: _screen._busy
               ? const SizedBox(
                   width: 20,
                   height: 20,
@@ -426,7 +453,7 @@ class _AccountRecoveryDialogState extends State<AccountRecoveryDialog> {
                     color: Colors.white,
                   ),
                 )
-              : Text(switch (_step) {
+              : Text(switch (_screen._step) {
                   _RecoveryStep.email => 'Send Verification Code',
                   _RecoveryStep.code => 'Verify Code',
                   _RecoveryStep.password => 'Update Password',

@@ -5,6 +5,10 @@ import 'package:flutter/rendering.dart';
 import '../home/home_preview_cards.dart' show HomeAppColors;
 import 'marketplace_filter_sheet.dart' show MarketplaceFilterButton;
 import 'marketplace_pill.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/marketplace_category_bar_controllers.dart';
 
 /// Marketplace category chip row with the Filter button pinned on the right.
 ///
@@ -38,9 +42,20 @@ class MarketplaceCategoryBar extends StatefulWidget {
 }
 
 class _MarketplaceCategoryBarState extends State<MarketplaceCategoryBar> {
+  late final MarketplaceCategoryBarController _screen =
+      MarketplaceCategoryBarController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<MarketplaceCategoryBarController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   final _controller = ScrollController();
   final _chipKeys = <String, GlobalKey>{};
-  bool _showStartFade = false;
 
   @override
   void initState() {
@@ -64,6 +79,7 @@ class _MarketplaceCategoryBarState extends State<MarketplaceCategoryBar> {
 
   @override
   void dispose() {
+    _screen.onDelete();
     _controller
       ..removeListener(_onScroll)
       ..dispose();
@@ -72,7 +88,9 @@ class _MarketplaceCategoryBarState extends State<MarketplaceCategoryBar> {
 
   void _onScroll() {
     final show = _controller.hasClients && _controller.offset > 0;
-    if (show != _showStartFade) setState(() => _showStartFade = show);
+    if (show != _screen._showStartFade) {
+      _screen.change(() => _screen._showStartFade = show);
+    }
   }
 
   bool _isSelected(String category) => category.toLowerCase() == 'all'
@@ -114,8 +132,7 @@ class _MarketplaceCategoryBarState extends State<MarketplaceCategoryBar> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final categories = widget.categories;
     _chipKeys.removeWhere((name, _) => !categories.contains(name));
     return ColoredBox(
@@ -129,7 +146,7 @@ class _MarketplaceCategoryBarState extends State<MarketplaceCategoryBar> {
             child: SizedBox(
               height: MarketplacePill.defaultHeight + 3,
               child: MarketplaceEdgeFade(
-                showStart: _showStartFade,
+                showStart: _screen._showStartFade,
                 // All 11 chips are built (not lazily) so any chip can be
                 // revealed, even one that starts far off-screen.
                 child: SingleChildScrollView(

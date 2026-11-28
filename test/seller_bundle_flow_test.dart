@@ -174,7 +174,7 @@ void main() {
           tester.getTopLeft(admin).dy,
           lessThan(tester.getTopLeft(live).dy),
         );
-        expect(find.text('Demo'), findsNothing);
+        expect(find.text('Sample Dataset'), findsNothing);
         expect(find.textContaining('example orders'), findsNothing);
         for (final key in ['bundle-card-admin-17', 'bundle-card-live-1|2']) {
           final card = find.byKey(ValueKey(key));
@@ -411,7 +411,7 @@ void main() {
       await reach(tester, retry);
       await tester.tap(retry);
       await tester.pumpAndSettle();
-      expect(find.text('Demo'), findsNothing);
+      expect(find.text('Sample Dataset'), findsNothing);
       expect(find.textContaining('example orders'), findsNothing);
       expect(find.text('Create Bundle'), findsOneWidget);
     },
@@ -421,14 +421,14 @@ void main() {
     (tester) async {
       final service = FlowService()..live = false;
       await home(tester, service);
-      await reach(tester, find.text('Try Demo Bundle'));
-      await tester.tap(find.text('Try Demo Bundle'));
+      await reach(tester, find.text('Try Sample Bundle'));
+      await tester.tap(find.text('Try Sample Bundle'));
       await tester.pumpAndSettle();
       expect(find.byType(SellerDemoBundlePage), findsOneWidget);
       await tester.enterText(find.byKey(const ValueKey('demo-price')), '55');
       expect(find.text('×1'), findsNWidgets(2));
-      await reach(tester, find.text('Save Demo Bundle'));
-      await tester.tap(find.text('Save Demo Bundle'));
+      await reach(tester, find.text('Save Sample Bundle'));
+      await tester.tap(find.text('Save Sample Bundle'));
       await tester.pumpAndSettle();
       expect(find.text('Bundle Created!'), findsOneWidget);
       final records = await const DemoBundleStore(1).list();
@@ -438,10 +438,10 @@ void main() {
       expect(service.validations, 0);
       await tester.pageBack();
       await tester.pumpAndSettle();
-      await reach(tester, find.text('Try Demo Bundle'));
-      await tester.tap(find.text('Try Demo Bundle'));
+      await reach(tester, find.text('Try Sample Bundle'));
+      await tester.tap(find.text('Try Sample Bundle'));
       await tester.pumpAndSettle();
-      expect(find.text('Demo Bundle'), findsOneWidget);
+      expect(find.text('Sample Bundle'), findsOneWidget);
       expect(await const DemoBundleStore(1).list(), hasLength(1));
     },
   );

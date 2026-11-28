@@ -5,6 +5,10 @@ import '../../theme/app_typography.dart';
 import '../home/home_preview_cards.dart' show HomeAppColors;
 import 'marketplace_filter_state.dart';
 import 'marketplace_pill.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/marketplace_filter_sheet_controllers.dart';
 
 /// Opens the Marketplace filter sheet. Resolves to the applied state, or
 /// `null` when the sheet is dismissed without tapping Apply Filters.
@@ -45,7 +49,18 @@ class MarketplaceFilterSheet extends StatefulWidget {
 }
 
 class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
-  late MarketplaceFilterState _draft = widget.initial;
+  late final MarketplaceFilterSheetController _screen =
+      MarketplaceFilterSheetController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<MarketplaceFilterSheetController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   late final _minController = TextEditingController(
     text: _formatPrice(widget.initial.minPrice),
   );
@@ -65,6 +80,7 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
 
   @override
   void dispose() {
+    _screen.onDelete();
     _minController.dispose();
     _maxController.dispose();
     super.dispose();
@@ -82,22 +98,21 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
   void _reset() {
     _minController.clear();
     _maxController.clear();
-    setState(() => _draft = MarketplaceFilterState.defaults);
+    _screen.change(() => _screen._draft = MarketplaceFilterState.defaults);
   }
 
   void _apply() {
-    var low = _draft.minPrice;
-    var high = _draft.maxPrice;
+    var low = _screen._draft.minPrice;
+    var high = _screen._draft.maxPrice;
     if (low != null && high != null && low > high) {
       (low, high) = (high, low);
     }
     Navigator.of(
       context,
-    ).pop(_draft.copyWith(minPrice: () => low, maxPrice: () => high));
+    ).pop(_screen._draft.copyWith(minPrice: () => low, maxPrice: () => high));
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final theme = Theme.of(context);
     final media = MediaQuery.of(context);
     // Keep Material defaults (focus rings, ripples, switches) on brand navy.
@@ -148,10 +163,13 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
                             _FilterChip(
                               label: category,
                               selected: category.toLowerCase() == 'all'
-                                  ? _draft.isAllCategories
-                                  : _draft.categories.contains(category),
-                              onTap: () => setState(
-                                () => _draft = _draft.toggleCategory(category),
+                                  ? _screen._draft.isAllCategories
+                                  : _screen._draft.categories.contains(
+                                      category,
+                                    ),
+                              onTap: () => _screen.change(
+                                () => _screen._draft = _screen._draft
+                                    .toggleCategory(category),
                               ),
                             ),
                         ],
@@ -164,9 +182,11 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
                           for (final sort in MarketplaceSort.values)
                             _FilterChip(
                               label: sort.label,
-                              selected: _draft.sort == sort,
-                              onTap: () => setState(
-                                () => _draft = _draft.copyWith(sort: sort),
+                              selected: _screen._draft.sort == sort,
+                              onTap: () => _screen.change(
+                                () => _screen._draft = _screen._draft.copyWith(
+                                  sort: sort,
+                                ),
                               ),
                             ),
                         ],
@@ -181,8 +201,8 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
                               ),
                               controller: _minController,
                               hint: 'Min',
-                              onChanged: (text) => setState(
-                                () => _draft = _draft.copyWith(
+                              onChanged: (text) => _screen.change(
+                                () => _screen._draft = _screen._draft.copyWith(
                                   minPrice: () => _parsePrice(text),
                                 ),
                               ),
@@ -205,8 +225,8 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
                               ),
                               controller: _maxController,
                               hint: 'Max',
-                              onChanged: (text) => setState(
-                                () => _draft = _draft.copyWith(
+                              onChanged: (text) => _screen.change(
+                                () => _screen._draft = _screen._draft.copyWith(
                                   maxPrice: () => _parsePrice(text),
                                 ),
                               ),
@@ -218,19 +238,22 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
                       _switchRow(
                         key: const ValueKey('marketplace-filter-in-stock'),
                         label: 'In stock only',
-                        value: _draft.inStockOnly,
-                        onChanged: (value) => setState(
-                          () => _draft = _draft.copyWith(inStockOnly: value),
+                        value: _screen._draft.inStockOnly,
+                        onChanged: (value) => _screen.change(
+                          () => _screen._draft = _screen._draft.copyWith(
+                            inStockOnly: value,
+                          ),
                         ),
                       ),
                       const Divider(height: 1, thickness: 1, color: _border),
                       _switchRow(
                         key: const ValueKey('marketplace-filter-hide-own'),
                         label: 'Hide my products',
-                        value: _draft.hideOwnProducts,
-                        onChanged: (value) => setState(
-                          () =>
-                              _draft = _draft.copyWith(hideOwnProducts: value),
+                        value: _screen._draft.hideOwnProducts,
+                        onChanged: (value) => _screen.change(
+                          () => _screen._draft = _screen._draft.copyWith(
+                            hideOwnProducts: value,
+                          ),
                         ),
                       ),
                     ],
@@ -265,7 +288,7 @@ class _MarketplaceFilterSheetState extends State<MarketplaceFilterSheet> {
               ),
             ),
           ),
-          if (!_draft.isDefault)
+          if (!_screen._draft.isDefault)
             TextButton(
               key: const ValueKey('marketplace-filter-reset'),
               // Restores defaults; the sheet stays open until Apply Filters.

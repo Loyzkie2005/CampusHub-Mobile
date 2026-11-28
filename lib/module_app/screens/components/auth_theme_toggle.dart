@@ -1,6 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../../services/theme_service.dart';
+import '../../controllers/theme_controller.dart';
 
 class AuthThemeToggle extends StatelessWidget {
   const AuthThemeToggle({super.key});
@@ -10,7 +10,7 @@ class AuthThemeToggle extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final controller = ThemeService.instance;
+    final controller = ThemeController.instance;
 
     return AnimatedBuilder(
       animation: controller,

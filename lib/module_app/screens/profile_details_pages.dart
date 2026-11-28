@@ -1,13 +1,18 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 import '../services/auth_service.dart';
 import '../services/order_service.dart';
-import '../services/theme_service.dart';
-import '../session/session_service.dart';
+import '../controllers/theme_controller.dart';
+import '../controllers/session_controller.dart';
 import '../widgets/profile/profile_widgets.dart';
 import '../widgets/navigation/drawer_page_scaffold.dart';
 import 'components/account_recovery_dialog.dart';
 import 'profile_setup_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/profile_details_pages_controllers.dart';
 
 class ProfileInformationPage extends StatelessWidget {
   const ProfileInformationPage({
@@ -42,10 +47,25 @@ class PersonalInformationPage extends StatefulWidget {
 }
 
 class _PersonalInformationPageState extends State<PersonalInformationPage> {
-  late AuthUser _user = widget.user;
+  late final PersonalInformationPageController _screen =
+      PersonalInformationPageController(() => widget);
+
   @override
-  Widget build(BuildContext context) {
-    final user = _user;
+  Widget build(BuildContext context) =>
+      GetBuilder<PersonalInformationPageController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
+  Widget _buildView(BuildContext context) {
+    final user = _screen._user;
     final fields = <String, String>{
       'Full Name': user.fullName,
       'Username': user.studentId,
@@ -97,7 +117,9 @@ class _PersonalInformationPageState extends State<PersonalInformationPage> {
                   ),
                 ),
               );
-              if (saved != null && mounted) setState(() => _user = saved);
+              if (saved != null && mounted) {
+                _screen.change(() => _screen._user = saved);
+              }
             },
             icon: const Icon(Icons.edit_outlined, size: 18),
             label: const Text('Edit Profile'),
@@ -121,25 +143,41 @@ class AccountSecurityPage extends StatefulWidget {
 }
 
 class _AccountSecurityPageState extends State<AccountSecurityPage> {
-  late AuthUser _user = widget.user;
+  late final AccountSecurityPageController _screen =
+      AccountSecurityPageController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<AccountSecurityPageController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   Future<void> _recover() async {
     await showDialog<bool>(
       context: context,
-      builder: (_) =>
-          ProfileTheme(child: AccountRecoveryDialog(initialEmail: _user.email)),
+      builder: (_) => ProfileTheme(
+        child: AccountRecoveryDialog(initialEmail: _screen._user.email),
+      ),
     );
-    final saved = await SessionService.loadUser();
-    if (mounted && saved != null) setState(() => _user = saved);
+    final saved = await SessionController.instance.loadUser();
+    if (mounted && saved != null) _screen.change(() => _screen._user = saved);
   }
 
-  @override
-  Widget build(BuildContext context) => ProfileDetailScaffold(
+  Widget _buildView(BuildContext context) => ProfileDetailScaffold(
     title: 'Account & Security',
     embedded: widget.embedded,
     child: ListView(
       padding: const EdgeInsets.all(20),
       children: [
-        Text(_user.email, style: ProfileStyle.text(14, weight: 600)),
+        Text(_screen._user.email, style: ProfileStyle.text(14, weight: 600)),
         ProfileSection(
           title: 'SECURITY',
           children: [
@@ -169,24 +207,40 @@ class ProfileOrdersPage extends StatefulWidget {
     this.onProfile,
     this.onSearch,
     this.onNotifications,
+    this.drawer,
   });
   final bool fromDrawer;
   final AuthUser? user;
   final VoidCallback? onProfile, onSearch, onNotifications;
+  final Widget? drawer;
   @override
   State<ProfileOrdersPage> createState() => _ProfileOrdersPageState();
 }
 
 class _ProfileOrdersPageState extends State<ProfileOrdersPage> {
-  final _orders = OrderService.loadOrderHistory();
+  final _screen = ProfileOrdersPageController();
+
   @override
-  Widget build(BuildContext context) {
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<ProfileOrdersPageController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
+  Widget _buildView(BuildContext context) {
     final fromDrawer = widget.fromDrawer && widget.user != null;
     final content = ProfileDetailScaffold(
       embedded: fromDrawer,
       title: fromDrawer ? 'My Purchases' : 'My Orders',
       child: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _orders,
+        future: _screen._orders,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
@@ -270,17 +324,24 @@ class _ProfileOrdersPageState extends State<ProfileOrdersPage> {
       onProfile: widget.onProfile,
       onSearch: widget.onSearch,
       onNotifications: widget.onNotifications,
+      drawer: widget.drawer,
       body: content,
     );
   }
 }
 
 String _orderOption(Map<String, dynamic> order) {
-  final option = (order['option'] as String?)?.trim();
+  final option = (order['option'] as String?)?.trim().replaceAll(
+    RegExp(r'\+\x50(?=\d)'),
+    '+\u20b1',
+  );
   if (option != null && option.isNotEmpty) return option;
   final customization = order['customization'];
   if (customization is Map) {
-    final summary = (customization['summary'] as String?)?.trim();
+    final summary = (customization['summary'] as String?)?.trim().replaceAll(
+      RegExp(r'\+\x50(?=\d)'),
+      '+\u20b1',
+    );
     if (summary != null && summary.isNotEmpty) return summary;
     final selections = customization['selections'];
     if (selections is List && selections.isNotEmpty) {
@@ -299,9 +360,11 @@ class ProfileAppSettingsPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ProfileDetailScaffold(
     title: 'App Settings',
-    child: AnimatedBuilder(
-      animation: ThemeService.instance,
-      builder: (_, _) => ListView(
+    child: GetBuilder<ThemeController>(
+      init: ThemeController.instance,
+      global: false,
+      autoRemove: false,
+      builder: (controller) => ListView(
         padding: const EdgeInsets.all(20),
         children: [
           SwitchListTile.adaptive(
@@ -314,8 +377,8 @@ class ProfileAppSettingsPage extends StatelessWidget {
               'Use the existing app theme preference',
               style: ProfileStyle.text(12, color: ProfileStyle.secondary),
             ),
-            value: ThemeService.instance.isLightMode,
-            onChanged: ThemeService.instance.setLightMode,
+            value: ThemeController.instance.isLightMode,
+            onChanged: ThemeController.instance.setLightMode,
           ),
         ],
       ),
@@ -324,35 +387,85 @@ class ProfileAppSettingsPage extends StatelessWidget {
 }
 
 class ProfileFaqPage extends StatelessWidget {
-  const ProfileFaqPage({super.key});
+  const ProfileFaqPage({super.key, this.title = 'Frequently Asked Questions'});
+
+  final String title;
+
+  static const _ink = Color(0xFF17172A);
+  static const _navy = Color(0xFF1A1851);
+  static const _paleGold = Color(0xFFFEF3D6);
+  static const _goldInk = Color(0xFF4A3300);
+
+  static const _faq = <String, String>{
+    'How do I apply to sell?':
+        'Open the menu and tap Apply to Sell, then complete the application. Seller tools appear after the CampusHub admin approves it.',
+    'How do I pay for orders?':
+        'All marketplace orders are paid in cash. You pay the seller when you pick up the item or at the campus meet-up spot. There is no online payment.',
+    'Pickup or campus meet-up — what\'s the difference?':
+        'Pickup means you go to the seller\'s pickup spot. Campus meet-up means you choose a spot on campus and the seller confirms the time.',
+    'Why is my product not in the marketplace yet?':
+        'New products are reviewed by the CampusHub admin first. You\'ll get a notification once it\'s approved and visible to buyers.',
+    'Where are facility bookings?':
+        'Open Facilities in the bottom navigation to browse facilities and booking options.',
+    'How do I request a service?':
+        'Open Services and select a service to read its requirements and contact-office guidance.',
+    'Why was I logged out?':
+        'For security, your session expires after a while. Sign in again when the app asks you to.',
+  };
+
   @override
   Widget build(BuildContext context) => ProfileDetailScaffold(
-    title: 'Frequently Asked Questions',
+    title: title,
     child: ListView(
       padding: const EdgeInsets.all(16),
       children: [
-        for (final entry in const <String, String>{
-          'How do I apply to sell?':
-              'Open Shopping & Selling, choose Apply to Sell, and complete the application. Seller access starts after administrator approval.',
-          'How do I pay for marketplace orders?':
-              'CampusHub marketplace orders use cash on pickup or cash on delivery, depending on your selected receiving method.',
-          'Where are facility bookings?':
-              'Open Facilities in the bottom navigation to browse facilities and booking options.',
-          'How do I request a service?':
-              'Open Services and select a service to read its requirements and contact-office guidance.',
-          'Why does my login token expire?':
-              'For security, login tokens expire. Log out and sign in again when the app asks you to.',
-        }.entries)
+        for (final entry in _faq.entries)
           ExpansionTile(
+            iconColor: _navy,
+            collapsedIconColor: _navy,
+            shape: const Border(),
+            collapsedShape: const Border(),
             title: Text(entry.key, style: ProfileStyle.text(14, weight: 600)),
             childrenPadding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+            expandedCrossAxisAlignment: CrossAxisAlignment.start,
             children: [
               Text(
                 entry.value,
-                style: ProfileStyle.text(13, color: ProfileStyle.secondary),
+                style: ProfileStyle.text(13, color: _ink),
               ),
             ],
           ),
+        const SizedBox(height: 16),
+        Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            color: _paleGold,
+            borderRadius: BorderRadius.circular(12),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Icon(LucideIcons.lifeBuoy, size: 18, color: _goldInk),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Still need help?',
+                      style: ProfileStyle.text(14, weight: 600, color: _goldInk),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Contact the USTP Oroquieta campus office responsible for your concern.',
+                      style: ProfileStyle.text(12.5, color: _goldInk),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
       ],
     ),
   );
@@ -365,17 +478,26 @@ class ProfileProblemPage extends StatefulWidget {
 }
 
 class _ProfileProblemPageState extends State<ProfileProblemPage> {
+  final _screen = ProfileProblemPageController();
   final _description = TextEditingController();
   final _form = GlobalKey<FormState>();
-  String? _category;
   @override
   void dispose() {
+    _screen.onDelete();
     _description.dispose();
     super.dispose();
   }
 
   @override
-  Widget build(BuildContext context) => ProfileDetailScaffold(
+  Widget build(BuildContext context) =>
+      GetBuilder<ProfileProblemPageController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
+  Widget _buildView(BuildContext context) => ProfileDetailScaffold(
     title: 'Report a Problem',
     child: Form(
       key: _form,
@@ -398,7 +520,8 @@ class _ProfileProblemPageState extends State<ProfileProblemPage> {
                   (label) => DropdownMenuItem(value: label, child: Text(label)),
                 )
                 .toList(),
-            onChanged: (value) => _category = value,
+            onChanged: (value) =>
+                _screen.change(() => _screen._category = value),
             validator: (value) => value == null ? 'Select a category.' : null,
           ),
           const SizedBox(height: 20),
@@ -422,7 +545,7 @@ class _ProfileProblemPageState extends State<ProfileProblemPage> {
               await Clipboard.setData(
                 ClipboardData(
                   text:
-                      'CampusHub problem report\nCategory: $_category\n${_description.text.trim()}',
+                      'CampusHub problem report\nCategory: ${_screen._category}\n${_description.text.trim()}',
                 ),
               );
               if (context.mounted) {

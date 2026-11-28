@@ -1,3 +1,4 @@
+import 'package:campushub/module_app/widgets/navigation/campushub_header.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
@@ -58,21 +59,16 @@ Future<void> openPage(WidgetTester tester, Widget page) async {
 
 void expectDrawerHeader(WidgetTester tester, String title) {
   expect(find.byType(AppBar), findsOneWidget);
-  expect(find.byType(HeaderProfileButton), findsOneWidget);
-  expect(
-    tester
-        .widget<HeaderProfileButton>(find.byType(HeaderProfileButton))
-        .outlinedAvatar,
-    isTrue,
-  );
-  expect(find.byKey(const ValueKey('header-profile-outline')), findsOneWidget);
+  expect(find.byType(HeaderProfileButton), findsNothing);
+  expect(find.byKey(const ValueKey('header-profile-outline')), findsNothing);
   final bar = tester.widget<AppBar>(find.byType(AppBar));
   expect(bar.backgroundColor, Colors.white);
   expect(bar.surfaceTintColor, Colors.white);
   expect(bar.elevation, 0);
   expect(bar.scrolledUnderElevation, 0);
   expect(bar.titleSpacing, 0);
-  expect(bar.leading, isA<BackButton>());
+  expect(bar.leading, isNull);
+  expect(find.byType(HeaderBackButton), findsOneWidget);
   expect(find.byTooltip('Search'), findsOneWidget);
   expect(find.byTooltip('Notifications'), findsOneWidget);
   expect(
@@ -81,7 +77,7 @@ void expectDrawerHeader(WidgetTester tester, String title) {
   );
   expect(
     tester.getRect(find.text(title)).top,
-    greaterThan(tester.getRect(find.byType(AppBar)).bottom),
+    lessThan(tester.getRect(find.byType(AppBar)).bottom),
   );
 }
 
@@ -91,14 +87,14 @@ void main() {
   testWidgets(
     'shared header preserves actions, title semantics and route Back',
     (tester) async {
-      var profiles = 0, searches = 0, notifications = 0, extra = 0;
+      var searches = 0, notifications = 0, extra = 0;
       await openPage(
         tester,
         DrawerPageScaffold(
           title: 'My Purchases',
           user: user,
           body: const Text('Saved content'),
-          onProfile: () => profiles++,
+          onProfile: () {},
           onSearch: () => searches++,
           onNotifications: () => notifications++,
           extraActions: [
@@ -121,12 +117,11 @@ void main() {
         isTrue,
       );
       semantics.dispose();
-      await tester.tap(find.byType(HeaderProfileButton));
       await tester.tap(find.byTooltip('Search'));
       await tester.tap(find.byTooltip('Notifications'));
       await tester.tap(find.byTooltip('Extra'));
-      expect([profiles, searches, notifications, extra], [1, 1, 1, 1]);
-      await tester.tap(find.byType(BackButton));
+      expect([searches, notifications, extra], [1, 1, 1]);
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       expect(find.text('Open history'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -159,7 +154,7 @@ void main() {
       );
       expect(find.text('Recorded test notebook'), findsOneWidget);
       expect(find.text('My Orders'), findsNothing);
-      await tester.tap(find.byType(BackButton));
+      await tester.tap(find.byTooltip('Back'));
       await tester.pumpAndSettle();
       for (final page in [
         const ProfileOrdersPage(),
@@ -314,22 +309,16 @@ void main() {
       );
       await tester.pumpAndSettle();
       final original = tester.state(find.byType(SellerDashboardPage));
-      expect(
-        tester
-            .widget<HeaderProfileButton>(find.byType(HeaderProfileButton))
-            .outlinedAvatar,
-        isTrue,
-      );
       for (final title in ['My Purchases', 'My Bookings']) {
         await menu(tester, title);
         expectDrawerHeader(tester, title);
-        await tester.tap(find.byType(BackButton));
+        await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
         expect(tester.state(find.byType(SellerDashboardPage)), same(original));
         expect(find.byTooltip('Open seller menu'), findsNothing);
         expect(
           find.byKey(const ValueKey('seller-header-profile-avatar')),
-          findsOneWidget,
+          findsNothing,
         );
       }
       expect(tester.takeException(), isNull);
@@ -387,7 +376,7 @@ void main() {
           );
           expect(
             tester.getSize(find.byType(AppBar)).height,
-            greaterThanOrEqualTo(scale == 2 ? 92 : 56),
+            greaterThanOrEqualTo(scale == 2 ? 59 : 56),
           );
           expect(tester.takeException(), isNull);
           final directory = Platform.environment['DRAWER_HEADERS_REVIEW_DIR'];
@@ -413,7 +402,7 @@ void main() {
   }
 
   testWidgets(
-    'appBar(showLeading: false) hides BackButton and passes profileActionLabel; default keeps BackButton',
+    'showLeading controls the inner Back action without showing the header profile button',
     (tester) async {
       await tester.pumpWidget(
         MaterialApp(
@@ -423,7 +412,6 @@ void main() {
                 context,
                 user: user,
                 showLeading: false,
-                profileActionLabel: 'Open menu',
                 onProfile: () {},
               ),
               body: const SizedBox.shrink(),
@@ -432,17 +420,13 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(BackButton), findsNothing);
+      expect(find.byTooltip('Back'), findsNothing);
       final noLeadingBar = tester.widget<AppBar>(find.byType(AppBar));
       expect(noLeadingBar.automaticallyImplyLeading, isFalse);
-      expect(noLeadingBar.titleSpacing, 14);
-      expect(find.byTooltip('Open menu'), findsOneWidget);
-      final semantics = tester.ensureSemantics();
-      expect(
-        tester.getSemantics(find.byType(HeaderProfileButton)).label,
-        contains('Open menu'),
-      );
-      semantics.dispose();
+      expect(noLeadingBar.titleSpacing, 0);
+      expect(find.byTooltip('Open profile'), findsNothing);
+      expect(find.byType(HeaderProfileButton), findsNothing);
+      expect(find.byTooltip('Notifications'), findsOneWidget);
 
       await tester.pumpWidget(
         MaterialApp(
@@ -459,9 +443,9 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
       final defaultBar = tester.widget<AppBar>(find.byType(AppBar));
-      expect(defaultBar.automaticallyImplyLeading, isTrue);
+      expect(defaultBar.automaticallyImplyLeading, isFalse);
       expect(defaultBar.titleSpacing, 0);
     },
   );

@@ -6,6 +6,10 @@ import 'package:flutter/semantics.dart';
 
 import '../../theme/app_typography.dart';
 import 'home_preview_cards.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/campus_home_banners_controllers.dart';
 
 /// Campus information only; buttons reuse Home's existing catalog-tab callbacks.
 class CampusHomeBanners extends StatefulWidget {
@@ -26,6 +30,18 @@ class CampusHomeBanners extends StatefulWidget {
 
 class _CampusHomeBannersState extends State<CampusHomeBanners>
     with WidgetsBindingObserver {
+  late final CampusHomeBannersController _screen = CampusHomeBannersController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<CampusHomeBannersController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
   static const _slides = [
     (
       title: 'Shop on Campus',
@@ -69,18 +85,15 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
 
   final _pages = PageController(initialPage: _initialPage);
   Timer? _timer;
-  int _page = _initialPage;
-  bool _paused = false, _focused = false, _hovered = false;
-  bool _dragging = false, _resumed = true;
 
-  int get _index => _page % _slides.length;
+  int get _index => _screen._page % _slides.length;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     final state = WidgetsBinding.instance.lifecycleState;
-    _resumed = state == null || state == AppLifecycleState.resumed;
+    _screen._resumed = state == null || state == AppLifecycleState.resumed;
   }
 
   @override
@@ -97,18 +110,18 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _resumed = state == AppLifecycleState.resumed;
+    _screen._resumed = state == AppLifecycleState.resumed;
     _schedule();
   }
 
   void _schedule() {
     _timer?.cancel();
     if (!widget.active ||
-        !_resumed ||
-        _paused ||
-        _focused ||
-        _hovered ||
-        _dragging ||
+        !_screen._resumed ||
+        _screen._paused ||
+        _screen._focused ||
+        _screen._hovered ||
+        _screen._dragging ||
         MediaQuery.disableAnimationsOf(context) ||
         !TickerMode.valuesOf(context).enabled ||
         ModalRoute.of(context)?.isCurrent == false) {
@@ -133,7 +146,7 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
 
   void _move(int step, {bool restartTimer = true}) {
     if (!_pages.hasClients) return;
-    final target = math.max(0, _page + step);
+    final target = math.max(0, _screen._page + step);
     if (MediaQuery.disableAnimationsOf(context)) {
       _pages.jumpToPage(target);
     } else {
@@ -147,7 +160,7 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
   }
 
   void _togglePlayback() {
-    setState(() => _paused = !_paused);
+    _screen.change(() => _screen._paused = !_screen._paused);
     _schedule();
   }
 
@@ -243,25 +256,25 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
 
   @override
   void dispose() {
+    _screen.onDelete();
     _timer?.cancel();
     _pages.dispose();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) => Focus(
+  Widget _buildView(BuildContext context) => Focus(
     onFocusChange: (focused) {
-      _focused = focused;
+      _screen._focused = focused;
       _schedule();
     },
     child: MouseRegion(
       onEnter: (_) {
-        _hovered = true;
+        _screen._hovered = true;
         _schedule();
       },
       onExit: (_) {
-        _hovered = false;
+        _screen._hovered = false;
         _schedule();
       },
       child: Material(
@@ -280,11 +293,11 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
                     onNotification: (notification) {
                       if (notification is ScrollStartNotification &&
                           notification.dragDetails != null) {
-                        _dragging = true;
+                        _screen._dragging = true;
                         _timer?.cancel();
                       } else if (notification is ScrollEndNotification &&
-                          _dragging) {
-                        _dragging = false;
+                          _screen._dragging) {
+                        _screen._dragging = false;
                         _schedule();
                       }
                       return false;
@@ -292,7 +305,8 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
                     child: PageView.builder(
                       key: const ValueKey('home-banner-pages'),
                       controller: _pages,
-                      onPageChanged: (page) => setState(() => _page = page),
+                      onPageChanged: (page) =>
+                          _screen.change(() => _screen._page = page),
                       itemBuilder: (_, page) => _slide(page % _slides.length),
                     ),
                   ),
@@ -310,7 +324,7 @@ class _CampusHomeBannersState extends State<CampusHomeBanners>
               onDecrease: () => _move(-1),
               customSemanticsActions: {
                 CustomSemanticsAction(
-                  label: _paused
+                  label: _screen._paused
                       ? 'Resume automatic banners'
                       : 'Pause automatic banners',
                 ): _togglePlayback,

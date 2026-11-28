@@ -67,9 +67,9 @@ String? syntheticDemoImage(Map row, Map product) {
     _licenseRegistered = true;
     LicenseRegistry.addLicense(() async* {
       yield LicenseEntryWithLineBreaks(
-        ['OpenMoji synthetic demo illustrations'],
+        ['OpenMoji sample dataset illustrations'],
         'Artwork by OpenMoji contributors, https://openmoji.org. '
-        'Bundled unchanged from version 17.0.0. Illustrative demo artwork.\n\n'
+        'Bundled unchanged from version 17.0.0. Illustrative sample artwork.\n\n'
         '${await rootBundle.loadString('$_directory/LICENSE.txt')}',
       );
     });

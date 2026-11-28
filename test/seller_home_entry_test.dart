@@ -16,7 +16,6 @@ import 'package:campushub/module_app/widgets/navigation/drawer_page_scaffold.dar
 import 'package:campushub/module_app/widgets/home/campus_home_banners.dart';
 import 'package:campushub/module_app/widgets/seller/seller_shop_card.dart';
 import 'package:campushub/module_app/screens/search_page.dart';
-import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -126,7 +125,7 @@ void main() {
     (414.0, 2.0),
     (768.0, 1.0),
   ]) {
-    testWidgets('seller Home profile opens its drawer at $width / $scale', (
+    testWidgets('seller Home menu opens its drawer at $width / $scale', (
       tester,
     ) async {
       tester.view.physicalSize = Size(width, 844);
@@ -169,7 +168,7 @@ void main() {
       );
       expect(
         find.byKey(const ValueKey('header-profile-outline')),
-        findsOneWidget,
+        findsNothing,
       );
       final prompt = find.text('Search CampusHub...');
       expect(prompt, findsOneWidget);
@@ -178,15 +177,11 @@ void main() {
         find.ancestor(of: prompt, matching: find.byType(ImageFiltered)),
         findsNothing,
       );
+      expect(find.byType(HeaderProfileButton), findsNothing);
       expect(
-        find.ancestor(
-          of: find.byType(HeaderProfileButton),
-          matching: find.byType(ImageFiltered),
-        ),
+        find.byKey(const ValueKey('dashboard-profile-avatar')),
         findsNothing,
       );
-      final identity = find.byType(HeaderProfileButton);
-      final avatar = find.byKey(const ValueKey('dashboard-profile-avatar'));
       final name = find.byKey(const ValueKey('dashboard-profile-name'));
       final greeting = find.text('Welcome Back,');
       final search = find.byKey(const ValueKey('dashboard-search-bar'));
@@ -196,59 +191,26 @@ void main() {
             matching: find.byType(IconButton),
           )
           .first;
-      expect(find.byIcon(Iconsax.menu_1_copy), findsNothing);
-      expect(greeting, findsOneWidget);
-      expect(tester.widget<Text>(greeting).maxLines, 2);
-      expect(find.text('Welcome Back, Alexandria'), findsNothing);
-      expect(
-        find.descendant(of: find.byType(HomePage), matching: greeting),
-        findsNothing,
-      );
-      final nameText = tester.widget<Text>(name);
-      expect(nameText.data, fullName);
-      expect(nameText.maxLines, 1);
-      expect(nameText.overflow, TextOverflow.ellipsis);
-      expect(nameText.style!.fontFamily, 'Montserrat');
-      expect(nameText.style!.fontWeight, FontWeight.w600);
-      expect(nameText.style!.color, Colors.white);
-      expect(
-        tester.getRect(greeting).bottom,
-        lessThanOrEqualTo(tester.getRect(name).top),
-      );
-      expect(
-        tester.getRect(name).left,
-        greaterThanOrEqualTo(tester.getRect(avatar).right + 8),
-      );
-      expect(tester.getRect(identity).top, greaterThanOrEqualTo(28));
-      expect(tester.getRect(identity).left, greaterThanOrEqualTo(18));
-      expect(
-        tester.getRect(name).right,
-        lessThanOrEqualTo(tester.getRect(notifications).left),
-      );
+      expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
+      expect(greeting, findsNothing);
+      expect(name, findsNothing);
+      final brand = find.byKey(const ValueKey('home-brand-wordmark'));
+      expect(brand, findsOneWidget);
+      expect(find.byKey(const ValueKey('home-brand-logo')), findsOneWidget);
+      expect(tester.getRect(brand).top, greaterThanOrEqualTo(28));
       expect(
         tester.getRect(search).top,
-        greaterThanOrEqualTo(tester.getRect(identity).bottom),
+        greaterThanOrEqualTo(tester.getRect(notifications).bottom),
       );
       expect(find.byTooltip('Cart'), findsNothing);
-      for (final target in [identity, search, notifications]) {
+      for (final target in [search, notifications]) {
         expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(48));
       }
       expect(
         tester.getRect(find.byType(SellerShopCard)).top,
         closeTo(tester.getRect(header).bottom + 8, 1),
       );
-      final semantics = tester.ensureSemantics();
-      await tester.pump();
-      final menuSemantics = find.bySemanticsLabel('Open menu: $fullName');
-      expect(menuSemantics, findsOneWidget);
-      expect(
-        tester
-            .getSemantics(menuSemantics)
-            .getSemanticsData()
-            .hasAction(ui.SemanticsAction.tap),
-        isTrue,
-      );
-      semantics.dispose();
+      expect(find.bySemanticsLabel('Open profile: $fullName'), findsNothing);
       if (directory != null) {
         await saveHomeReview(
           tester,
@@ -257,8 +219,8 @@ void main() {
         );
       }
 
-      // Tap the actual avatar, then use the unchanged drawer navigation.
-      await tester.tap(avatar);
+      // The dedicated menu control opens the drawer; the avatar opens Profile.
+      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
       final shell = tester.state<ScaffoldState>(find.byType(Scaffold).first);
       expect(shell.isDrawerOpen, isTrue);
@@ -290,22 +252,14 @@ void main() {
       await tester.pumpAndSettle();
 
       // Every seller tab uses the same identity, drawer action and search bar.
-      for (final index in width == 390 && scale == 1 ? [1, 2, 3, 4] : [2]) {
-        if (index == 4) {
-          await tester.tap(avatar);
-          await tester.pumpAndSettle();
-          final profile = find.descendant(
-            of: drawer,
-            matching: find.byTooltip('Open Profile'),
-          );
-          await tester.ensureVisible(profile);
-          await tester.tap(profile);
-        } else {
-          await tester.tap(find.byKey(ValueKey('navbar-item-$index')));
-        }
+      for (final index in width == 390 && scale == 1 ? [1, 2, 3] : [2]) {
+        await tester.tap(find.byKey(ValueKey('navbar-item-$index')));
         await tester.pumpAndSettle();
-        expect(find.byIcon(Iconsax.menu_1_copy), findsNothing);
-        expect(greeting, findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('drawer-menu-button')),
+          findsOneWidget,
+        );
+        expect(greeting, findsNothing);
         expect(find.byTooltip('Open menu'), findsOneWidget);
         expect(
           find.byKey(const ValueKey('seller-header-gradient')),
@@ -334,7 +288,7 @@ void main() {
         );
         expect(
           find.byKey(const ValueKey('header-profile-outline')),
-          findsOneWidget,
+          findsNothing,
         );
         expect(find.text('Search CampusHub...'), findsOneWidget);
         expect(find.byTooltip('Cart'), findsNothing);
@@ -345,7 +299,7 @@ void main() {
             '$directory/seller-tab-$index.png',
           );
         }
-        await tester.tap(avatar);
+        await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
         await tester.pumpAndSettle();
         expect(shell.isDrawerOpen, isTrue);
         await tester.binding.handlePopRoute();
@@ -354,8 +308,8 @@ void main() {
       }
       await tester.tap(find.byKey(const ValueKey('navbar-item-0')));
       await tester.pumpAndSettle();
-      expect(find.byIcon(Iconsax.menu_1_copy), findsNothing);
-      expect(greeting, findsOneWidget);
+      expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
+      expect(greeting, findsNothing);
       expect(service.workspaceReads, 1);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
@@ -428,6 +382,7 @@ void main() {
       }
       await Scrollable.ensureVisible(
         tester.element(find.text('View Services')),
+        alignment: .5,
       );
       await tester.pumpAndSettle();
       await tester.tap(find.text('View Services'));
@@ -631,7 +586,10 @@ void main() {
                   .currentIndex,
               0,
             );
-            expect(find.text('Welcome Back,'), findsOneWidget);
+            expect(
+              find.byKey(const ValueKey('home-brand-wordmark')),
+              findsOneWidget,
+            );
             expect(
               find.byType(SellerShopCard),
               seller ? findsOneWidget : findsNothing,
@@ -678,10 +636,13 @@ void main() {
                 findsOneWidget,
               );
               expect(find.byType(DrawerPageScaffold), findsOneWidget);
-              expect(find.byType(BackButton), findsOneWidget);
+              expect(
+                find.byKey(const ValueKey('drawer-menu-button')),
+                findsOneWidget,
+              );
               expect(
                 find.byKey(const ValueKey('header-profile-outline')),
-                findsOneWidget,
+                findsNothing,
               );
               expect(find.byTooltip('Search'), findsOneWidget);
               expect(find.byTooltip('Notifications'), findsOneWidget);
@@ -797,12 +758,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SellerDashboardPage), findsNothing);
       expect(find.byType(FloatingBottomNavbar), findsOneWidget);
-      expect(find.text('Welcome Back,'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-brand-wordmark')), findsOneWidget);
       expect(find.byKey(const ValueKey('home-campus-banners')), findsOneWidget);
       await tester.tap(find.byTooltip('Open menu'));
       await tester.pumpAndSettle();
       expect(find.text('Seller Dashboard'), findsNothing);
-      expect(service.reads, 1);
+      expect(service.reads, 2);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

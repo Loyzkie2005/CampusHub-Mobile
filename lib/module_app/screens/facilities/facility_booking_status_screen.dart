@@ -1,8 +1,13 @@
+import '../../theme/refresh_indicator_colors.dart';
 import 'package:flutter/material.dart';
 import 'job_order_screen.dart';
 import '../../models/facility_item.dart';
 import '../../services/facility_booking_service.dart';
 import '../../widgets/facilities/booking_widgets.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/facility_booking_status_screen_controllers.dart';
 
 class FacilityBookingStatusScreen extends StatefulWidget {
   const FacilityBookingStatusScreen({
@@ -20,20 +25,29 @@ class FacilityBookingStatusScreen extends StatefulWidget {
 class _FacilityBookingStatusScreenState
     extends State<FacilityBookingStatusScreen>
     with WidgetsBindingObserver {
-  late Map<String, dynamic> _booking;
-  bool _busy = false;
-  String? _error;
+  late final FacilityBookingStatusScreenController _screen =
+      FacilityBookingStatusScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<FacilityBookingStatusScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
 
   @override
   void initState() {
     super.initState();
-    _booking = widget.booking;
+    _screen._booking = widget.booking;
     WidgetsBinding.instance.addObserver(this);
     _refresh();
   }
 
   @override
   void dispose() {
+    _screen.onDelete();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -46,16 +60,16 @@ class _FacilityBookingStatusScreenState
   Future<void> _refresh() async {
     try {
       final result = await widget.service.request(
-        'bookings/${_booking['id']}/',
+        'bookings/${_screen._booking['id']}/',
       );
       if (mounted) {
-        setState(() {
-          _booking = Map<String, dynamic>.from(result['booking']);
-          _error = null;
+        _screen.change(() {
+          _screen._booking = Map<String, dynamic>.from(result['booking']);
+          _screen._error = null;
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) _screen.change(() => _screen._error = '$error');
     }
   }
 
@@ -68,7 +82,7 @@ class _FacilityBookingStatusScreenState
           style: TextStyle(fontWeight: FontWeight.w700, color: bookingNavy),
         ),
         content: Text(
-          (num.tryParse('${_booking['paid_amount']}') ?? 0) > 0
+          (num.tryParse('${_screen._booking['paid_amount']}') ?? 0) > 0
               ? 'Your selected schedule will be released. Recorded payments will be kept. Any refund must be handled separately.'
               : 'Your selected schedule will be released.',
         ),
@@ -86,39 +100,39 @@ class _FacilityBookingStatusScreenState
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() => _busy = true);
+    _screen.change(() => _screen._busy = true);
     try {
       final result = await widget.service.request(
-        'bookings/${_booking['id']}/cancel/',
+        'bookings/${_screen._booking['id']}/cancel/',
         body: {},
       );
       if (mounted) {
-        setState(() {
-          _booking = Map<String, dynamic>.from(result['booking']);
-          _error = null;
+        _screen.change(() {
+          _screen._booking = Map<String, dynamic>.from(result['booking']);
+          _screen._error = null;
         });
       }
     } catch (error) {
-      if (mounted) setState(() => _error = '$error');
+      if (mounted) _screen.change(() => _screen._error = '$error');
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final status = '${_booking['status']}';
+  Widget _buildView(BuildContext context) {
+    final status = '${_screen._booking['status']}';
     final approved = ['approved', 'completed'].contains(status);
-    final paid = _booking['payment_status'] == 'paid';
+    final paid = _screen._booking['payment_status'] == 'paid';
     final terminal = ['rejected', 'cancelled'].contains(status);
-    final canCancel = _booking['can_cancel'] == true;
-    final facility = _booking['facility'] is Map
-        ? FacilityItem.fromJson(Map<String, dynamic>.from(_booking['facility']))
+    final canCancel = _screen._booking['can_cancel'] == true;
+    final facility = _screen._booking['facility'] is Map
+        ? FacilityItem.fromJson(
+            Map<String, dynamic>.from(_screen._booking['facility']),
+          )
         : null;
 
-    final facilityName = facility?.name ??
-        _booking['facility']?['name'] ??
-        'Facility';
+    final facilityName =
+        facility?.name ?? _screen._booking['facility']?['name'] ?? 'Facility';
 
     return BookingScaffold(
       title: 'Booking Details',
@@ -133,21 +147,25 @@ class _FacilityBookingStatusScreenState
           ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                if (_booking['can_view_job_order'] == true) ...[
+                if (_screen._booking['can_view_job_order'] == true) ...[
                   BookingButton(
                     label: 'View Job Order Request',
-                    onPressed: () => Navigator.of(context).push(MaterialPageRoute(
-                      builder: (_) => JobOrderScreen(bookingId: '${_booking['id']}'),
-                    )),
+                    onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute(
+                        builder: (_) => JobOrderScreen(
+                          bookingId: '${_screen._booking['id']}',
+                        ),
+                      ),
+                    ),
                   ),
                   const SizedBox(height: 8),
                 ],
-                if (_booking['can_view_slip'] == true) ...[
+                if (_screen._booking['can_view_slip'] == true) ...[
                   BookingButton(
                     label: 'View Booking Slip',
                     onPressed: () => Navigator.of(context).push(
                       MaterialPageRoute(
-                        builder: (_) => _BookingSlip(booking: _booking),
+                        builder: (_) => _BookingSlip(booking: _screen._booking),
                       ),
                     ),
                   ),
@@ -157,7 +175,8 @@ class _FacilityBookingStatusScreenState
                   BookingButton(
                     label: 'Message Admin',
                     outlined: true,
-                    onPressed: () => messageFacilitiesAdmin(context, facility.id),
+                    onPressed: () =>
+                        messageFacilitiesAdmin(context, facility.id),
                   ),
               ],
             )
@@ -177,28 +196,31 @@ class _FacilityBookingStatusScreenState
                 ],
                 Expanded(
                   child: BookingButton(
-                    label: _busy ? 'Cancelling...' : 'Cancel Request',
+                    label: _screen._busy ? 'Cancelling...' : 'Cancel Request',
                     outlined: true,
                     danger: true,
-                    onPressed: _busy ? null : _cancel,
+                    onPressed: _screen._busy ? null : _cancel,
                   ),
                 ),
               ],
             )
           : (facility != null
-              ? BookingButton(
-                  label: 'Message Admin',
-                  outlined: true,
-                  onPressed: () => messageFacilitiesAdmin(context, facility.id),
-                )
-              : null),
+                ? BookingButton(
+                    label: 'Message Admin',
+                    outlined: true,
+                    onPressed: () =>
+                        messageFacilitiesAdmin(context, facility.id),
+                  )
+                : null),
       child: RefreshIndicator(
+        color: RefreshIndicatorColors.foreground,
+        backgroundColor: RefreshIndicatorColors.background,
         onRefresh: _refresh,
         child: ListView(
           physics: const AlwaysScrollableScrollPhysics(),
           padding: const EdgeInsets.all(16),
           children: [
-            if (_error != null)
+            if (_screen._error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Container(
@@ -208,7 +230,7 @@ class _FacilityBookingStatusScreenState
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Text(
-                    _error!,
+                    _screen._error!,
                     style: const TextStyle(
                       color: bookingRed,
                       fontWeight: FontWeight.w600,
@@ -229,7 +251,7 @@ class _FacilityBookingStatusScreenState
                       ),
                       const SizedBox(height: 4),
                       SelectableText(
-                        '${_booking['id']}',
+                        '${_screen._booking['id']}',
                         style: const TextStyle(
                           fontSize: 17,
                           fontWeight: FontWeight.w700,
@@ -239,14 +261,17 @@ class _FacilityBookingStatusScreenState
                     ],
                   ),
                 ),
-                BookingStatusBadge(status, label: _booking['status_label']?.toString()),
+                BookingStatusBadge(
+                  status,
+                  label: _screen._booking['status_label']?.toString(),
+                ),
               ],
             ),
             const SizedBox(height: 6),
             Text(
               approved
-                  ? 'Approved on ${bookingDate(_booking['created_at'])}'
-                  : 'Requested on ${bookingDate(_booking['created_at'])}',
+                  ? 'Approved on ${bookingDate(_screen._booking['created_at'])}'
+                  : 'Requested on ${bookingDate(_screen._booking['created_at'])}',
               style: const TextStyle(fontSize: 12, color: bookingMuted),
             ),
             const SizedBox(height: 24),
@@ -257,7 +282,7 @@ class _FacilityBookingStatusScreenState
                   _ProgressRow(
                     'Request Submitted',
                     'Your booking request has been submitted.',
-                    timestamp: bookingDate(_booking['created_at']),
+                    timestamp: bookingDate(_screen._booking['created_at']),
                     done: true,
                     useGreenCheck: approved,
                   ),
@@ -274,7 +299,9 @@ class _FacilityBookingStatusScreenState
                       approved
                           ? 'The admin has reviewed your request.'
                           : 'Waiting for the admin to review your request.',
-                      timestamp: approved ? bookingDate(_booking['created_at']) : null,
+                      timestamp: approved
+                          ? bookingDate(_screen._booking['created_at'])
+                          : null,
                       done: approved,
                       current: !approved,
                       useGreenCheck: approved,
@@ -284,7 +311,9 @@ class _FacilityBookingStatusScreenState
                       approved
                           ? 'This booking has been approved by the admin.'
                           : 'Waiting for approval.',
-                      timestamp: approved ? bookingDate(_booking['created_at']) : null,
+                      timestamp: approved
+                          ? bookingDate(_screen._booking['created_at'])
+                          : null,
                       done: approved,
                       useGreenCheck: approved,
                     ),
@@ -318,15 +347,15 @@ class _FacilityBookingStatusScreenState
                     BookingValue('Facility', facilityName),
                     BookingValue(
                       'Date',
-                      bookingDate(_booking['date'], withWeekday: true),
+                      bookingDate(_screen._booking['date'], withWeekday: true),
                     ),
                     BookingValue(
                       'Time',
-                      '${bookingTime(_booking['start'])} - ${bookingTime(_booking['end'])}',
+                      '${bookingTime(_screen._booking['start'])} - ${bookingTime(_screen._booking['end'])}',
                     ),
                     BookingValue(
                       'Total Amount',
-                      bookingMoney(_booking['total_amount']),
+                      bookingMoney(_screen._booking['total_amount']),
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 7),
@@ -335,18 +364,28 @@ class _FacilityBookingStatusScreenState
                           const Expanded(
                             child: Text(
                               'Payment Status',
-                              style: TextStyle(fontSize: 12, color: bookingMuted),
+                              style: TextStyle(
+                                fontSize: 12,
+                                color: bookingMuted,
+                              ),
                             ),
                           ),
                           const SizedBox(width: 8),
-                          BookingStatusBadge('${_booking['payment_status']}'),
+                          BookingStatusBadge(
+                            '${_screen._booking['payment_status']}',
+                          ),
                         ],
                       ),
                     ),
-                    if (paid || (double.tryParse('${_booking['paid_amount']}') ?? 0) > 0)
+                    if (paid ||
+                        (double.tryParse(
+                                  '${_screen._booking['paid_amount']}',
+                                ) ??
+                                0) >
+                            0)
                       BookingValue(
                         'Amount Paid',
-                        bookingMoney(_booking['paid_amount']),
+                        bookingMoney(_screen._booking['paid_amount']),
                       ),
                   ],
                 ),
@@ -490,7 +529,10 @@ class _BookingSlip extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(width: 8),
-                      BookingStatusBadge(booking['status'], label: booking['status_label']?.toString()),
+                      BookingStatusBadge(
+                        booking['status'],
+                        label: booking['status_label']?.toString(),
+                      ),
                     ],
                   ),
                 ),
@@ -502,7 +544,10 @@ class _BookingSlip extends StatelessWidget {
                 BookingValue('Contact', '${details['contact_number'] ?? ''}'),
                 BookingValue('Email', '${details['email'] ?? ''}'),
                 const Divider(color: bookingOutline),
-                BookingValue('Facility', '${booking['facility']?['name'] ?? ''}'),
+                BookingValue(
+                  'Facility',
+                  '${booking['facility']?['name'] ?? ''}',
+                ),
                 BookingValue(
                   'Date',
                   '${bookingDate(booking['date'], withWeekday: true)}${booking['check_out_date']?.toString().isNotEmpty == true ? ' – ${bookingDate(booking['check_out_date'])}' : ''}',
@@ -527,8 +572,9 @@ class _BookingSlip extends StatelessWidget {
                     (details['additional_requirements'] as List).isNotEmpty)
                   BookingValue(
                     'Requirements',
-                    ((details['additional_requirements'] ?? []) as List)
-                        .join(', '),
+                    ((details['additional_requirements'] ?? []) as List).join(
+                      ', ',
+                    ),
                   ),
                 if (details['notes'] != null &&
                     '${details['notes']}'.isNotEmpty)

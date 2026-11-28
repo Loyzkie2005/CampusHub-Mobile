@@ -14,10 +14,13 @@ class BookingReviewSummary extends StatelessWidget {
     required this.details,
     required this.quote,
     this.termsConditions = '',
+    this.generalRules = const [],
+    this.policyBasis = '',
   });
 
   final DateTime date;
-  final String start, end, termsConditions;
+  final String start, end, termsConditions, policyBasis;
+  final List<String> generalRules;
   final Map<String, dynamic> details, quote;
 
   String _detail(String key) => '${details[key] ?? ''}'.trim();
@@ -139,6 +142,14 @@ class BookingReviewSummary extends StatelessWidget {
         if (_detail('organization').isNotEmpty) ...[
           const SizedBox(height: 14),
           _stackedValue('Organization', _detail('organization')),
+        ],
+        if (_detail('address').isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _stackedValue('Address', _detail('address')),
+        ],
+        if (_detail('gender_preference').isNotEmpty) ...[
+          const SizedBox(height: 14),
+          _stackedValue('Gender Preference', _detail('gender_preference')),
         ],
         const SizedBox(height: 14),
         _stackedValue('Contact Number', _detail('contact_number')),
@@ -328,12 +339,50 @@ class BookingReviewSummary extends StatelessWidget {
         if (requirements.isNotEmpty || _detail('notes').isNotEmpty)
           _requirementsAndNotes(requirements),
         _cost(),
-        if (termsConditions.isNotEmpty)
+        if (generalRules.isNotEmpty ||
+            termsConditions.trim().isNotEmpty ||
+            policyBasis.trim().isNotEmpty)
           _card('review-rules', 'Rules & Guidelines', Icons.rule_outlined, [
-            Text(
-              termsConditions,
-              style: AppTypography.helper.copyWith(color: bookingNavy),
-            ),
+            if (generalRules.isNotEmpty) ...[
+              Text(
+                'General Rules',
+                style: AppTypography.fieldLabel.copyWith(color: bookingNavy),
+              ),
+              const SizedBox(height: 6),
+              for (final rule in generalRules)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    '• $rule',
+                    style: AppTypography.helper.copyWith(color: bookingNavy),
+                  ),
+                ),
+            ],
+            if (termsConditions.trim().isNotEmpty) ...[
+              if (generalRules.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Text(
+                  'Facility Terms',
+                  style: AppTypography.fieldLabel.copyWith(color: bookingNavy),
+                ),
+                const SizedBox(height: 6),
+              ],
+              Text(
+                termsConditions,
+                style: AppTypography.helper.copyWith(color: bookingNavy),
+              ),
+            ],
+            if (policyBasis.trim().isNotEmpty) ...[
+              if (generalRules.isNotEmpty || termsConditions.trim().isNotEmpty)
+                const SizedBox(height: 10),
+              Text(
+                'Policy basis: ${policyBasis.trim()}',
+                style: AppTypography.helper.copyWith(
+                  fontWeight: FontWeight.w600,
+                  color: bookingNavy,
+                ),
+              ),
+            ],
           ]),
       ],
     );

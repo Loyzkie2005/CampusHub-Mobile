@@ -8,6 +8,10 @@ import '../widgets/product_image.dart';
 import '../widgets/profile/profile_widgets.dart';
 import '../widgets/seller/synthetic_demo_images.dart';
 import '../widgets/home/home_preview_cards.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/seller_demo_bundle_page_controllers.dart';
 
 // DotLottie puts manifest.json first; select the animation rather than metadata.
 Future<LottieComposition?> decodeBundleCheck(List<int> bytes) =>
@@ -46,6 +50,18 @@ class SellerDemoBundlePage extends StatefulWidget {
 enum _Stage { form, success, view }
 
 class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
+  late final SellerDemoBundlePageController _screen =
+      SellerDemoBundlePageController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<SellerDemoBundlePageController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   final _form = GlobalKey<FormState>();
   late final _name = TextEditingController(
     text:
@@ -53,27 +69,21 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
         (widget.pair['products'] as List).map((p) => p['name']).join(' + '),
   );
   late final _price = TextEditingController(text: widget.saved?['price'] ?? '');
-  late List<int> _quantities = widget.saved == null
-      ? [1, 1]
-      : List<int>.from(widget.saved!['quantities']);
-  late Map<String, dynamic>? _saved = widget.saved;
-  late _Stage _stage = widget.saved == null ? _Stage.form : _Stage.view;
-  bool _busy = false;
-  String? _error;
 
   @override
   void dispose() {
+    _screen.onDelete();
     _name.dispose();
     _price.dispose();
     super.dispose();
   }
 
   void _back() {
-    if (_busy) return;
-    if (_stage == _Stage.form && _saved != null) {
-      setState(() {
+    if (_screen._busy) return;
+    if (_screen._stage == _Stage.form && _screen._saved != null) {
+      _screen.change(() {
         _restore();
-        _stage = _Stage.view;
+        _screen._stage = _Stage.view;
       });
     } else {
       Navigator.pop(context);
@@ -81,19 +91,19 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
   }
 
   void _restore() {
-    _name.text = _saved!['name'];
-    _price.text = _saved!['price'];
-    _quantities = List<int>.from(_saved!['quantities']);
-    _error = null;
+    _name.text = _screen._saved!['name'];
+    _price.text = _screen._saved!['price'];
+    _screen._quantities = List<int>.from(_screen._saved!['quantities']);
+    _screen._error = null;
   }
 
   Future<void> _save() async {
-    if (_busy || !_form.currentState!.validate()) {
+    if (_screen._busy || !_form.currentState!.validate()) {
       return;
     }
-    setState(() {
-      _busy = true;
-      _error = null;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._error = null;
     });
     try {
       final saved = await widget.store.save(
@@ -101,25 +111,25 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
         name: _name.text,
         quantities: const [1, 1],
         price: _price.text.trim(),
-        editing: _saved != null,
+        editing: _screen._saved != null,
       );
       if (!mounted) return;
       FocusScope.of(context).unfocus();
-      setState(() {
-        final editing = _saved != null;
-        _saved = saved;
+      _screen.change(() {
+        final editing = _screen._saved != null;
+        _screen._saved = saved;
         _restore();
-        _stage = editing ? _Stage.view : _Stage.success;
+        _screen._stage = editing ? _Stage.view : _Stage.success;
       });
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _error =
-              'Unable to save this demo. Check the inputs and device storage, then retry.',
+        _screen.change(
+          () => _screen._error =
+              'Unable to save this sample bundle. Check the inputs and device storage, then retry.',
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
@@ -127,8 +137,10 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
-        title: const Text('Delete Demo Bundle?'),
-        content: const Text('This removes the saved demo from this device.'),
+        title: const Text('Delete Sample Bundle?'),
+        content: const Text(
+          'This removes the saved sample bundle from this device.',
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context, false),
@@ -136,25 +148,28 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
           ),
           TextButton(
             onPressed: () => Navigator.pop(context, true),
-            child: const Text('Delete Demo Bundle'),
+            child: const Text('Delete Sample Bundle'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() {
-      _busy = true;
-      _error = null;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._error = null;
     });
     try {
-      await widget.store.delete(_saved!['id']);
+      await widget.store.delete(_screen._saved!['id']);
       if (mounted) Navigator.pop(context);
     } catch (_) {
       if (mounted) {
-        setState(() => _error = 'Unable to delete this demo. Please retry.');
+        _screen.change(
+          () => _screen._error =
+              'Unable to delete this sample bundle. Please retry.',
+        );
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
@@ -225,7 +240,7 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
                 ),
               ),
               Text(
-                '×${editable ? 1 : _quantities[i]}',
+                '×${editable ? 1 : _screen._quantities[i]}',
                 key: ValueKey('demo-quantity-$i'),
                 style: ProfileStyle.text(14, weight: 600),
               ),
@@ -257,7 +272,7 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
             ),
             const SizedBox(width: 12),
             Text(
-              'Demo Only',
+              'Sample Dataset',
               style: ProfileStyle.text(12, color: ProfileStyle.secondary),
             ),
           ],
@@ -329,21 +344,21 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
     ),
   );
 
-  @override
-  Widget build(BuildContext context) {
-    final editing = _stage == _Stage.form;
-    final title = switch (_stage) {
-      _Stage.form => _saved == null ? 'Create Demo Bundle' : 'Edit Demo Bundle',
-      _Stage.success => 'Demo Bundle',
-      _Stage.view => 'Demo Bundle',
+  Widget _buildView(BuildContext context) {
+    final editing = _screen._stage == _Stage.form;
+    final title = switch (_screen._stage) {
+      _Stage.form =>
+        _screen._saved == null ? 'Create Sample Bundle' : 'Edit Sample Bundle',
+      _Stage.success => 'Sample Bundle',
+      _Stage.view => 'Sample Bundle',
     };
     return ProfileTheme(
       child: PopScope(
         canPop:
-            !_busy &&
-            (_stage == _Stage.view ||
-                _stage == _Stage.success ||
-                (editing && _saved == null)),
+            !_screen._busy &&
+            (_screen._stage == _Stage.view ||
+                _screen._stage == _Stage.success ||
+                (editing && _screen._saved == null)),
         onPopInvokedWithResult: (didPop, _) {
           if (!didPop) _back();
         },
@@ -351,12 +366,12 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
           appBar: AppBar(
             leading: IconButton(
               tooltip: MaterialLocalizations.of(context).backButtonTooltip,
-              onPressed: _busy ? null : _back,
+              onPressed: _screen._busy ? null : _back,
               icon: const Icon(Icons.arrow_back_ios_new, size: 20),
             ),
             title: Text(title),
           ),
-          bottomNavigationBar: editing || _stage == _Stage.success
+          bottomNavigationBar: editing || _screen._stage == _Stage.success
               ? Padding(
                   key: const ValueKey('demo-bottom-action'),
                   padding: EdgeInsets.only(
@@ -366,7 +381,7 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
                     top: false,
                     minimum: const EdgeInsets.fromLTRB(16, 12, 16, 16),
                     child: FilledButton(
-                      onPressed: _busy
+                      onPressed: _screen._busy
                           ? null
                           : editing
                           ? _save
@@ -389,17 +404,17 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
                         ),
                       ),
                       child: Text(
-                        _busy
+                        _screen._busy
                             ? 'Saving…'
                             : editing
-                            ? 'Save Demo Bundle'
+                            ? 'Save Sample Bundle'
                             : 'OK',
                       ),
                     ),
                   ),
                 )
               : null,
-          body: _stage == _Stage.success
+          body: _screen._stage == _Stage.success
               ? LayoutBuilder(
                   builder: (context, constraints) => SingleChildScrollView(
                     padding: const EdgeInsets.fromLTRB(16, 40, 16, 64),
@@ -431,7 +446,7 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
                           TextFormField(
                             key: const ValueKey('demo-name'),
                             controller: _name,
-                            enabled: !_busy,
+                            enabled: !_screen._busy,
                             style: AppTypography.input.copyWith(
                               color: ProfileStyle.navy,
                             ),
@@ -458,7 +473,7 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
                           TextFormField(
                             key: const ValueKey('demo-price'),
                             controller: _price,
-                            enabled: !_busy,
+                            enabled: !_screen._busy,
                             style: AppTypography.input.copyWith(
                               color: ProfileStyle.navy,
                             ),
@@ -486,32 +501,37 @@ class _SellerDemoBundlePageState extends State<SellerDemoBundlePage> {
                             },
                           ),
                         ),
-                      if (_error != null)
+                      if (_screen._error != null)
                         Padding(
                           padding: const EdgeInsets.only(top: 12),
-                          child: Text(_error!, semanticsLabel: _error),
+                          child: Text(
+                            _screen._error!,
+                            semanticsLabel: _screen._error,
+                          ),
                         ),
-                      if (_busy)
+                      if (_screen._busy)
                         const Padding(
                           padding: EdgeInsets.only(top: 12),
                           child: LinearProgressIndicator(),
                         ),
                       if (!editing) const SizedBox(height: 20),
-                      if (_stage == _Stage.view)
+                      if (_screen._stage == _Stage.view)
                         OutlinedButton(
-                          onPressed: _busy
+                          onPressed: _screen._busy
                               ? null
-                              : () => setState(() => _stage = _Stage.form),
+                              : () => _screen.change(
+                                  () => _screen._stage = _Stage.form,
+                                ),
                           child: const Text('Edit'),
                         ),
-                      if (_stage == _Stage.view)
+                      if (_screen._stage == _Stage.view)
                         OutlinedButton(
-                          onPressed: _busy ? null : _delete,
-                          child: const Text('Delete Demo Bundle'),
+                          onPressed: _screen._busy ? null : _delete,
+                          child: const Text('Delete Sample Bundle'),
                         ),
-                      if (_stage == _Stage.view)
+                      if (_screen._stage == _Stage.view)
                         TextButton(
-                          onPressed: _busy
+                          onPressed: _screen._busy
                               ? null
                               : () => Navigator.pop(context),
                           child: const Text('Back to Suggestions'),
@@ -534,13 +554,28 @@ class SellerDemoBundleList extends StatefulWidget {
 }
 
 class _SellerDemoBundleListState extends State<SellerDemoBundleList> {
-  late Future<List<Map<String, dynamic>>> _records = widget.store.list();
+  late final SellerDemoBundleListController _screen =
+      SellerDemoBundleListController(() => widget);
+
   @override
-  Widget build(BuildContext context) => ProfileTheme(
+  Widget build(BuildContext context) =>
+      GetBuilder<SellerDemoBundleListController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
+  Widget _buildView(BuildContext context) => ProfileTheme(
     child: Scaffold(
-      appBar: AppBar(title: const Text('Saved Demo Bundles')),
+      appBar: AppBar(title: const Text('Saved Sample Bundles')),
       body: FutureBuilder<List<Map<String, dynamic>>>(
-        future: _records,
+        future: _screen._records,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
@@ -549,17 +584,17 @@ class _SellerDemoBundleListState extends State<SellerDemoBundleList> {
             padding: const EdgeInsets.all(16),
             children: [
               if (snapshot.hasError) ...[
-                const Text('Unable to read demos from this device.'),
+                const Text('Unable to read sample bundles from this device.'),
                 TextButton(
-                  onPressed: () => setState(() {
-                    _records = widget.store.list();
+                  onPressed: () => _screen.change(() {
+                    _screen._records = widget.store.list();
                   }),
                   child: const Text('Retry'),
                 ),
               ] else if (snapshot.data!.isEmpty)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 16),
-                  child: Text('No saved demo bundles yet.'),
+                  child: Text('No saved sample bundles yet.'),
                 )
               else
                 for (final record in snapshot.data!)
@@ -567,7 +602,7 @@ class _SellerDemoBundleListState extends State<SellerDemoBundleList> {
                     contentPadding: EdgeInsets.zero,
                     title: Text(record['name']),
                     subtitle: Text(
-                      'Demo Only • ${_formattedPrice(record['price'])}',
+                      'Sample Dataset • ${_formattedPrice(record['price'])}',
                     ),
                     trailing: const Icon(Icons.chevron_right),
                     onTap: () async {
@@ -584,8 +619,8 @@ class _SellerDemoBundleListState extends State<SellerDemoBundleList> {
                         ),
                       );
                       if (mounted) {
-                        setState(() {
-                          _records = widget.store.list();
+                        _screen.change(() {
+                          _screen._records = widget.store.list();
                         });
                       }
                     },

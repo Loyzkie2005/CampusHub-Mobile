@@ -11,11 +11,15 @@ class CartItem {
     required this.category,
     required this.sellerName,
     required this.sellerContact,
+    this.sellerRef,
+    this.pickupSpot = '',
     required this.basePrice,
     required this.quantity,
     required this.selections,
     required this.summary,
     required this.unitPrice,
+    this.maxQuantity,
+    this.addonGroups = const {},
   });
 
   factory CartItem.fromJson(Map<String, dynamic> json) {
@@ -35,18 +39,29 @@ class CartItem {
         : const <SelectedCustomization>[];
 
     final rawId = json['product_id'];
+    final productId = rawId is int ? rawId : int.tryParse('$rawId');
+    final productName = (json['product_name'] as String? ?? '').trim();
+    final summary = (json['summary'] as String? ?? '').trim();
+    final rawMax = int.tryParse('${json['max_quantity']}');
+    final rawAddon = json['addon_groups'];
     return CartItem(
-      id: (json['id'] as String? ?? '').trim(),
-      productId: rawId is int ? rawId : int.tryParse('$rawId'),
+      id: _mergeKey(productId, productName, summary, selections),
+      productId: productId,
       productName: (json['product_name'] as String? ?? '').trim(),
       imageUrl: (json['image_url'] as String? ?? '').trim(),
       category: (json['category'] as String? ?? '').trim(),
       sellerName: (json['seller_name'] as String? ?? '').trim(),
       sellerContact: (json['seller_contact'] as String? ?? '').trim(),
+      sellerRef: json['seller_ref'] as String?,
+      pickupSpot: (json['pickup_spot'] as String? ?? '').trim(),
       basePrice: double.tryParse('${json['base_price'] ?? '0'}') ?? 0,
       quantity: int.tryParse('${json['quantity'] ?? '1'}') ?? 1,
       selections: selections,
-      summary: (json['summary'] as String? ?? '').trim(),
+      summary: summary,
+      maxQuantity: rawMax != null && rawMax >= 0 ? rawMax : null,
+      addonGroups: rawAddon is List
+          ? rawAddon.whereType<String>().toSet()
+          : const {},
       unitPrice: double.tryParse('${json['unit_price'] ?? '0'}') ?? 0,
     );
   }
@@ -58,10 +73,17 @@ class CartItem {
     required String category,
     required String sellerName,
     required String sellerContact,
+    String? sellerRef,
+    String pickupSpot = '',
     required double basePrice,
     required BuySelection selection,
   }) {
-    final mergeKey = _mergeKey(productId, productName, selection.summary);
+    final mergeKey = _mergeKey(
+      productId,
+      productName,
+      selection.summary,
+      selection.selections,
+    );
     return CartItem(
       id: mergeKey,
       productId: productId,
@@ -70,10 +92,14 @@ class CartItem {
       category: category,
       sellerName: sellerName,
       sellerContact: sellerContact,
+      sellerRef: sellerRef,
+      pickupSpot: pickupSpot,
       basePrice: basePrice,
       quantity: selection.quantity,
       selections: selection.selections,
       summary: selection.summary,
+      maxQuantity: selection.maxQuantity,
+      addonGroups: selection.addonGroups,
       unitPrice: selection.unitPrice,
     );
   }
@@ -85,11 +111,15 @@ class CartItem {
   final String category;
   final String sellerName;
   final String sellerContact;
+  final String? sellerRef;
+  final String pickupSpot;
   final double basePrice;
   final int quantity;
   final List<SelectedCustomization> selections;
   final String summary;
   final double unitPrice;
+  final int? maxQuantity;
+  final Set<String> addonGroups;
 
   double get totalPrice => unitPrice * quantity;
 
@@ -101,6 +131,8 @@ class CartItem {
     quantity: quantity,
     selections: selections,
     summary: summary,
+    maxQuantity: maxQuantity,
+    addonGroups: addonGroups,
     unitPrice: unitPrice,
   );
 
@@ -112,14 +144,22 @@ class CartItem {
     'category': category,
     'seller_name': sellerName,
     'seller_contact': sellerContact,
+    'seller_ref': sellerRef,
+    'pickup_spot': pickupSpot,
     'base_price': basePrice.toStringAsFixed(2),
     'quantity': quantity,
     'selections': selections.map((row) => row.toJson()).toList(),
     'summary': summary,
+    'max_quantity': maxQuantity,
+    'addon_groups': addonGroups.toList()..sort(),
     'unit_price': unitPrice.toStringAsFixed(2),
   };
 
-  CartItem copyWith({int? quantity}) {
+  CartItem copyWith({
+    int? quantity,
+    int? maxQuantity,
+    Set<String>? addonGroups,
+  }) {
     return CartItem(
       id: id,
       productId: productId,
@@ -128,17 +168,30 @@ class CartItem {
       category: category,
       sellerName: sellerName,
       sellerContact: sellerContact,
+      sellerRef: sellerRef,
+      pickupSpot: pickupSpot,
       basePrice: basePrice,
       quantity: quantity ?? this.quantity,
       selections: selections,
       summary: summary,
+      maxQuantity: maxQuantity ?? this.maxQuantity,
+      addonGroups: addonGroups ?? this.addonGroups,
       unitPrice: unitPrice,
     );
   }
 
-  static String _mergeKey(int? productId, String productName, String summary) {
+  static String _mergeKey(
+    int? productId,
+    String productName,
+    String summary,
+    List<SelectedCustomization> selections,
+  ) {
     final base = productId?.toString() ?? productName.toLowerCase().trim();
-    final variant = summary.toLowerCase().trim();
+    final pairs = selections.map((row) => '${row.group}=${row.option}').toList()
+      ..sort();
+    final variant = pairs.isNotEmpty
+        ? pairs.join('|')
+        : summary.toLowerCase().trim();
     return base.isEmpty ? variant : '$base|$variant';
   }
 

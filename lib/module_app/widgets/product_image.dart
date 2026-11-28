@@ -10,6 +10,7 @@ class ProductImage extends StatelessWidget {
     super.key,
     required this.imageUrl,
     this.fallbackAsset,
+    this.fallback,
     this.fallbackIcon = Icons.lunch_dining_outlined,
     this.fallbackColor = const Color(0xFF94A3B8),
     this.fallbackSize = 40,
@@ -21,6 +22,9 @@ class ProductImage extends StatelessWidget {
 
   /// Optional local illustration, used only when the primary image is absent or fails.
   final String? fallbackAsset;
+
+  /// Optional card-specific empty/error tile; existing callers keep their icon.
+  final Widget? fallback;
   final IconData fallbackIcon;
   final Color fallbackColor;
   final double fallbackSize;
@@ -90,6 +94,7 @@ class ProductImage extends StatelessWidget {
   }
 
   Widget _fallback() {
+    if (fallback != null) return fallback!;
     final asset = fallbackAsset;
     if (asset == null || asset.isEmpty) return _fallbackIcon();
     return Image.asset(

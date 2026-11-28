@@ -18,7 +18,7 @@ List<Map<String, dynamic>> pairs(
     'revision': demo ? 'revision-a' : '',
     'can_create': eligible,
     'creation_reason':
-        'Demo only: both products need a verified mapping to your approved catalog before creating a bundle.',
+        'Sample dataset: both products need a verified mapping to your approved catalog before creating a bundle.',
     'products': [
       {
         'id': i * 2 + 1,
@@ -171,12 +171,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(chosen?['id'], 'pair-0');
       await pump(tester, pairs(1, demo: true, eligible: false));
-      expect(find.text('Testing Only'), findsOneWidget);
+      expect(find.text('Sample Dataset'), findsOneWidget);
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
         isNotNull,
       );
-      expect(find.text('Create Demo Bundle'), findsOneWidget);
+      expect(find.text('Create Sample Bundle'), findsOneWidget);
       expect(find.textContaining('verified mapping'), findsNothing);
       expect(find.byKey(const ValueKey('bundle-indicator-0')), findsNothing);
       expect(tester.takeException(), isNull);
@@ -202,7 +202,7 @@ void main() {
         expect(tester.getRect(carousel).right, lessThanOrEqualTo(width));
         expect(
           tester
-              .renderObject<RenderParagraph>(find.text('Testing Only'))
+              .renderObject<RenderParagraph>(find.text('Sample Dataset'))
               .didExceedMaxLines,
           isFalse,
         );

@@ -1,3 +1,5 @@
+import '../theme/refresh_indicator_colors.dart';
+import '../widgets/navigation/campushub_header.dart';
 import 'dart:math' as math;
 import 'dart:async';
 
@@ -15,11 +17,16 @@ import 'profile_page.dart';
 import 'search_page.dart';
 import '../widgets/navigation/drawer_page_scaffold.dart';
 import 'profile_details_pages.dart';
+import 'help_support_page.dart';
 import 'facilities/facility_booking_history_screen.dart';
 import 'seller_workspace_content.dart';
 import 'seller_bundle_form.dart';
 import 'seller_demo_bundle_page.dart';
 import '../services/demo_bundle_store.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/seller_dashboard_page_controllers.dart';
 
 class SellerDashboardPage extends StatefulWidget {
   const SellerDashboardPage({
@@ -61,38 +68,43 @@ class SellerDashboardPage extends StatefulWidget {
 
 class _SellerDashboardPageState extends State<SellerDashboardPage>
     with AutomaticKeepAliveClientMixin {
+  late final SellerDashboardPageController _screen =
+      SellerDashboardPageController(() => widget);
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return GetBuilder<SellerDashboardPageController>(
+      init: _screen,
+      global: false,
+      autoRemove: false,
+      builder: (_) => _buildView(context),
+    );
+  }
+
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   // Home's lazy ListView must not reload seller data when scrolling past it.
   @override
   bool get wantKeepAlive => widget.homeSection;
 
   final _scaffold = GlobalKey<ScaffoldState>();
-  SellerDestination _selected = SellerDestination.overview;
-  bool _loading = true, _approved = false;
-  String? _error;
-  bool _salesLoading = false;
-  String? _salesError;
-  int _salesRequest = 0;
-  String _period = '7';
-  bool _productSearchOpen = false;
-  int _ordersPage = 1, _request = 0;
-  Map<String, dynamic> _data = {};
-  AuthUser? _profileUser;
-  bool _recommendationsLoading = false;
-  int _recommendationRequest = 0;
-  final _sectionRequests = <String, int>{};
-  final _sectionLoading = <String>{};
 
   @override
   void initState() {
     super.initState();
-    _selected = widget.initialDestination;
+    _screen._selected = widget.initialDestination;
     _load();
   }
 
   @override
   void didUpdateWidget(covariant SellerDashboardPage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.user != oldWidget.user) _profileUser = null;
+    if (widget.user != oldWidget.user) _screen._profileUser = null;
     final sourceChanged =
         widget.initialRecommendationSource !=
         oldWidget.initialRecommendationSource;
@@ -105,34 +117,35 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
   }
 
   Future<void> _load() async {
-    final request = ++_request;
-    ++_recommendationRequest;
-    ++_salesRequest; // A full refresh supersedes any pending sales-only request.
-    setState(() {
-      _loading = true;
-      _error = null;
-      _salesLoading = false;
-      _salesError = null;
-      _recommendationsLoading = false;
+    final request = ++_screen._request;
+    ++_screen._recommendationRequest;
+    ++_screen
+        ._salesRequest; // A full refresh supersedes any pending sales-only request.
+    _screen.change(() {
+      _screen._loading = true;
+      _screen._error = null;
+      _screen._salesLoading = false;
+      _screen._salesError = null;
+      _screen._recommendationsLoading = false;
     });
     try {
       final status = await widget.service.status();
-      if (!mounted || request != _request) return;
+      if (!mounted || request != _screen._request) return;
       if (status['is_approved_seller'] != true) {
-        setState(() {
-          _approved = false;
-          _data = {};
+        _screen.change(() {
+          _screen._approved = false;
+          _screen._data = {};
         });
         throw const SellerApplicationException(
           'Approved active seller access is required.',
         );
       }
-      setState(() => _approved = true);
+      _screen.change(() => _screen._approved = true);
       final data = await widget.service.workspace(
-        period: _period,
-        ordersPage: _ordersPage,
+        period: _screen._period,
+        ordersPage: _screen._ordersPage,
       );
-      _readAnalytics(data['analytics'], _period);
+      _readAnalytics(data['analytics'], _screen._period);
       final overview = data['overview'];
       bool validCount(Object? value) => value is int && value >= 0;
       if (data['products'] is! List ||
@@ -148,10 +161,10 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
           'The seller workspace returned an unreadable response. Retry.',
         );
       }
-      if (mounted && request == _request) {
-        setState(() {
-          _sectionLoading.clear();
-          _data = {
+      if (mounted && request == _screen._request) {
+        _screen.change(() {
+          _screen._sectionLoading.clear();
+          _screen._data = {
             ...data,
             'recommendation_sections': {'live': data['recommendations']},
           };
@@ -162,31 +175,34 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     } catch (error) {
       if (error is SellerApplicationException &&
           [401, 403].contains(error.statusCode) &&
-          request == _request &&
+          request == _screen._request &&
           mounted) {
-        setState(() {
-          _approved = false;
-          _data = {};
+        _screen.change(() {
+          _screen._approved = false;
+          _screen._data = {};
         });
       }
-      if (mounted && request == _request) {
-        setState(
-          () => _error = error is SellerApplicationException
+      if (mounted && request == _screen._request) {
+        _screen.change(
+          () => _screen._error = error is SellerApplicationException
               ? error.message
               : 'Unable to load your seller workspace. Check your connection and retry.',
         );
       }
     } finally {
-      if (mounted && request == _request) setState(() => _loading = false);
+      if (mounted && request == _screen._request) {
+        _screen.change(() => _screen._loading = false);
+      }
     }
   }
 
   void _changePeriod(String value) {
     final periods =
-        widget.homeSection || _selected == SellerDestination.overview
+        widget.homeSection || _screen._selected == SellerDestination.overview
         ? {'day', '7', '30', '90', 'month'}
         : {'day', '7', 'month'};
-    if (!periods.contains(value) || (value == _period && _salesError == null)) {
+    if (!periods.contains(value) ||
+        (value == _screen._period && _screen._salesError == null)) {
       return;
     }
     _refreshSales(value);
@@ -211,53 +227,55 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
   }
 
   Future<void> _refreshSales(String period) async {
-    if (_loading || !_approved || _data.isEmpty) return;
-    final request = ++_salesRequest;
-    final fullRequest = _request;
+    if (_screen._loading || !_screen._approved || _screen._data.isEmpty) return;
+    final request = ++_screen._salesRequest;
+    final fullRequest = _screen._request;
     final userId = widget.user.id;
-    setState(() {
-      _period = period;
-      _salesLoading = true;
-      _salesError = null;
+    _screen.change(() {
+      _screen._period = period;
+      _screen._salesLoading = true;
+      _screen._salesError = null;
     });
     bool current() =>
         mounted &&
-        request == _salesRequest &&
-        fullRequest == _request &&
+        request == _screen._salesRequest &&
+        fullRequest == _screen._request &&
         widget.user.id == userId;
     try {
       // This endpoint already authenticates and enforces active seller access.
       final response = await widget.service.workspace(
         period: period,
-        ordersPage: _ordersPage,
+        ordersPage: _screen._ordersPage,
       );
       if (!current()) return;
       final analytics = _readAnalytics(response['analytics'], period);
-      setState(() => _data = {..._data, 'analytics': analytics});
+      _screen.change(
+        () => _screen._data = {..._screen._data, 'analytics': analytics},
+      );
     } catch (error) {
       if (!mounted || widget.user.id != userId) return;
       if (error is SellerApplicationException &&
           [401, 403].contains(error.statusCode)) {
         // Even a late authorization denial must not leave seller data visible.
-        ++_request;
-        ++_salesRequest;
-        setState(() {
-          _approved = false;
-          _data = {};
-          _loading = false;
-          _salesLoading = false;
-          _salesError = null;
-          _error = error.message;
+        ++_screen._request;
+        ++_screen._salesRequest;
+        _screen.change(() {
+          _screen._approved = false;
+          _screen._data = {};
+          _screen._loading = false;
+          _screen._salesLoading = false;
+          _screen._salesError = null;
+          _screen._error = error.message;
         });
       } else if (current()) {
-        setState(
-          () => _salesError = error is SellerApplicationException
+        _screen.change(
+          () => _screen._salesError = error is SellerApplicationException
               ? error.message
               : 'Unable to refresh sales. Check your connection and retry.',
         );
       }
     } finally {
-      if (current()) setState(() => _salesLoading = false);
+      if (current()) _screen.change(() => _screen._salesLoading = false);
     }
   }
 
@@ -271,9 +289,9 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     ).pushNamedAndRemoveUntil(AppRoutes.dashboard, (_) => false);
   }
 
-  void _openProfile() {
+  void _openProfile({bool accountSecurity = false}) {
     if (_scaffold.currentState?.isDrawerOpen == true) Navigator.pop(context);
-    if (widget.onProfile != null) {
+    if (!accountSecurity && widget.onProfile != null) {
       widget.onProfile!();
       return;
     }
@@ -283,9 +301,10 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
         builder: (_) => Scaffold(
           appBar: AppBar(title: const Text('Profile')),
           body: ProfilePage(
+            initialSection: accountSecurity ? 'account-security' : null,
             onUserChanged: (user) {
               if (mounted && user.id == widget.user.id) {
-                setState(() => _profileUser = user);
+                _screen.change(() => _screen._profileUser = user);
               }
             },
           ),
@@ -310,7 +329,18 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       return;
     }
     if (_scaffold.currentState?.isDrawerOpen == true) Navigator.pop(context);
-    if (!_approved) return;
+    if (!_screen._approved) return;
+    if (destination == SellerDestination.profile ||
+        destination == SellerDestination.settings) {
+      _openProfile(accountSecurity: destination == SellerDestination.settings);
+      return;
+    }
+    if (destination == SellerDestination.help) {
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const HelpSupportPage()));
+      return;
+    }
     if (destination == SellerDestination.purchases ||
         destination == SellerDestination.bookings) {
       Navigator.of(context).push(
@@ -318,14 +348,14 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
           builder: (_) => destination == SellerDestination.purchases
               ? ProfileOrdersPage(
                   fromDrawer: true,
-                  user: _profileUser ?? widget.user,
+                  user: _screen._profileUser ?? widget.user,
                   onProfile: _openProfile,
                   onSearch: _openSearch,
                   onNotifications: widget.onNotifications,
                 )
               : FacilityBookingHistoryScreen(
                   fromDrawer: true,
-                  user: _profileUser ?? widget.user,
+                  user: _screen._profileUser ?? widget.user,
                   onProfile: _openProfile,
                   onSearch: _openSearch,
                   onNotifications: widget.onNotifications,
@@ -340,29 +370,29 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       }
       return;
     }
-    setState(() {
-      _selected = destination;
-      _productSearchOpen = false;
+    _screen.change(() {
+      _screen._selected = destination;
+      _screen._productSearchOpen = false;
     });
-    if (destination == SellerDestination.overview && _ordersPage != 1) {
-      _ordersPage = 1;
+    if (destination == SellerDestination.overview && _screen._ordersPage != 1) {
+      _screen._ordersPage = 1;
       await _load();
     }
   }
 
   Future<void> _createBundle(Map<String, dynamic> pair) async {
     final actor = widget.user.id;
-    final workspaceRequest = _request;
-    final recommendationRequest = _recommendationRequest;
+    final workspaceRequest = _screen._request;
+    final recommendationRequest = _screen._recommendationRequest;
     if (pair['source'] == 'synthetic') {
-      if (!_approved || !DemoBundleStore.validPair(pair)) return;
+      if (!_screen._approved || !DemoBundleStore.validPair(pair)) return;
       final store = DemoBundleStore(actor);
       try {
         final saved = await store.find(pair);
         if (!mounted ||
             actor != widget.user.id ||
-            workspaceRequest != _request ||
-            recommendationRequest != _recommendationRequest) {
+            workspaceRequest != _screen._request ||
+            recommendationRequest != _screen._recommendationRequest) {
           return;
         }
         await Navigator.push(
@@ -400,15 +430,15 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       if (mounted) {
         if (error is SellerApplicationException &&
             [401, 403].contains(error.statusCode)) {
-          ++_request;
-          ++_recommendationRequest;
-          ++_salesRequest;
-          setState(() {
-            _approved = false;
-            _data = {};
-            _loading = false;
-            _error = error.message;
-            _sectionLoading.clear();
+          ++_screen._request;
+          ++_screen._recommendationRequest;
+          ++_screen._salesRequest;
+          _screen.change(() {
+            _screen._approved = false;
+            _screen._data = {};
+            _screen._loading = false;
+            _screen._error = error.message;
+            _screen._sectionLoading.clear();
           });
         } else {
           ScaffoldMessenger.of(context).showSnackBar(
@@ -426,8 +456,8 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     }
     if (!mounted ||
         actor != widget.user.id ||
-        workspaceRequest != _request ||
-        recommendationRequest != _recommendationRequest) {
+        workspaceRequest != _screen._request ||
+        recommendationRequest != _screen._recommendationRequest) {
       return;
     }
     final products = (verified['products'] as List? ?? [])
@@ -467,18 +497,18 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       if (widget.homeSection) {
         widget.onOpenDestination?.call(SellerDestination.products);
       }
-      setState(() => _selected = SellerDestination.products);
+      _screen.change(() => _screen._selected = SellerDestination.products);
       await _load();
     }
   }
 
   Future<void> _refreshRecommendations(String source) async {
     if (!{'admin', 'live', 'synthetic'}.contains(source)) return;
-    final generation = (_sectionRequests[source] ?? 0) + 1;
-    _sectionRequests[source] = generation;
-    final workspaceRequest = _request;
-    setState(() {
-      _sectionLoading.add(source);
+    final generation = (_screen._sectionRequests[source] ?? 0) + 1;
+    _screen._sectionRequests[source] = generation;
+    final workspaceRequest = _screen._request;
+    _screen.change(() {
+      _screen._sectionLoading.add(source);
     });
     try {
       final result = await widget.service.recommendations(source);
@@ -490,13 +520,13 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
         );
       }
       if (mounted &&
-          generation == _sectionRequests[source] &&
-          workspaceRequest == _request) {
-        setState(
-          () => _data = {
-            ..._data,
+          generation == _screen._sectionRequests[source] &&
+          workspaceRequest == _screen._request) {
+        _screen.change(
+          () => _screen._data = {
+            ..._screen._data,
             'recommendation_sections': {
-              ...?_data['recommendation_sections'] as Map?,
+              ...?_screen._data['recommendation_sections'] as Map?,
               source: result,
             },
           },
@@ -504,26 +534,26 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       }
     } catch (error) {
       if (mounted &&
-          generation == _sectionRequests[source] &&
-          workspaceRequest == _request) {
+          generation == _screen._sectionRequests[source] &&
+          workspaceRequest == _screen._request) {
         if (error is SellerApplicationException &&
             [401, 403].contains(error.statusCode)) {
-          ++_request;
-          ++_recommendationRequest;
-          ++_salesRequest;
-          setState(() {
-            _approved = false;
-            _data = {};
-            _loading = false;
-            _error = error.message;
-            _sectionLoading.clear();
+          ++_screen._request;
+          ++_screen._recommendationRequest;
+          ++_screen._salesRequest;
+          _screen.change(() {
+            _screen._approved = false;
+            _screen._data = {};
+            _screen._loading = false;
+            _screen._error = error.message;
+            _screen._sectionLoading.clear();
           });
         } else {
-          setState(
-            () => _data = {
-              ..._data,
+          _screen.change(
+            () => _screen._data = {
+              ..._screen._data,
               'recommendation_sections': {
-                ...?_data['recommendation_sections'] as Map?,
+                ...?_screen._data['recommendation_sections'] as Map?,
                 source: {'source': source, 'rows': [], 'error': true},
               },
             },
@@ -532,16 +562,16 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       }
     } finally {
       if (mounted &&
-          generation == _sectionRequests[source] &&
-          workspaceRequest == _request) {
-        setState(() => _sectionLoading.remove(source));
+          generation == _screen._sectionRequests[source] &&
+          workspaceRequest == _screen._request) {
+        _screen.change(() => _screen._sectionLoading.remove(source));
       }
     }
   }
 
   Future<void> _dismissRecommendation(Map<String, dynamic> row) async {
-    final workspaceRequest = _request;
-    final recommendationRequest = _recommendationRequest;
+    final workspaceRequest = _screen._request;
+    final recommendationRequest = _screen._recommendationRequest;
     try {
       await widget.service.recommendationAction(row, 'dismiss');
     } on SellerApplicationException catch (error) {
@@ -549,22 +579,27 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       rethrow;
     }
     if (!mounted ||
-        workspaceRequest != _request ||
-        recommendationRequest != _recommendationRequest) {
+        workspaceRequest != _screen._request ||
+        recommendationRequest != _screen._recommendationRequest) {
       return;
     }
     final source = '${row['source'] ?? 'live'}';
     final sections = Map<String, dynamic>.from(
-      _data['recommendation_sections'] as Map? ?? {},
+      _screen._data['recommendation_sections'] as Map? ?? {},
     );
     final recommendations = Map<String, dynamic>.from(
-      sections[source] as Map? ?? _data['recommendations'] as Map,
+      sections[source] as Map? ?? _screen._data['recommendations'] as Map,
     );
     recommendations['rows'] = (recommendations['rows'] as List)
         .where((item) => item['id'] != row['id'])
         .toList();
     sections[source] = recommendations;
-    setState(() => _data = {..._data, 'recommendation_sections': sections});
+    _screen.change(
+      () => _screen._data = {
+        ..._screen._data,
+        'recommendation_sections': sections,
+      },
+    );
   }
 
   void _updateAdminDecision(
@@ -572,10 +607,11 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     String status, {
     String? declineReason,
   }) {
-    _sectionRequests['admin'] = (_sectionRequests['admin'] ?? 0) + 1;
-    _sectionLoading.remove('admin');
+    _screen._sectionRequests['admin'] =
+        (_screen._sectionRequests['admin'] ?? 0) + 1;
+    _screen._sectionLoading.remove('admin');
     final sections = Map<String, dynamic>.from(
-      _data['recommendation_sections'] as Map? ?? {},
+      _screen._data['recommendation_sections'] as Map? ?? {},
     );
     final admin = Map<String, dynamic>.from(sections['admin'] as Map? ?? {});
     admin['rows'] = [
@@ -591,7 +627,12 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
           row,
     ];
     sections['admin'] = admin;
-    setState(() => _data = {..._data, 'recommendation_sections': sections});
+    _screen.change(
+      () => _screen._data = {
+        ..._screen._data,
+        'recommendation_sections': sections,
+      },
+    );
   }
 
   Future<void> _acceptRecommendation(Map<String, dynamic> pair) =>
@@ -601,14 +642,14 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     Map<String, dynamic> pair,
     String? reason,
   ) async {
-    final request = _request;
+    final request = _screen._request;
     try {
       final result = await widget.service.recommendationAction(
         pair,
         'decline',
         reason: reason,
       );
-      if (mounted && request == _request) {
+      if (mounted && request == _screen._request) {
         _updateAdminDecision(
           pair,
           '${result['status']}',
@@ -621,46 +662,45 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     super.build(context);
     if (widget.homeSection) {
       return ProfileTheme(
         child: Padding(
           key: const ValueKey('home-seller-sections'),
           padding: EdgeInsets.zero,
-          child: _loading
+          child: _screen._loading
               ? const Padding(
                   padding: EdgeInsets.all(16),
                   child: Center(child: CircularProgressIndicator()),
                 )
-              : _error != null || !_approved
+              : _screen._error != null || !_screen._approved
               ? Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(_error ?? 'Unable to load seller overview.'),
+                    Text(_screen._error ?? 'Unable to load seller overview.'),
                     TextButton(onPressed: _load, child: const Text('Retry')),
                   ],
                 )
               : SellerWorkspaceContent(
                   destination: SellerDestination.overview,
-                  data: _data,
+                  data: _screen._data,
                   sellerFirstName: widget.user.firstName,
                   onNavigate: _select,
                   onCreateBundle: _createBundle,
                   onDismissRecommendation: _dismissRecommendation,
                   onDeclineRecommendation: _declineRecommendation,
                   onAcceptRecommendation: _acceptRecommendation,
-                  recommendationLoadingSources: _sectionLoading,
+                  recommendationLoadingSources: _screen._sectionLoading,
                   onRecommendationSource: _refreshRecommendations,
-                  recommendationsLoading: _recommendationsLoading,
+                  recommendationsLoading: _screen._recommendationsLoading,
                   onAddProduct: () {},
                   onReload: _load,
                   onOrderProgress: widget.service.orderProgress,
                   onPeriod: _changePeriod,
-                  salesRefreshing: _salesLoading,
-                  salesError: _salesError,
-                  onSalesRetry: () => _refreshSales(_period),
+                  salesRefreshing: _screen._salesLoading,
+                  salesError: _screen._salesError,
+                  onSalesRetry: () => _refreshSales(_screen._period),
                   onOrdersPage: (_) {},
                   homeHighlightsOnly: true,
                   afterSalesTrend:
@@ -673,10 +713,10 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
       child: Scaffold(
         key: _scaffold,
         backgroundColor: Colors.white,
-        drawer: _approved
+        drawer: _screen._approved
             ? SellerDrawer(
                 user: widget.user,
-                selected: _selected,
+                selected: _screen._selected,
                 onSelected: _select,
                 onBackToCampusHub: _backHome,
                 onProfile: _openProfile,
@@ -684,28 +724,33 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
             : null,
         appBar: DrawerPageScaffold.appBar(
           context,
-          user: _profileUser ?? widget.user,
-          showLeading: !_approved,
-          onProfile: _approved
+          user: _screen._profileUser ?? widget.user,
+          title: _screen._selected == SellerDestination.overview
+              ? 'Seller Dashboard'
+              : _screen._selected.label,
+          showLeading: true,
+          onMenu: _screen._approved
               ? () => _scaffold.currentState?.openDrawer()
-              : _openProfile,
-          profileActionLabel: _approved ? 'Open menu' : null,
-          onSearch: _selected == SellerDestination.products && _approved
+              : null,
+          onProfile: _openProfile,
+          onSearch:
+              _screen._selected == SellerDestination.products &&
+                  _screen._approved
               ? null
               : _openSearch,
           onNotifications: widget.onNotifications,
           avatarKey: const ValueKey('seller-header-profile-avatar'),
-          nameKey: const ValueKey('seller-header-profile-name'),
-          leading: _approved
+          leading: _screen._approved
               ? null
-              : BackButton(color: HomeAppColors.navy, onPressed: _backHome),
+              : HeaderBackButton(onPressed: _backHome),
           extraActions: [
-            if (_selected == SellerDestination.products && _approved)
+            if (_screen._selected == SellerDestination.products &&
+                _screen._approved)
               IconButton(
-                tooltip: _productSearchOpen
+                tooltip: _screen._productSearchOpen
                     ? 'Close search'
                     : 'Search my products',
-                icon: _productSearchOpen
+                icon: _screen._productSearchOpen
                     ? Transform.rotate(
                         angle: math.pi / 4,
                         child: const Icon(
@@ -719,8 +764,13 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                       ),
 
                 onPressed: () {
-                  if (_productSearchOpen) FocusScope.of(context).unfocus();
-                  setState(() => _productSearchOpen = !_productSearchOpen);
+                  if (_screen._productSearchOpen) {
+                    FocusScope.of(context).unfocus();
+                  }
+                  _screen.change(
+                    () => _screen._productSearchOpen =
+                        !_screen._productSearchOpen,
+                  );
                 },
               ),
           ],
@@ -728,37 +778,24 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            if (_selected != SellerDestination.messages &&
-                (_selected != SellerDestination.products ||
-                    _loading ||
-                    _error != null ||
-                    !_approved))
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 20, 16, 8),
-                child: Semantics(
-                  header: true,
-                  child: Text(
-                    _selected == SellerDestination.overview
-                        ? 'Seller Dashboard'
-                        : _selected.label,
-                    style: DrawerPageScaffold.titleStyle,
-                  ),
-                ),
-              ),
             Expanded(
-              child: _approved && _selected == SellerDestination.messages
+              child:
+                  _screen._approved &&
+                      _screen._selected == SellerDestination.messages
                   ? const MessagesPage()
-                  : _approved && _selected == SellerDestination.settings
-                  ? AccountSecurityPage(user: widget.user, embedded: true)
                   : RefreshIndicator(
+                      color: RefreshIndicatorColors.foreground,
+                      backgroundColor: RefreshIndicatorColors.background,
                       onRefresh: _load,
-                      color: HomeAppColors.navy,
-                      child: _loading || _error != null || !_approved
+                      child:
+                          _screen._loading ||
+                              _screen._error != null ||
+                              !_screen._approved
                           ? ListView(
                               physics: const AlwaysScrollableScrollPhysics(),
                               padding: const EdgeInsets.all(24),
                               children: [
-                                if (_loading)
+                                if (_screen._loading)
                                   const Center(
                                     child: CircularProgressIndicator(
                                       color: HomeAppColors.navy,
@@ -766,7 +803,7 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                                   )
                                 else ...[
                                   Text(
-                                    _error ??
+                                    _screen._error ??
                                         'Approved active seller access is required.',
                                   ),
                                   TextButton(
@@ -781,18 +818,20 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                               ],
                             )
                           : SellerWorkspaceContent(
-                              destination: _selected,
-                              productSearchOpen: _productSearchOpen,
-                              data: _data,
+                              destination: _screen._selected,
+                              productSearchOpen: _screen._productSearchOpen,
+                              data: _screen._data,
                               sellerFirstName: widget.user.firstName,
                               onNavigate: _select,
                               onCreateBundle: _createBundle,
                               onDismissRecommendation: _dismissRecommendation,
                               onDeclineRecommendation: _declineRecommendation,
                               onAcceptRecommendation: _acceptRecommendation,
-                              recommendationLoadingSources: _sectionLoading,
+                              recommendationLoadingSources:
+                                  _screen._sectionLoading,
                               onRecommendationSource: _refreshRecommendations,
-                              recommendationsLoading: _recommendationsLoading,
+                              recommendationsLoading:
+                                  _screen._recommendationsLoading,
                               onAddProduct: () async {
                                 await ProductsScreen.showAddProductPage(
                                   context,
@@ -805,11 +844,12 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                               onReload: _load,
                               onOrderProgress: widget.service.orderProgress,
                               onPeriod: _changePeriod,
-                              salesRefreshing: _salesLoading,
-                              salesError: _salesError,
-                              onSalesRetry: () => _refreshSales(_period),
+                              salesRefreshing: _screen._salesLoading,
+                              salesError: _screen._salesError,
+                              onSalesRetry: () =>
+                                  _refreshSales(_screen._period),
                               onOrdersPage: (value) {
-                                _ordersPage = value;
+                                _screen._ordersPage = value;
                                 _load();
                               },
                               afterSalesTrend:

@@ -1,12 +1,16 @@
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 
-import '../services/push_notification_service.dart';
+import '../controllers/push_notification_controller.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/notification_permission_sheet_controllers.dart';
 
 /// Existing bell panel: real permission/registration status, not a fake inbox.
 class NotificationPermissionSheet extends StatefulWidget {
   const NotificationPermissionSheet({super.key, this.service});
-  final PushNotificationService? service;
+  final PushNotificationController? service;
 
   @override
   State<NotificationPermissionSheet> createState() =>
@@ -15,11 +19,27 @@ class NotificationPermissionSheet extends StatefulWidget {
 
 class _NotificationPermissionSheetState
     extends State<NotificationPermissionSheet> {
+  late final NotificationPermissionSheetController _screen =
+      NotificationPermissionSheetController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<NotificationPermissionSheetController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   static const navy = Color(0xFF1A1851);
-  bool _busy = false;
-  bool _settingsFailed = false;
-  PushNotificationService get _service =>
-      widget.service ?? PushNotificationService.instance;
+
+  PushNotificationController get _service =>
+      widget.service ?? PushNotificationController.instance;
   bool get _permanentlyDenied =>
       _service.authorizationStatus == AuthorizationStatus.deniedPermanently;
 
@@ -33,7 +53,7 @@ class _NotificationPermissionSheetState
     if (_service.isRegistered) {
       return 'Notifications are enabled on this device.';
     }
-    if (_settingsFailed) {
+    if (_screen._settingsFailed) {
       return 'Open Phone Settings → Apps → CampusHub → Notifications and allow notifications.';
     }
     if (_permanentlyDenied) {
@@ -53,30 +73,29 @@ class _NotificationPermissionSheetState
   }
 
   Future<void> _enable() async {
-    setState(() => _busy = true);
+    _screen.change(() => _screen._busy = true);
     try {
       await _service.requestPermissionFromUser();
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
   Future<void> _openSettings() async {
-    setState(() {
-      _busy = true;
-      _settingsFailed = false;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._settingsFailed = false;
     });
     final opened = await _service.openNotificationSettings();
     if (mounted) {
-      setState(() {
-        _busy = false;
-        _settingsFailed = !opened;
+      _screen.change(() {
+        _screen._busy = false;
+        _screen._settingsFailed = !opened;
       });
     }
   }
 
-  @override
-  Widget build(BuildContext context) => SafeArea(
+  Widget _buildView(BuildContext context) => SafeArea(
     child: SingleChildScrollView(
       padding: const EdgeInsets.all(24),
       child: ValueListenableBuilder<int>(
@@ -102,7 +121,9 @@ class _NotificationPermissionSheetState
             if (!_service.isRegistered)
               FilledButton(
                 onPressed:
-                    _busy || !_service.hasSession || !_service.isSupported
+                    _screen._busy ||
+                        !_service.hasSession ||
+                        !_service.isSupported
                     ? null
                     : _permanentlyDenied
                     ? _openSettings
@@ -113,7 +134,7 @@ class _NotificationPermissionSheetState
                   minimumSize: const Size.fromHeight(48),
                 ),
                 child: Text(
-                  _busy
+                  _screen._busy
                       ? 'Connecting…'
                       : _permanentlyDenied
                       ? 'Open notification settings'
@@ -130,7 +151,7 @@ class _NotificationPermissionSheetState
                 _service.isSupported &&
                 _service.hasSession)
               TextButton(
-                onPressed: _busy ? null : _openSettings,
+                onPressed: _screen._busy ? null : _openSettings,
                 style: TextButton.styleFrom(foregroundColor: navy),
                 child: const Text('Open notification settings'),
               ),

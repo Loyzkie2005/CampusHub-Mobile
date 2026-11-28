@@ -1,272 +1,258 @@
-import 'dart:math' as math;
+import 'dart:async';
 
 import 'package:flutter/material.dart';
-import '../theme/app_typography.dart';
+import 'package:flutter/semantics.dart';
+import 'package:lottie/lottie.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 
-/// Brief centered loading spinner, then check + label after add to cart.
+import '../theme/app_typography.dart';
+import 'home/home_preview_cards.dart' show HomeAppColors;
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/add_to_cart_feedback_controllers.dart';
+
+/// Add-to-cart confirmation: a brief full-screen navy dim (60%) with the gold
+/// cart → check Lottie and "Added to cart" in white (or a white alert and
+/// "Couldn't add to cart"). No card. It ignores touches, so taps go through
+/// to the page and it never needs dismissing. Only one overlay exists at a
+/// time: another add while it shows restarts the animation.
 class AddToCartFeedback {
   AddToCartFeedback._();
 
-  static void show(BuildContext context, {String message = 'Add to Cart'}) {
-    final overlay = Overlay.of(context, rootOverlay: true);
-    late final OverlayEntry entry;
+  static const asset = 'assets/animations/add_to_cart.json';
+  static const successMessage = 'Added to cart';
+  static const failureMessage = "Couldn't add to cart";
 
-    entry = OverlayEntry(
-      builder: (_) => _AddToCartCheckOverlay(
-        message: message,
-        onComplete: () => entry.remove(),
+  static OverlayEntry? _entry;
+  static final GlobalKey<_AddToCartOverlayState> _overlayKey = GlobalKey();
+
+  /// Shows the success overlay, or the alert overlay when [success] is false.
+  static void show(BuildContext context, {bool success = true}) {
+    final message = success ? successMessage : failureMessage;
+    unawaited(
+      SemanticsService.sendAnnouncement(
+        View.of(context),
+        message,
+        Directionality.maybeOf(context) ?? TextDirection.ltr,
       ),
     );
 
-    overlay.insert(entry);
+    final current = _overlayKey.currentState;
+    if (_entry != null && _entry!.mounted && current != null) {
+      current.restart(success: success);
+      return;
+    }
+    _dismiss();
+    final entry = OverlayEntry(
+      builder: (_) => _AddToCartOverlay(
+        key: _overlayKey,
+        success: success,
+        onDone: _dismiss,
+      ),
+    );
+    _entry = entry;
+    Overlay.of(context, rootOverlay: true).insert(entry);
+  }
+
+  static void _dismiss() {
+    final entry = _entry;
+    _entry = null;
+    if (entry == null) return;
+    // remove() is safe even when the overlay is already gone (it then only
+    // detaches), and dispose() requires it to run first.
+    entry.remove();
+    entry.dispose();
   }
 }
 
-class _AddToCartCheckOverlay extends StatefulWidget {
-  const _AddToCartCheckOverlay({
-    required this.message,
-    required this.onComplete,
+class _AddToCartOverlay extends StatefulWidget {
+  const _AddToCartOverlay({
+    super.key,
+    required this.success,
+    required this.onDone,
   });
 
-  final String message;
-  final VoidCallback onComplete;
+  final bool success;
+  final VoidCallback onDone;
 
   @override
-  State<_AddToCartCheckOverlay> createState() => _AddToCartCheckOverlayState();
+  State<_AddToCartOverlay> createState() => _AddToCartOverlayState();
 }
 
-class _AddToCartCheckOverlayState extends State<_AddToCartCheckOverlay>
+class _AddToCartOverlayState extends State<_AddToCartOverlay>
     with TickerProviderStateMixin {
-  static const double _iconSize = 96;
+  late final _AddToCartOverlayController _screen = _AddToCartOverlayController(
+    () => widget,
+  );
 
-  /// Timeline ends loading and starts check reveal.
-  static const double _loadingEndAt = 0.54;
+  @override
+  Widget build(BuildContext context) => GetBuilder<_AddToCartOverlayController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
 
-  /// Check finishes drawing.
-  static const double _checkDoneAt = 0.78;
+  static const _fadeIn = Duration(milliseconds: 150);
+  static const _fadeOut = Duration(milliseconds: 200);
 
-  late final AnimationController _timeline;
-  late final AnimationController _spinner;
+  /// Length of add_to_cart.json (75 frames at 30 fps); replaced by the loaded
+  /// composition's own duration.
+  static const _playLength = Duration(milliseconds: 2500);
+
+  /// Visible time before the fade-out: the check has landed by ~1.9s.
+  static const _visible = Duration(milliseconds: 1900);
+
+  /// Reduced motion holds the final frame this long.
+  static const _reducedHold = Duration(milliseconds: 1200);
+
+  /// Reduced-motion "final frame": frame 72 of 75. The check layer ends at
+  /// frame 74, so the very last frame (1.0) would show no check.
+  static const _restFrame = 72 / 75;
+
+  late final AnimationController _presence = AnimationController(
+    vsync: this,
+    duration: _fadeIn,
+    reverseDuration: _fadeOut,
+  );
+  late final AnimationController _lottie = AnimationController(
+    vsync: this,
+    duration: _playLength,
+  );
+
+  /// Times how long the overlay stays. A controller (not a Timer) so it runs
+  /// on the same frame clock as the other animations.
+  late final AnimationController _visibleClock = AnimationController(
+    vsync: this,
+    duration: _visible,
+  );
 
   @override
   void initState() {
     super.initState();
-    _spinner = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 850),
-    )..repeat();
-
-    _timeline = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1700),
-    );
-
-    _timeline.addStatusListener((status) {
-      if (status == AnimationStatus.completed) {
-        _spinner.stop();
-        widget.onComplete();
-      }
+    _visibleClock.addStatusListener((status) {
+      if (status == AnimationStatus.completed) _leave();
     });
+  }
 
-    _timeline.addListener(() {
-      if (_timeline.value >= _loadingEndAt && _spinner.isAnimating) {
-        _spinner.stop();
-      }
-    });
-
-    _timeline.forward();
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    // MediaQuery is not readable in initState, so the first play starts here.
+    if (!_screen._started) {
+      _screen._started = true;
+      _start();
+    }
   }
 
   @override
   void dispose() {
-    _spinner.dispose();
-    _timeline.dispose();
+    _screen.onDelete();
+    _visibleClock.dispose();
+    _presence.dispose();
+    _lottie.dispose();
     super.dispose();
   }
 
-  double get _t => _timeline.value;
-
-  double get _overlayOpacity {
-    if (_t < 0.05) return _t / 0.05;
-    if (_t > 0.9) return (1 - _t) / 0.1;
-    return 1;
+  /// Called by [AddToCartFeedback.show] when the overlay is already visible.
+  void restart({required bool success}) {
+    _screen.change(() => _screen._success = success);
+    _start();
   }
 
-  double get _loaderOpacity {
-    if (_t >= _loadingEndAt) {
-      final fade = 1 - ((_t - _loadingEndAt) / 0.08).clamp(0.0, 1.0);
-      return fade;
+  void _start() {
+    _presence.forward(); // Also cancels a fade-out that is in progress.
+    final reduceMotion = MediaQuery.disableAnimationsOf(context);
+    if (!_screen._success) {
+      _lottie.stop();
+    } else if (reduceMotion) {
+      _lottie.value = _restFrame; // gold circle + navy check, no motion
+    } else {
+      _lottie.forward(from: 0); // plays once from the start
     }
-    return 1;
+    _visibleClock
+      ..duration = _screen._success && reduceMotion ? _reducedHold : _visible
+      ..forward(from: 0);
   }
 
-  double get _checkOpacity {
-    if (_t < _loadingEndAt) return 0;
-    return ((_t - _loadingEndAt) / 0.10).clamp(0.0, 1.0);
+  void _leave() {
+    if (!mounted) return;
+    _presence.reverse().whenCompleteOrCancel(() {
+      // A restart during the fade-out cancels it; only a finished fade
+      // removes the overlay.
+      if (mounted && _presence.isDismissed) widget.onDone();
+    });
   }
 
-  double get _checkDrawProgress {
-    if (_t < _loadingEndAt) return 0;
-    return ((_t - _loadingEndAt) / (_checkDoneAt - _loadingEndAt)).clamp(
-      0.0,
-      1.0,
-    );
+  void _onLoaded(LottieComposition composition) {
+    if (composition.duration == _lottie.duration) return;
+    _lottie.duration = composition.duration;
+    // Keep playing from the start with the real length.
+    if (_lottie.isAnimating) _lottie.forward(from: 0);
   }
 
-  double get _textOpacity {
-    if (_t < _loadingEndAt + 0.06) return 0;
-    if (_t < _loadingEndAt + 0.16) {
-      return (_t - (_loadingEndAt + 0.06)) / 0.10;
-    }
-    if (_t > 0.9) return (1 - _t) / 0.1;
-    return 1;
-  }
-
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
+    final message = _screen._success
+        ? AddToCartFeedback.successMessage
+        : AddToCartFeedback.failureMessage;
     return IgnorePointer(
-      child: Material(
-        type: MaterialType.transparency,
-        child: SizedBox.expand(
-          child: Center(
-            child: AnimatedBuilder(
-              animation: Listenable.merge([_timeline, _spinner]),
-              builder: (context, _) {
-                return Opacity(
-                  opacity: _overlayOpacity.clamp(0.0, 1.0),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: _iconSize,
-                        height: _iconSize,
-                        child: Stack(
-                          alignment: Alignment.center,
-                          children: [
-                            Opacity(
-                              opacity: _loaderOpacity.clamp(0.0, 1.0),
-                              child: CustomPaint(
-                                size: const Size(_iconSize, _iconSize),
-                                painter: _LoadingSpinnerPainter(
-                                  rotation: _spinner.value,
+      child: FadeTransition(
+        opacity: _presence,
+        child: ColoredBox(
+          key: const ValueKey('add-to-cart-dim'),
+          color: HomeAppColors.navy.withValues(alpha: .6),
+          child: Material(
+            type: MaterialType.transparency,
+            child: Center(
+              child: Column(
+                key: const ValueKey('add-to-cart-feedback'),
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  SizedBox.square(
+                    dimension: 160,
+                    child: _screen._success
+                        ? Lottie.asset(
+                            AddToCartFeedback.asset,
+                            key: const ValueKey('add-to-cart-lottie'),
+                            controller: _lottie,
+                            width: 160,
+                            height: 160,
+                            repeat: false,
+                            onLoaded: _onLoaded,
+                            // Missing/broken asset: a plain check instead.
+                            errorBuilder: (context, error, stackTrace) =>
+                                const Icon(
+                                  LucideIcons.checkCircle,
+                                  size: 64,
+                                  color: HomeAppColors.white,
                                 ),
-                              ),
+                          )
+                        : const Center(
+                            child: Icon(
+                              LucideIcons.alertCircle,
+                              key: ValueKey('add-to-cart-failure-icon'),
+                              size: 64,
+                              color: HomeAppColors.white,
                             ),
-                            Opacity(
-                              opacity: _checkOpacity.clamp(0.0, 1.0),
-                              child: CustomPaint(
-                                size: const Size(_iconSize, _iconSize),
-                                painter: _CheckPainter(
-                                  progress: Curves.easeOutCubic.transform(
-                                    _checkDrawProgress,
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(height: 12),
-                      Opacity(
-                        opacity: _textOpacity.clamp(0.0, 1.0),
-                        child: Text(
-                          widget.message,
-                          style: AppTypography.text(
-                            color: const Color(0xFF1A1851),
-                            fontSize: 18,
-                            fontWeight: FontWeight.w900,
-                            letterSpacing: 0.2,
                           ),
-                        ),
-                      ),
-                    ],
                   ),
-                );
-              },
+                  const SizedBox(height: 16),
+                  Text(
+                    message,
+                    textAlign: TextAlign.center,
+                    style: InterTypography.text(
+                      color: HomeAppColors.white,
+                      fontSize: 19,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
       ),
     );
-  }
-}
-
-/// Navy indeterminate loading ring (spins continuously).
-class _LoadingSpinnerPainter extends CustomPainter {
-  _LoadingSpinnerPainter({required this.rotation});
-
-  final double rotation;
-
-  static const Color _navyColor = Color(0xFF1A1851);
-  static const double _strokeWidth = 4;
-  static const double _sweep = math.pi * 1.55;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2 - _strokeWidth;
-    final rect = Rect.fromCircle(center: center, radius: radius);
-
-    final trackPaint = Paint()
-      ..color = _navyColor.withValues(alpha: 0.12)
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth;
-
-    canvas.drawCircle(center, radius, trackPaint);
-
-    final spinPaint = Paint()
-      ..color = _navyColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth
-      ..strokeCap = StrokeCap.round;
-
-    final startAngle = rotation * math.pi * 2 - math.pi / 2;
-    canvas.drawArc(rect, startAngle, _sweep, false, spinPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _LoadingSpinnerPainter oldDelegate) {
-    return oldDelegate.rotation != rotation;
-  }
-}
-
-/// Navy check drawn after loading finishes.
-class _CheckPainter extends CustomPainter {
-  _CheckPainter({required this.progress});
-
-  final double progress;
-
-  static const Color _navyColor = Color(0xFF1A1851);
-  static const double _strokeWidth = 6;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (progress <= 0) return;
-
-    final center = Offset(size.width / 2, size.height / 2);
-    final radius = size.width / 2 - _strokeWidth;
-
-    final checkPath = Path()
-      ..moveTo(center.dx - radius * 0.42, center.dy + radius * 0.04)
-      ..lineTo(center.dx - radius * 0.08, center.dy + radius * 0.36)
-      ..lineTo(center.dx + radius * 0.46, center.dy - radius * 0.30);
-
-    final metric = checkPath.computeMetrics().first;
-    final drawLength = metric.length * progress;
-    final animatedCheck = metric.extractPath(0, drawLength);
-
-    final checkPaint = Paint()
-      ..color = _navyColor
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = _strokeWidth
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round;
-
-    canvas.drawPath(animatedCheck, checkPaint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _CheckPainter oldDelegate) {
-    return oldDelegate.progress != progress;
   }
 }

@@ -139,10 +139,17 @@ class _ProductTagInputState extends State<ProductTagInput> {
                             },
                       deleteIcon: const Icon(LucideIcons.x, size: 16),
                       deleteButtonTooltipMessage: 'Remove tag $tag',
-                      backgroundColor: Colors.white,
-                      side: const BorderSide(color: ProductFormStyle.border),
+                      backgroundColor: const Color(0xFFEEF0F8),
+                      side: const BorderSide(
+                        color: ProductFormStyle.navy,
+                        width: 1,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                       labelStyle: AppTypography.helper.copyWith(
                         color: ProductFormStyle.navy,
+                        fontWeight: FontWeight.w600,
                       ),
                       deleteIconColor: ProductFormStyle.navy,
                       materialTapTargetSize: MaterialTapTargetSize.padded,

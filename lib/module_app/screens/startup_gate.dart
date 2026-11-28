@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
-import '../routes/app_routes.dart';
-import '../session/session_service.dart';
+import '../controllers/startup_controller.dart';
 import 'splash_screen.dart';
 
 class StartupGate extends StatefulWidget {
@@ -12,53 +11,27 @@ class StartupGate extends StatefulWidget {
 }
 
 class _StartupGateState extends State<StartupGate> {
-  /// Resolved destination route — null while still loading.
-  String? _destinationRoute;
-
-  /// Whether the splash animation has finished playing.
-  bool _splashDone = false;
+  late final _startup = StartupController(onNavigate: _navigate);
 
   @override
   void initState() {
     super.initState();
-    _resolveDestination();
+    _startup.resolveDestination();
   }
 
-  /// Determines login / dashboard / profile-setup and stores result.
-  /// If the splash already finished, navigates immediately.
-  Future<void> _resolveDestination() async {
-    final user = await SessionService.restoreUser();
-
+  void _navigate(String route) {
     if (!mounted) return;
-
-    final route = user == null ? AppRoutes.login : AppRoutes.forUser(user);
-
-    _destinationRoute = route;
-
-    // If the splash animation already completed while we were loading,
-    // navigate straight away; otherwise wait for the splash callback.
-    if (_splashDone) {
-      _navigate();
-    }
+    Navigator.of(context).pushReplacementNamed(route);
   }
 
-  /// Called by the splash screen when its animation finishes.
-  void _onSplashFinished() {
-    _splashDone = true;
-
-    // Navigate only if the session check has already resolved.
-    if (_destinationRoute != null) {
-      _navigate();
-    }
-  }
-
-  void _navigate() {
-    if (!mounted) return;
-    Navigator.of(context).pushReplacementNamed(_destinationRoute!);
+  @override
+  void dispose() {
+    _startup.onDelete();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return CampusHubIntroScreen(onFinished: _onSplashFinished);
+    return CampusHubIntroScreen(onFinished: _startup.splashFinished);
   }
 }

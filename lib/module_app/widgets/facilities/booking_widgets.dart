@@ -1,7 +1,7 @@
 import 'package:campushub/module_app/theme/app_typography.dart';
 import 'package:flutter/material.dart';
 import '../../models/facility_item.dart';
-import '../../services/chat_service.dart';
+import '../../controllers/chat_controller.dart';
 import '../../services/facility_booking_service.dart';
 import '../../screens/messages_screen.dart';
 import '../product_image.dart';
@@ -305,7 +305,9 @@ class BookingScaffold extends StatelessWidget {
                 leadingWidth: 56,
                 leading: useFlatAppBar
                     ? IconButton(
-                        tooltip: MaterialLocalizations.of(context).backButtonTooltip,
+                        tooltip: MaterialLocalizations.of(
+                          context,
+                        ).backButtonTooltip,
                         onPressed: () => Navigator.of(context).maybePop(),
                         icon: const Icon(Icons.arrow_back_ios_new_rounded),
                       )
@@ -734,7 +736,7 @@ Future<void> messageFacilitiesAdmin(
     final contact = await const FacilityBookingService().request(
       'facilities/contact/',
     );
-    final chat = ChatService.instance;
+    final chat = ChatController.instance;
     if (!await chat.initialize()) {
       throw const BookingException('Sign in to message Facilities Admin.');
     }

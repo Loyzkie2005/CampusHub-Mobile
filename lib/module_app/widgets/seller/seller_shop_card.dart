@@ -5,6 +5,10 @@ import '../../services/auth_service.dart';
 import '../../services/seller_application_service.dart';
 import '../../theme/app_typography.dart';
 import '../home/home_preview_cards.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/seller_shop_card_controllers.dart';
 
 /// Formats a numeric or pre-formatted peso amount for seller views.
 String formatSellerMoney(dynamic amount) {
@@ -40,19 +44,33 @@ class SellerShopCard extends StatefulWidget {
 
 class _SellerShopCardState extends State<SellerShopCard>
     with AutomaticKeepAliveClientMixin {
+  late final SellerShopCardController _screen = SellerShopCardController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    super.build(context);
+    return GetBuilder<SellerShopCardController>(
+      init: _screen,
+      global: false,
+      autoRemove: false,
+      builder: (_) => _buildView(context),
+    );
+  }
+
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   @override
   bool get wantKeepAlive => true;
 
   static const _tileBackground = Color(0xFFFEF3D6);
   static const _tileIconColor = Color(0xFF6B4A00);
   static const _borderColor = Color(0xFFE2E8F0);
-
-  int _request = 0;
-  bool _loading = true;
-  bool _error = false;
-  int _pendingOrders = 0;
-  String _revenue = '0.00';
-  String _label = 'Last 30 days';
 
   @override
   void initState() {
@@ -70,15 +88,15 @@ class _SellerShopCardState extends State<SellerShopCard>
   }
 
   Future<void> _load() async {
-    final request = ++_request;
-    setState(() {
-      _loading = true;
-      _error = false;
+    final request = ++_screen._request;
+    _screen.change(() {
+      _screen._loading = true;
+      _screen._error = false;
     });
     try {
       // GET only; never retry mutations automatically.
       final data = await widget.service.workspace(period: '30');
-      if (!mounted || request != _request) return;
+      if (!mounted || request != _screen._request) return;
       final overview = data['overview'];
       final analytics = data['analytics'];
       final pending = overview is Map ? overview['pending_orders'] : null;
@@ -100,34 +118,33 @@ class _SellerShopCardState extends State<SellerShopCard>
           'Unable to read seller summary.',
         );
       }
-      setState(() {
-        _loading = false;
-        _error = false;
-        _pendingOrders = pending;
-        _revenue = '$revenue';
-        _label = label.trim();
+      _screen.change(() {
+        _screen._loading = false;
+        _screen._error = false;
+        _screen._pendingOrders = pending;
+        _screen._revenue = '$revenue';
+        _screen._label = label.trim();
       });
     } catch (_) {
-      if (!mounted || request != _request) return;
-      setState(() {
-        _loading = false;
-        _error = true;
-        _pendingOrders = 0;
+      if (!mounted || request != _screen._request) return;
+      _screen.change(() {
+        _screen._loading = false;
+        _screen._error = true;
+        _screen._pendingOrders = 0;
       });
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     super.build(context);
-    final title = _pendingOrders > 0
-        ? 'Your shop · $_pendingOrders order${_pendingOrders == 1 ? '' : 's'} to prepare'
+    final title = _screen._pendingOrders > 0
+        ? 'Your shop · ${_screen._pendingOrders} order${_screen._pendingOrders == 1 ? '' : 's'} to prepare'
         : 'Your shop · No orders waiting';
-    final subtitle = _loading
+    final subtitle = _screen._loading
         ? 'Loading your shop…'
-        : _error
+        : _screen._error
         ? 'Open your seller dashboard'
-        : '${formatSellerMoney(_revenue)} sales · ${_label.toLowerCase()}';
+        : '${formatSellerMoney(_screen._revenue)} sales · ${_screen._label.toLowerCase()}';
 
     return Semantics(
       button: true,

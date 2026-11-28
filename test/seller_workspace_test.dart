@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:ui' as ui;
 
 import 'package:campushub/module_app/screens/seller_dashboard_page.dart';
+import 'package:campushub/module_app/screens/profile_page.dart';
 import 'package:campushub/module_app/routes/app_routes.dart';
 import 'package:campushub/module_app/screens/messages_screen.dart';
 import 'package:campushub/module_app/screens/seller_bundle_form.dart';
@@ -149,7 +150,7 @@ Future<void> menu(WidgetTester tester, String label) async {
     return;
   }
   expect(find.byTooltip('Open seller menu'), findsNothing);
-  await tester.tap(find.byKey(const ValueKey('seller-header-profile-avatar')));
+  await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
   await tester.pumpAndSettle();
   expect(find.byType(SellerDrawer), findsOneWidget);
   final item = find.descendant(
@@ -310,9 +311,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await save('seller-overview-bottom');
-      await tester.tap(
-        find.byKey(const ValueKey('seller-header-profile-avatar')),
-      );
+      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
       expect(find.byType(SellerDrawer), findsOneWidget);
       await save('seller-drawer-top');
@@ -424,27 +423,21 @@ void main() {
       expect(appBar.foregroundColor, const Color(0xFF1A1851));
       expect(
         find.byKey(const ValueKey('seller-header-profile-avatar')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('seller-header-profile-name')),
-        findsOneWidget,
-      );
-      expect(
-        tester
-            .widget<Text>(
-              find.byKey(const ValueKey('seller-header-profile-name')),
-            )
-            .style
-            ?.fontFamily,
-        'Montserrat',
+        findsNothing,
       );
       expect(find.byTooltip('Messages'), findsNothing);
       expect(
         tester.getCenter(find.byTooltip('Search')).dx,
         lessThan(tester.getCenter(find.byTooltip('Notifications')).dx),
       );
-      expect(find.byTooltip('Open Profile'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('seller-header-profile-avatar')),
+        findsNothing,
+      );
       await tester.tap(find.byTooltip('Search'));
       expect(searches, 1);
       await menu(tester, 'Messages');
@@ -453,24 +446,13 @@ void main() {
       expect(find.byType(MessagesPage), findsOneWidget);
       expect(
         find.byKey(const ValueKey('seller-header-profile-name')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.byType(Scaffold), findsOneWidget);
       await menu(tester, 'Dashboard');
       expect(notifications, 1);
-      await tester.tap(
-        find.byKey(const ValueKey('seller-header-profile-name')),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byType(SellerDrawer), findsOneWidget);
+      expect(find.byType(SellerDrawer), findsNothing);
       expect(profiles, 0);
-      await tester.ensureVisible(
-        find.byKey(const ValueKey('seller-profile-avatar')),
-      );
-      await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Open Profile'));
-      await tester.pumpAndSettle();
-      expect(profiles, 1);
       expect(find.byType(SellerDashboardPage), findsOneWidget);
       for (final section in [
         'Sales Overview',
@@ -501,7 +483,17 @@ void main() {
         find.descendant(of: section, matching: find.text('See All')),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Suggested Product Bundles'), findsOneWidget);
+      expect(find.text('Bundle Suggestions'), findsOneWidget);
+      expect(
+        find.byKey(const PageStorageKey('seller-recommendations')),
+        findsOneWidget,
+      );
+      await menu(tester, 'Bundle Suggestions');
+      expect(
+        find.byKey(const PageStorageKey('seller-recommendations')),
+        findsOneWidget,
+      );
+      expect(find.text('Bundle Suggestions'), findsOneWidget);
       expect(
         find.byKey(const ValueKey('seller-section-recommendations')),
         findsNothing,
@@ -548,6 +540,10 @@ void main() {
       await tester.pumpAndSettle();
       final shell = tester.state(find.byType(Scaffold));
       for (final destination in SellerDrawer.drawerDestinations) {
+        if (destination == SellerDestination.profile ||
+            destination == SellerDestination.settings) {
+          continue;
+        }
         await menu(tester, destination.label);
         expect(tester.state(find.byType(Scaffold)), same(shell));
         expect(
@@ -555,8 +551,8 @@ void main() {
           Colors.white,
         );
         expect(
-          find.byKey(const ValueKey('seller-header-profile-name')),
-          findsOneWidget,
+          find.byKey(const ValueKey('seller-header-profile-avatar')),
+          findsNothing,
         );
         expect(find.byType(AppBar), findsOneWidget);
         expect(find.byTooltip('Notifications'), findsOneWidget);
@@ -564,7 +560,10 @@ void main() {
           find.byKey(const ValueKey('seller-overview-subtitle')),
           findsNothing,
         );
-        expect(find.byTooltip('Open Profile'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('seller-header-profile-avatar')),
+          findsNothing,
+        );
         expect(
           find.byTooltip(
             destination == SellerDestination.products
@@ -605,7 +604,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(
         find.byKey(const ValueKey('seller-header-profile-name')),
-        findsOneWidget,
+        findsNothing,
       );
       await tester.scrollUntilVisible(
         find.text('Sales Trend'),
@@ -933,26 +932,25 @@ void main() {
       expect(find.textContaining('Pending Review'), findsWidgets);
       expect(find.text('My Bundle Suggestions'), findsNothing);
       expect(tester.takeException(), isNull);
-      await menu(tester, 'Sales & Statements');
+      await menu(tester, 'Sales');
+      expect(
+        find.descendant(of: find.byType(AppBar), matching: find.text('Sales')),
+        findsOneWidget,
+      );
       await tester.tap(find.byType(DropdownButtonFormField<String>));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Weekly').last);
       await tester.pumpAndSettle();
       expect(service.period, '7');
-      // Account Settings is no longer a sidebar row (Design B); it stays
-      // reachable through the profile header > Account & Security.
-      await tester.tap(
-        find.byKey(const ValueKey('seller-header-profile-avatar')),
-      );
+      // Settings is removed from drawer; header Profile still opens Profile with Account & Security.
+      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
-      expect(find.byType(SellerDrawer), findsOneWidget);
-      expect(
-        find.descendant(
-          of: find.byType(SellerDrawer),
-          matching: find.text('Account Settings'),
-        ),
-        findsNothing,
-      );
+      expect(find.text('Settings'), findsNothing);
+      await tester.tap(find.byTooltip('Open Profile'));
+      await tester.pumpAndSettle();
+      final profile = find.byType(ProfilePage);
+      expect(profile, findsOneWidget);
+      expect(tester.widget<ProfilePage>(profile).initialSection, isNull);
       expect(find.byType(AccountSecurityPage), findsNothing);
     },
   );
@@ -991,27 +989,25 @@ void main() {
   );
 
   testWidgets(
-    'unapproved seller shows BackButton and tapping avatar opens Profile, not drawer',
+    'unapproved seller shows BackButton without header profile avatar or drawer button',
     (tester) async {
       final service = WorkspaceService()..approved = false;
-      var openedProfile = 0;
       await tester.pumpWidget(
         MaterialApp(
           home: SellerDashboardPage(
             user: user,
             service: service,
-            onProfile: () => openedProfile++,
+            onProfile: () {},
           ),
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.byType(BackButton), findsOneWidget);
+      expect(find.byTooltip('Back'), findsOneWidget);
       expect(find.byTooltip('Open seller menu'), findsNothing);
-      await tester.tap(
+      expect(
         find.byKey(const ValueKey('seller-header-profile-avatar')),
+        findsNothing,
       );
-      await tester.pumpAndSettle();
-      expect(openedProfile, 1);
       expect(find.byType(SellerDrawer), findsNothing);
     },
   );
@@ -1189,10 +1185,13 @@ void main() {
           await tester.tap(productTool);
           await tester.pumpAndSettle();
           expect(find.text('Add'), findsOneWidget);
-          // The drawer profile shortcut stays available alongside the header shortcut.
-          await tester.tap(
+          // Header omits profile avatar; Profile remains reachable from the drawer.
+          expect(
             find.byKey(const ValueKey('seller-header-profile-avatar')),
+            findsNothing,
           );
+          expect(find.byType(SellerDrawer), findsNothing);
+          await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
           await tester.pumpAndSettle();
           expect(find.byType(SellerDrawer), findsOneWidget);
           await tester.ensureVisible(
@@ -1201,17 +1200,14 @@ void main() {
           await tester.pumpAndSettle();
           await tester.tap(find.byTooltip('Open Profile'));
           await tester.pumpAndSettle();
-          expect(
-            tester
-                .widget<FloatingBottomNavbar>(find.byType(FloatingBottomNavbar))
-                .currentIndex,
-            4,
-          );
-          expect(find.byTooltip('Open seller menu'), findsNothing);
-          tester
-              .widget<FloatingBottomNavbar>(find.byType(FloatingBottomNavbar))
-              .onTap(0);
+          expect(find.byType(ProfilePage), findsOneWidget);
+          await tester.binding.handlePopRoute();
           await tester.pumpAndSettle();
+          expect(find.byTooltip('Open seller menu'), findsNothing);
+          // Back from Profile returns to the seller workspace; Home exits it.
+          await menu(tester, 'Home');
+          await tester.pumpAndSettle();
+          expect(find.byType(FloatingBottomNavbar), findsOneWidget);
           await tester.tap(find.byTooltip('Open menu'));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Products'));
@@ -1229,25 +1225,35 @@ void main() {
             'Facilities',
           ]);
           expect((await SessionService.loadUser())!.id, 1);
-          expect(find.text('Welcome Back,'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('home-brand-wordmark')),
+            findsOneWidget,
+          );
           await tester.tap(find.byTooltip('Open menu'));
           await tester.pumpAndSettle();
           await tester.ensureVisible(
             find.byKey(const ValueKey('seller-profile-avatar')),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.byTooltip('Open Profile'));
+          await tester.tap(
+            find.descendant(
+              of: find.byType(CampusHubDrawer),
+              matching: find.byTooltip('Open Profile'),
+            ),
+          );
           await tester.pumpAndSettle();
           expect(
             find.byKey(const ValueKey('profile-apply-to-sell')),
             findsNothing,
           );
           expect(find.text('Seller Dashboard'), findsNothing);
+          await tester.binding.handlePopRoute(); // Return from Profile to Home.
+          await tester.pumpAndSettle();
+          expect(find.byType(FloatingBottomNavbar), findsOneWidget);
           tester
               .widget<FloatingBottomNavbar>(find.byType(FloatingBottomNavbar))
               .onTap(0);
           await tester.pumpAndSettle();
-          expect(find.byType(FloatingBottomNavbar), findsOneWidget);
           expect(find.byTooltip('Open menu'), findsOneWidget);
           expect(
             find.byKey(const ValueKey('home-seller-card-1')),

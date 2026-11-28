@@ -63,8 +63,9 @@ class LocalAutocomplete {
     if (text == query) return 1000;
     if (text.startsWith(query)) return 800 + (query.length * 2);
 
-    final tokens =
-        text.split(RegExp(r'[\s\-_/.,]+')).where((t) => t.isNotEmpty);
+    final tokens = text
+        .split(RegExp(r'[\s\-_/.,]+'))
+        .where((t) => t.isNotEmpty);
     for (final token in tokens) {
       if (token == query) return 700;
       if (token.startsWith(query)) return 650 + query.length;

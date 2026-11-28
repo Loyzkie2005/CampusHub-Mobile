@@ -1,10 +1,15 @@
+import '../theme/refresh_indicator_colors.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
 import '../models/chat_conversation.dart';
 import '../models/chat_message.dart';
-import '../services/chat_service.dart';
+import '../controllers/chat_controller.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/messages_screen_controllers.dart';
 
 String chatInitials(String name) {
   final parts = name
@@ -132,51 +137,62 @@ class MessagesPage extends StatefulWidget {
 }
 
 class _MessagesPageState extends State<MessagesPage> {
+  late final MessagesPageController _screen = MessagesPageController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<MessagesPageController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
   final _searchController = TextEditingController();
-  bool _loading = true;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
-    ChatService.instance.addListener(_chatChanged);
+    ChatController.instance.addListener(_chatChanged);
     _initialize();
   }
 
   @override
   void dispose() {
-    ChatService.instance.removeListener(_chatChanged);
+    _screen.onDelete();
+    ChatController.instance.removeListener(_chatChanged);
     _searchController.dispose();
     super.dispose();
   }
 
   void _chatChanged() {
-    if (mounted) setState(() {});
+    if (mounted) _screen.change(() {});
   }
 
   Future<void> _initialize() async {
-    setState(() {
-      _loading = true;
-      _error = null;
+    _screen.change(() {
+      _screen._loading = true;
+      _screen._error = null;
     });
     try {
-      final authenticated = await ChatService.instance.initialize();
+      final authenticated = await ChatController.instance.initialize();
       if (!authenticated) {
         throw const ChatException(
           'Please log in again to connect to CampusHub Chat.',
         );
       }
     } catch (error) {
-      _error = error.toString();
+      _screen._error = error.toString();
     }
-    if (mounted) setState(() => _loading = false);
+    if (mounted) _screen.change(() => _screen._loading = false);
   }
 
   List<ChatConversation> get _visibleConversations {
     final query = _searchController.text.trim().toLowerCase();
-    final actorKey = ChatService.instance.actorKey;
-    if (query.isEmpty) return ChatService.instance.conversations;
-    return ChatService.instance.conversations
+    final actorKey = ChatController.instance.actorKey;
+    if (query.isEmpty) return ChatController.instance.conversations;
+    return ChatController.instance.conversations
         .where((conversation) {
           final name = conversation.displayNameFor(actorKey).toLowerCase();
           final preview = conversation.lastMessage?.body.toLowerCase() ?? '';
@@ -187,15 +203,14 @@ class _MessagesPageState extends State<MessagesPage> {
 
   Future<void> _refresh() async {
     try {
-      await ChatService.instance.refreshConversations();
-      if (mounted) setState(() => _error = null);
+      await ChatController.instance.refreshConversations();
+      if (mounted) _screen.change(() => _screen._error = null);
     } catch (error) {
-      if (mounted) setState(() => _error = error.toString());
+      if (mounted) _screen.change(() => _screen._error = error.toString());
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final conversations = _visibleConversations;
     return ColoredBox(
       color: Colors.white,
@@ -219,10 +234,12 @@ class _MessagesPageState extends State<MessagesPage> {
                       ),
                     ),
                   ),
-                  ListenableBuilder(
-                    listenable: ChatService.instance,
-                    builder: (context, _) {
-                      final connected = ChatService.instance.isConnected;
+                  GetBuilder<ChatController>(
+                    init: ChatController.instance,
+                    global: false,
+                    autoRemove: false,
+                    builder: (controller) {
+                      final connected = ChatController.instance.isConnected;
                       return Tooltip(
                         message: connected
                             ? 'Chat online'
@@ -247,7 +264,7 @@ class _MessagesPageState extends State<MessagesPage> {
               padding: const EdgeInsets.fromLTRB(16, 16, 16, 8),
               child: TextField(
                 controller: _searchController,
-                onChanged: (_) => setState(() {}),
+                onChanged: (_) => _screen.change(() {}),
                 decoration: InputDecoration(
                   hintText: 'Search messages...',
                   prefixIcon: const Icon(
@@ -271,7 +288,7 @@ class _MessagesPageState extends State<MessagesPage> {
                 ),
               ),
             ),
-            if (_error != null)
+            if (_screen._error != null)
               Padding(
                 padding: const EdgeInsets.fromLTRB(16, 4, 16, 4),
                 child: Material(
@@ -288,7 +305,7 @@ class _MessagesPageState extends State<MessagesPage> {
                         const SizedBox(width: 10),
                         Expanded(
                           child: Text(
-                            _error!,
+                            _screen._error!,
                             style: const TextStyle(
                               color: Color(0xFF991B1B),
                               fontSize: 12,
@@ -305,9 +322,11 @@ class _MessagesPageState extends State<MessagesPage> {
                 ),
               ),
             Expanded(
-              child: _loading
+              child: _screen._loading
                   ? const Center(child: CircularProgressIndicator())
                   : RefreshIndicator(
+                      color: RefreshIndicatorColors.foreground,
+                      backgroundColor: RefreshIndicatorColors.background,
                       onRefresh: _refresh,
                       child: conversations.isEmpty
                           ? ListView(
@@ -331,7 +350,7 @@ class _MessagesPageState extends State<MessagesPage> {
                                 final conversation = conversations[index];
                                 return _ConversationTile(
                                   conversation: conversation,
-                                  actorKey: ChatService.instance.actorKey,
+                                  actorKey: ChatController.instance.actorKey,
                                   onTap: () => Navigator.of(context).push(
                                     MaterialPageRoute(
                                       builder: (_) => ChatConversationScreen(
@@ -500,60 +519,65 @@ class ChatConversationScreen extends StatefulWidget {
 }
 
 class _ChatConversationScreenState extends State<ChatConversationScreen> {
+  late final ChatConversationScreenController _screen =
+      ChatConversationScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<ChatConversationScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   final _messageController = TextEditingController();
   final _scrollController = ScrollController();
-  final List<ChatMessage> _messages = [];
+
   StreamSubscription<ChatMessage>? _subscription;
   StreamSubscription<int>? _clearSubscription;
   StreamSubscription<ChatTypingEvent>? _typingSubscription;
   StreamSubscription<ChatReadEvent>? _readSubscription;
   Timer? _typingStopTimer;
-  bool _loading = true;
-  bool _sending = false;
-  bool _typingActive = false;
-  bool _remoteTyping = false;
-  String _remoteTypingName = '';
-  int _peerLastReadId = 0;
-  String? _error;
 
   @override
   void initState() {
     super.initState();
-    _peerLastReadId = widget.conversation.peerLastReadId(
-      ChatService.instance.actorKey,
+    _screen._peerLastReadId = widget.conversation.peerLastReadId(
+      ChatController.instance.actorKey,
     );
     _messageController.addListener(_onComposerChanged);
-    _subscription = ChatService.instance.messages.listen((message) {
+    _subscription = ChatController.instance.messages.listen((message) {
       if (message.conversationId != widget.conversation.id || !mounted) return;
-      setState(() {
-        _remoteTyping = false;
-        _remoteTypingName = '';
+      _screen.change(() {
+        _screen._remoteTyping = false;
+        _screen._remoteTypingName = '';
         _upsertMessage(message);
       });
-      if (message.senderKey != ChatService.instance.actorKey) {
+      if (message.senderKey != ChatController.instance.actorKey) {
         _markRead();
       }
       _scrollToBottom();
     });
-    _clearSubscription = ChatService.instance.clearedConversations.listen((
+    _clearSubscription = ChatController.instance.clearedConversations.listen((
       conversationId,
     ) {
       if (conversationId != widget.conversation.id || !mounted) return;
-      setState(() => _messages.clear());
+      _screen.change(() => _screen._messages.clear());
     });
-    _typingSubscription = ChatService.instance.typingEvents.listen((event) {
+    _typingSubscription = ChatController.instance.typingEvents.listen((event) {
       if (event.conversationId != widget.conversation.id || !mounted) return;
-      setState(() {
-        _remoteTyping = event.isTyping;
-        _remoteTypingName = event.isTyping ? event.name : '';
+      _screen.change(() {
+        _screen._remoteTyping = event.isTyping;
+        _screen._remoteTypingName = event.isTyping ? event.name : '';
       });
       if (event.isTyping) _scrollToBottom();
     });
-    _readSubscription = ChatService.instance.readEvents.listen((event) {
+    _readSubscription = ChatController.instance.readEvents.listen((event) {
       if (event.conversationId != widget.conversation.id || !mounted) return;
-      if (event.actorKey == ChatService.instance.actorKey) return;
-      setState(() {
-        _peerLastReadId = event.lastReadMessageId;
+      if (event.actorKey == ChatController.instance.actorKey) return;
+      _screen.change(() {
+        _screen._peerLastReadId = event.lastReadMessageId;
         _applyDeliveryStatuses();
       });
     });
@@ -562,9 +586,13 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   @override
   void dispose() {
+    _screen.onDelete();
     _typingStopTimer?.cancel();
-    if (_typingActive) {
-      ChatService.instance.sendTyping(widget.conversation.id, isTyping: false);
+    if (_screen._typingActive) {
+      ChatController.instance.sendTyping(
+        widget.conversation.id,
+        isTyping: false,
+      );
     }
     _subscription?.cancel();
     _clearSubscription?.cancel();
@@ -578,33 +606,39 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   void _upsertMessage(ChatMessage message) {
     // Replace optimistic sending bubble when server confirms.
-    final pendingIndex = _messages.indexWhere(
+    final pendingIndex = _screen._messages.indexWhere(
       (item) =>
           item.isLocalPending &&
           item.body == message.body &&
           item.senderKey == message.senderKey,
     );
     if (pendingIndex >= 0 && !message.isLocalPending) {
-      _messages[pendingIndex] = message.copyWith(
+      _screen._messages[pendingIndex] = message.copyWith(
         deliveryStatus: _statusFor(message),
-        clientKey: _messages[pendingIndex].clientKey,
+        clientKey: _screen._messages[pendingIndex].clientKey,
       );
       _applyDeliveryStatuses();
       return;
     }
-    if (_messages.any((item) => item.id == message.id && message.id > 0)) {
+    if (_screen._messages.any(
+      (item) => item.id == message.id && message.id > 0,
+    )) {
       return;
     }
     if (message.clientKey != null &&
-        _messages.any((item) => item.clientKey == message.clientKey)) {
-      final index = _messages.indexWhere(
+        _screen._messages.any((item) => item.clientKey == message.clientKey)) {
+      final index = _screen._messages.indexWhere(
         (item) => item.clientKey == message.clientKey,
       );
-      _messages[index] = message.copyWith(deliveryStatus: _statusFor(message));
+      _screen._messages[index] = message.copyWith(
+        deliveryStatus: _statusFor(message),
+      );
       _applyDeliveryStatuses();
       return;
     }
-    _messages.add(message.copyWith(deliveryStatus: _statusFor(message)));
+    _screen._messages.add(
+      message.copyWith(deliveryStatus: _statusFor(message)),
+    );
     _applyDeliveryStatuses();
   }
 
@@ -613,61 +647,69 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         message.isLocalPending) {
       return ChatDeliveryStatus.sending;
     }
-    if (message.id > 0 && _peerLastReadId >= message.id) {
+    if (message.id > 0 && _screen._peerLastReadId >= message.id) {
       return ChatDeliveryStatus.seen;
     }
     return ChatDeliveryStatus.delivered;
   }
 
   void _applyDeliveryStatuses() {
-    for (var i = 0; i < _messages.length; i++) {
-      final message = _messages[i];
-      if (message.senderKey != ChatService.instance.actorKey) continue;
+    for (var i = 0; i < _screen._messages.length; i++) {
+      final message = _screen._messages[i];
+      if (message.senderKey != ChatController.instance.actorKey) continue;
       if (message.deliveryStatus == ChatDeliveryStatus.sending) continue;
-      _messages[i] = message.copyWith(deliveryStatus: _statusFor(message));
+      _screen._messages[i] = message.copyWith(
+        deliveryStatus: _statusFor(message),
+      );
     }
   }
 
   void _onComposerChanged() {
     final hasText = _messageController.text.trim().isNotEmpty;
     if (hasText) {
-      if (!_typingActive) {
-        _typingActive = true;
-        ChatService.instance.sendTyping(widget.conversation.id, isTyping: true);
+      if (!_screen._typingActive) {
+        _screen._typingActive = true;
+        ChatController.instance.sendTyping(
+          widget.conversation.id,
+          isTyping: true,
+        );
       }
       _typingStopTimer?.cancel();
       _typingStopTimer = Timer(const Duration(milliseconds: 1600), () {
-        if (!_typingActive) return;
-        _typingActive = false;
-        ChatService.instance.sendTyping(
+        if (!_screen._typingActive) return;
+        _screen._typingActive = false;
+        ChatController.instance.sendTyping(
           widget.conversation.id,
           isTyping: false,
         );
       });
-    } else if (_typingActive) {
+    } else if (_screen._typingActive) {
       _typingStopTimer?.cancel();
-      _typingActive = false;
-      ChatService.instance.sendTyping(widget.conversation.id, isTyping: false);
+      _screen._typingActive = false;
+      ChatController.instance.sendTyping(
+        widget.conversation.id,
+        isTyping: false,
+      );
     }
   }
 
   Future<void> _load() async {
     try {
-      final rows = await ChatService.instance.loadMessages(
+      final rows = await ChatController.instance.loadMessages(
         widget.conversation.id,
       );
-      await ChatService.instance.refreshConversations();
+      await ChatController.instance.refreshConversations();
       ChatConversation? latest;
-      for (final item in ChatService.instance.conversations) {
+      for (final item in ChatController.instance.conversations) {
         if (item.id == widget.conversation.id) {
           latest = item;
           break;
         }
       }
-      _peerLastReadId =
-          latest?.peerLastReadId(ChatService.instance.actorKey) ??
-          widget.conversation.peerLastReadId(ChatService.instance.actorKey);
-      _messages
+      _screen._peerLastReadId =
+          latest?.peerLastReadId(ChatController.instance.actorKey) ??
+          widget.conversation.peerLastReadId(ChatController.instance.actorKey);
+      _screen._messages
         ..clear()
         ..addAll(
           rows.map(
@@ -677,18 +719,21 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       _applyDeliveryStatuses();
       _markRead();
     } catch (error) {
-      _error = error.toString();
+      _screen._error = error.toString();
     }
     if (mounted) {
-      setState(() => _loading = false);
+      _screen.change(() => _screen._loading = false);
       _scrollToBottom();
     }
   }
 
   void _markRead() {
-    if (_messages.isEmpty) return;
+    if (_screen._messages.isEmpty) return;
     unawaited(
-      ChatService.instance.markRead(widget.conversation.id, _messages.last.id),
+      ChatController.instance.markRead(
+        widget.conversation.id,
+        _screen._messages.last.id,
+      ),
     );
   }
 
@@ -705,16 +750,19 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
 
   Future<void> _send() async {
     final text = _messageController.text.trim();
-    if (text.isEmpty || _sending) return;
+    if (text.isEmpty || _screen._sending) return;
     _typingStopTimer?.cancel();
-    if (_typingActive) {
-      _typingActive = false;
-      ChatService.instance.sendTyping(widget.conversation.id, isTyping: false);
+    if (_screen._typingActive) {
+      _screen._typingActive = false;
+      ChatController.instance.sendTyping(
+        widget.conversation.id,
+        isTyping: false,
+      );
     }
-    setState(() => _sending = true);
+    _screen.change(() => _screen._sending = true);
     _messageController.clear();
     try {
-      await ChatService.instance.sendMessage(widget.conversation.id, text);
+      await ChatController.instance.sendMessage(widget.conversation.id, text);
     } catch (error) {
       _messageController.text = text;
       if (mounted) {
@@ -723,7 +771,7 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
         ).showSnackBar(SnackBar(content: Text(error.toString())));
       }
     }
-    if (mounted) setState(() => _sending = false);
+    if (mounted) _screen.change(() => _screen._sending = false);
   }
 
   void _showAddMenu() {
@@ -783,8 +831,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     );
     if (confirmed != true || !mounted) return;
     try {
-      await ChatService.instance.clearMessages(widget.conversation.id);
-      if (mounted) setState(() => _messages.clear());
+      await ChatController.instance.clearMessages(widget.conversation.id);
+      if (mounted) _screen.change(() => _screen._messages.clear());
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(
@@ -793,9 +841,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final actorKey = ChatService.instance.actorKey;
+  Widget _buildView(BuildContext context) {
+    final actorKey = ChatController.instance.actorKey;
     final name = widget.conversation.displayNameFor(actorKey);
     return Scaffold(
       backgroundColor: const Color(0xFFF8FAFC),
@@ -826,9 +873,9 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                     ),
                   ),
                   Text(
-                    _remoteTyping
-                        ? '$_remoteTypingName is typing…'
-                        : ChatService.instance.isConnected
+                    _screen._remoteTyping
+                        ? '${_screen._remoteTypingName} is typing…'
+                        : ChatController.instance.isConnected
                         ? 'Online'
                         : 'Connecting…',
                     style: const TextStyle(
@@ -855,17 +902,17 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
       ),
       body: Column(
         children: [
-          if (_error != null)
+          if (_screen._error != null)
             MaterialBanner(
-              content: Text(_error!),
+              content: Text(_screen._error!),
               actions: [
                 TextButton(onPressed: _load, child: const Text('Retry')),
               ],
             ),
           Expanded(
-            child: _loading
+            child: _screen._loading
                 ? const Center(child: CircularProgressIndicator())
-                : _messages.isEmpty && !_remoteTyping
+                : _screen._messages.isEmpty && !_screen._remoteTyping
                 ? const Center(
                     child: Text(
                       'Send the first message',
@@ -875,9 +922,12 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                 : ListView.builder(
                     controller: _scrollController,
                     padding: const EdgeInsets.all(14),
-                    itemCount: _messages.length + (_remoteTyping ? 1 : 0),
+                    itemCount:
+                        _screen._messages.length +
+                        (_screen._remoteTyping ? 1 : 0),
                     itemBuilder: (context, index) {
-                      if (_remoteTyping && index == _messages.length) {
+                      if (_screen._remoteTyping &&
+                          index == _screen._messages.length) {
                         return Align(
                           alignment: Alignment.centerLeft,
                           child: Padding(
@@ -887,8 +937,8 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                               crossAxisAlignment: CrossAxisAlignment.end,
                               children: [
                                 _ChatProfileAvatar(
-                                  name: _remoteTypingName.isNotEmpty
-                                      ? _remoteTypingName
+                                  name: _screen._remoteTypingName.isNotEmpty
+                                      ? _screen._remoteTypingName
                                       : name,
                                   size: 34,
                                   fontSize: 11,
@@ -914,13 +964,12 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                           ),
                         );
                       }
-                      final message = _messages[index];
+                      final message = _screen._messages[index];
                       final outgoing = message.senderKey == actorKey;
-                      final lastOutgoingIndex = _messages.lastIndexWhere(
-                        (item) => item.senderKey == actorKey,
-                      );
-                      final nextMessage = index + 1 < _messages.length
-                          ? _messages[index + 1]
+                      final lastOutgoingIndex = _screen._messages
+                          .lastIndexWhere((item) => item.senderKey == actorKey);
+                      final nextMessage = index + 1 < _screen._messages.length
+                          ? _screen._messages[index + 1]
                           : null;
                       return _MessageBubble(
                         message: message,
@@ -981,12 +1030,12 @@ class _ChatConversationScreenState extends State<ChatConversationScreen> {
                   ),
                   const SizedBox(width: 6),
                   IconButton.filled(
-                    onPressed: _sending ? null : _send,
+                    onPressed: _screen._sending ? null : _send,
                     style: IconButton.styleFrom(
                       backgroundColor: MessagesPage.primaryNavy,
                       foregroundColor: Colors.white,
                     ),
-                    icon: _sending
+                    icon: _screen._sending
                         ? const SizedBox(
                             width: 18,
                             height: 18,

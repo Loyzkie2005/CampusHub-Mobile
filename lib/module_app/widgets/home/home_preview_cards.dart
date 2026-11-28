@@ -1,16 +1,13 @@
+import '../marketplace/product_card.dart';
 import 'package:flutter/material.dart';
 import '../../theme/app_typography.dart';
-import '../../theme/marketplace_colors.dart';
 
 import '../../models/facility_item.dart';
 import '../../models/product_item.dart';
 import '../../models/service_item.dart';
-import '../../services/cart_service.dart';
-import '../../services/favorite_service.dart';
 import '../../services/product_service.dart';
 import '../../services/service_catalog.dart';
-import '../../session/session_service.dart';
-import '../product_image.dart';
+import '../../controllers/session_controller.dart';
 import '../facilities/resource_catalog_card.dart';
 import '../../screens/facility_details_screen.dart';
 import '../../screens/product_details_screen.dart';
@@ -131,7 +128,7 @@ Future<void> openMarketplaceProduct(
   BuildContext context,
   ProductItem product,
 ) async {
-  final user = await SessionService.loadUser();
+  final user = await SessionController.instance.loadUser();
   if (product.id != null && user != null) {
     await ProductService.trackInteraction(
       userId: user.id,
@@ -156,6 +153,8 @@ Future<void> openMarketplaceProduct(
         seller: product.seller,
         sellerPhotoUrl: product.sellerPhotoUrl,
         sellerContact: product.sellerContact,
+        sellerProgram: product.program,
+        pickupSpot: product.pickupSpot,
         stock: product.stock,
         description: product.description,
         expiryDate: product.expiryDate,
@@ -167,12 +166,13 @@ Future<void> openMarketplaceProduct(
         reviewsCount: product.reviewsCount,
         submittedAt: product.submittedAt,
         customization: product.customization,
+        bundle: product.bundle,
       ),
     ),
   );
 }
 
-/// Clean, institutional Marketplace Preview Card for Home Dashboard
+/// Home delegates every product detail to the Marketplace card.
 class MarketplacePreviewCard extends StatelessWidget {
   const MarketplacePreviewCard({
     super.key,
@@ -185,203 +185,18 @@ class MarketplacePreviewCard extends StatelessWidget {
   final double width;
   final String? viewerRef;
 
-  bool get _isOwn => viewerRef != null && product.sellerRef == viewerRef;
-
-  String get _favoriteKey =>
-      favoriteKeyForProduct(id: product.id, name: product.name);
-
-  Future<void> _handleQuickAdd(BuildContext context) async {
-    if (_isOwn) return;
-    if (!product.isPurchasable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This product is unavailable.'),
-          duration: Duration(seconds: 1),
-        ),
-      );
-      return;
-    }
-    await CartService.instance.quickAdd(context: context, product: product);
-  }
-
   @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: width,
-      decoration: BoxDecoration(
-        color: MarketplaceColors.cardSurface,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: HomeAppColors.cardBorder),
+  Widget build(BuildContext context) => SizedBox(
+    width: width,
+    child: Align(
+      alignment: Alignment.topCenter,
+      child: ProductCard(
+        product: product,
+        viewerRef: viewerRef,
+        onOpen: () => openMarketplaceProduct(context, product),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          onTap: () => openMarketplaceProduct(context, product),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              SizedBox(
-                height: 126,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    ProductImage(
-                      imageUrl: product.imageUrl,
-                      fallbackIcon: product.icon,
-                      fallbackColor: HomeAppColors.navy,
-                      backgroundColor: MarketplaceColors.imageSurface,
-                    ),
-                    Positioned(
-                      top: 4,
-                      right: 4,
-                      child: AnimatedBuilder(
-                        animation: FavoriteService.instance,
-                        builder: (context, _) {
-                          final favorite = FavoriteService.instance.isFavorite(
-                            _favoriteKey,
-                          );
-                          return Material(
-                            color: Colors.transparent,
-                            child: IconButton(
-                              tooltip: favorite
-                                  ? 'Remove from favorites'
-                                  : 'Add to favorites',
-                              onPressed: () =>
-                                  FavoriteService.instance.toggle(_favoriteKey),
-                              style: IconButton.styleFrom(
-                                backgroundColor: HomeAppColors.white.withValues(
-                                  alpha: 0.9,
-                                ),
-                                foregroundColor: HomeAppColors.navy,
-                                minimumSize: const Size(32, 32),
-                                padding: EdgeInsets.zero,
-                              ),
-                              icon: Icon(
-                                favorite
-                                    ? Icons.favorite_rounded
-                                    : Icons.favorite_border_rounded,
-                                size: 18,
-                                color: HomeAppColors.navy,
-                              ),
-                            ),
-                          );
-                        },
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      product.name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                      style: InterTypography.text(
-                        color: HomeAppColors.primaryText,
-                        fontWeight: FontWeight.w600,
-                        fontSize: 14,
-                        height: 1.25,
-                      ),
-                    ),
-                    const SizedBox(height: 4),
-                    Text(
-                      product.price,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style:
-                          InterTypography.text(
-                            color: HomeAppColors.navy,
-                            fontWeight: FontWeight.w600,
-                            fontSize: 15,
-                          ).copyWith(
-                            fontFamilyFallback: const [AppTypography.family],
-                          ),
-                    ),
-                    const SizedBox(height: 3),
-                    if (product.category.trim().isNotEmpty) ...[
-                      Text(
-                        product.category,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: InterTypography.text(
-                          color: HomeAppColors.secondaryText,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                    ],
-                    if ((product.stock != null && product.stock! <= 5) ||
-                        !product.isPurchasable) ...[
-                      Text(
-                        product.stock == 0
-                            ? 'Out of Stock'
-                            : !product.isPurchasable
-                            ? 'Unavailable'
-                            : 'Low Stock: ${product.stock}',
-                        style: InterTypography.text(
-                          color: HomeAppColors.navy,
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(height: 3),
-                    ],
-                    // Own product: the chip replaces the seller name (the
-                    // viewer is the seller), so nothing gets cut off.
-                    if (_isOwn)
-                      Align(
-                        alignment: Alignment.centerLeft,
-                        child: OwnProductChip(
-                          key: ValueKey('product-own-${product.id}'),
-                        ),
-                      )
-                    else
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              product.seller,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: InterTypography.text(
-                                color: HomeAppColors.ink,
-                                fontSize: 11,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ),
-                          if (product.isPurchasable)
-                            IconButton(
-                              tooltip: 'Add to cart',
-                              onPressed: () => _handleQuickAdd(context),
-                              constraints: const BoxConstraints(
-                                minWidth: 48,
-                                minHeight: 48,
-                              ),
-                              icon: const Icon(
-                                Icons.add_shopping_cart_rounded,
-                                size: 18,
-                                color: HomeAppColors.navy,
-                              ),
-                            ),
-                        ],
-                      ),
-                  ],
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
+    ),
+  );
 }
 
 /// "Your product" label shown on the viewer's own product cards instead of

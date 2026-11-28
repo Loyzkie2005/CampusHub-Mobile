@@ -2,9 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import '../routes/app_routes.dart';
 import '../services/auth_service.dart';
-import '../session/session_service.dart';
+import '../controllers/session_controller.dart';
 import 'components/account_recovery_dialog.dart';
 import 'components/auth_form_shell.dart';
+import 'components/spokes_spinner.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/login_screen_controllers.dart';
 
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -14,31 +19,39 @@ class LoginScreen extends StatefulWidget {
 }
 
 class _LoginScreenState extends State<LoginScreen> {
+  late final LoginScreenController _screen = LoginScreenController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<LoginScreenController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
   final _studentIdOrEmailController = TextEditingController();
   final _passwordController = TextEditingController();
-  String _studentIdOrEmail = '';
-  bool _obscurePassword = true;
-  bool _isNavigating = false;
-  bool _rememberMe = true;
-  String? _loginError;
 
   static const Color primaryNavy = AuthFormStyle.navy;
 
   @override
   void dispose() {
+    _screen.onDelete();
     _studentIdOrEmailController.dispose();
     _passwordController.dispose();
     super.dispose();
   }
 
   Future<void> _login(BuildContext formContext) async {
-    if (_isNavigating) return;
+    if (_screen._isNavigating) return;
     if (!Form.of(formContext).validate()) return;
 
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _isNavigating = true;
-      _loginError = null;
+    _screen.change(() {
+      _screen._isNavigating = true;
+      _screen._loginError = null;
     });
 
     final result = await AuthService.login(
@@ -50,17 +63,17 @@ class _LoginScreenState extends State<LoginScreen> {
 
     final user = result.user;
     if (!result.success || user == null) {
-      setState(() {
-        _isNavigating = false;
-        _loginError = result.message ?? 'Unable to log in.';
+      _screen.change(() {
+        _screen._isNavigating = false;
+        _screen._loginError = result.message ?? 'Unable to log in.';
       });
       return;
     }
 
-    await SessionService.saveUser(
+    await SessionController.instance.saveUser(
       user,
       chatToken: result.chatToken,
-      remember: _rememberMe,
+      remember: _screen._rememberMe,
     );
     if (!mounted) return;
 
@@ -70,7 +83,8 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _showAccountRecoveryDialog() async {
     final success = await showDialog<bool>(
       context: context,
-      builder: (_) => AccountRecoveryDialog(initialEmail: _studentIdOrEmail),
+      builder: (_) =>
+          AccountRecoveryDialog(initialEmail: _screen._studentIdOrEmail),
     );
 
     if (!mounted || success != true) return;
@@ -84,7 +98,7 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _openSignUp() async {
-    if (_isNavigating) return;
+    if (_screen._isNavigating) return;
 
     FocusManager.instance.primaryFocus?.unfocus();
     final createdIdentifier = await Navigator.of(
@@ -95,8 +109,8 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
-    setState(() {
-      _studentIdOrEmail = createdIdentifier;
+    _screen.change(() {
+      _screen._studentIdOrEmail = createdIdentifier;
       _studentIdOrEmailController.text = createdIdentifier;
     });
   }
@@ -180,7 +194,8 @@ class _LoginScreenState extends State<LoginScreen> {
         child: InkWell(
           key: const Key('login-remember-control'),
           borderRadius: BorderRadius.circular(8),
-          onTap: () => setState(() => _rememberMe = !_rememberMe),
+          onTap: () =>
+              _screen.change(() => _screen._rememberMe = !_screen._rememberMe),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -188,10 +203,11 @@ class _LoginScreenState extends State<LoginScreen> {
                 width: 28,
                 height: 48,
                 child: Checkbox(
-                  value: _rememberMe,
+                  value: _screen._rememberMe,
                   activeColor: colors.primary,
                   checkColor: colors.onPrimary,
-                  onChanged: (v) => setState(() => _rememberMe = v ?? false),
+                  onChanged: (v) =>
+                      _screen.change(() => _screen._rememberMe = v ?? false),
                 ),
               ),
               Flexible(child: Text('Remember me', style: rememberStyle)),
@@ -238,8 +254,7 @@ class _LoginScreenState extends State<LoginScreen> {
     },
   );
 
-  @override
-  Widget build(BuildContext context) => AuthFormShell(
+  Widget _buildView(BuildContext context) => AuthFormShell(
     page: 'login',
     child: Form(
       child: Builder(
@@ -257,9 +272,9 @@ class _LoginScreenState extends State<LoginScreen> {
               hintText: 'Enter your username or email',
               icon: Icons.person_outline,
               onChanged: (value) {
-                _studentIdOrEmail = value.trim();
-                if (_loginError != null) {
-                  setState(() => _loginError = null);
+                _screen._studentIdOrEmail = value.trim();
+                if (_screen._loginError != null) {
+                  _screen.change(() => _screen._loginError = null);
                 }
               },
               validator: (v) {
@@ -274,14 +289,15 @@ class _LoginScreenState extends State<LoginScreen> {
               label: 'Password',
               hintText: 'Enter your password',
               icon: Icons.lock_outline,
-              obscure: _obscurePassword,
+              obscure: _screen._obscurePassword,
               keyboardType: TextInputType.visiblePassword,
               textInputAction: TextInputAction.done,
-              onToggleObscure: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
+              onToggleObscure: () => _screen.change(
+                () => _screen._obscurePassword = !_screen._obscurePassword,
+              ),
               onChanged: (_) {
-                if (_loginError != null) {
-                  setState(() => _loginError = null);
+                if (_screen._loginError != null) {
+                  _screen.change(() => _screen._loginError = null);
                 }
               },
               validator: (v) {
@@ -291,20 +307,19 @@ class _LoginScreenState extends State<LoginScreen> {
                 return null;
               },
             ),
-            if (_loginError != null) _buildInlineError(_loginError!),
+            if (_screen._loginError != null)
+              _buildInlineError(_screen._loginError!),
             _buildLoginOptions(formContext),
             const SizedBox(height: 16),
             FilledButton(
-              onPressed: _isNavigating ? null : () => _login(formContext),
+              onPressed: _screen._isNavigating
+                  ? null
+                  : () => _login(formContext),
               style: AuthFormStyle.primaryButton,
-              child: _isNavigating
-                  ? const SizedBox(
-                      width: 22,
-                      height: 22,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.4,
-                        color: primaryNavy,
-                      ),
+              child: _screen._isNavigating
+                  ? const SpokesSpinner(
+                      key: ValueKey('login-spokes-spinner'),
+                      color: primaryNavy,
                     )
                   : const Text('Log In'),
             ),
@@ -321,7 +336,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 ),
                 TextButton(
-                  onPressed: _isNavigating ? null : _openSignUp,
+                  onPressed: _screen._isNavigating ? null : _openSignUp,
                   style: AuthFormStyle.linkButton(formContext),
                   child: const Text('Sign Up'),
                 ),

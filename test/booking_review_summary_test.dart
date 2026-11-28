@@ -189,4 +189,65 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'review rules show General Rules first then Facility Terms and Policy basis',
+    (tester) async {
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: BookingReviewSummary(
+                date: DateTime(2026, 11, 20),
+                start: '08:00',
+                end: '13:00',
+                quote: quote,
+                details: const {
+                  'full_name': 'Jane Doe',
+                  'contact_number': '09171234567',
+                  'email': 'jane@example.edu',
+                  'event_name': 'Workshop',
+                  'purpose': 'Training',
+                  'attendees': '30',
+                },
+                generalRules: const [
+                  'Follow University safety protocols.',
+                  'Start and end on schedule.',
+                ],
+                termsConditions: 'Wear non-marking shoes.',
+                policyBasis: 'BOR Res. No. 172 & No. 141, s. 2025',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Rules & Guidelines'), findsOneWidget);
+      expect(find.text('General Rules'), findsOneWidget);
+      expect(find.text('Facility Terms'), findsOneWidget);
+      expect(
+        find.text('• Follow University safety protocols.'),
+        findsOneWidget,
+      );
+      expect(find.text('Wear non-marking shoes.'), findsOneWidget);
+      expect(
+        find.text('Policy basis: BOR Res. No. 172 & No. 141, s. 2025'),
+        findsOneWidget,
+      );
+      expect(
+        tester.getRect(find.text('General Rules')).top,
+        lessThan(tester.getRect(find.text('Facility Terms')).top),
+      );
+      expect(
+        tester.getRect(find.text('Facility Terms')).top,
+        lessThan(
+          tester
+              .getRect(
+                find.text('Policy basis: BOR Res. No. 172 & No. 141, s. 2025'),
+              )
+              .top,
+        ),
+      );
+    },
+  );
 }

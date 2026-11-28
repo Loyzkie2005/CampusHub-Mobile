@@ -23,6 +23,8 @@ void main() {
         'MaterialIcons': 'fonts/MaterialIcons-Regular.otf',
         'packages/iconsax_flutter/FlutterIconsax':
             'packages/iconsax_flutter/fonts/FlutterIconsax.ttf',
+        'packages/lucide_icons/Lucide':
+            'packages/lucide_icons/assets/lucide.ttf',
       }.entries) {
         await (FontLoader(
           font.key,
@@ -57,26 +59,40 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('MAIN'), findsOneWidget);
+        expect(find.text('MENU'), findsOneWidget);
+        expect(find.text('MORE'), findsOneWidget);
         expect(find.text('My Purchases'), findsOneWidget);
         expect(find.text('Home'), findsOneWidget);
         expect(find.text('Dashboard'), seller ? findsOneWidget : findsNothing);
+        expect(find.text('MY SHOP'), seller ? findsOneWidget : findsNothing);
+        expect(
+          find.byKey(const ValueKey('drawer-apply-to-sell')),
+          seller ? findsNothing : findsOneWidget,
+        );
+        expect(find.text('CampusHub v1.0 \u00b7 USTP Oroquieta'), findsOneWidget);
         expect(tester.takeException(), isNull);
-        await tester.runAsync(() async {
-          final boundary =
-              capture.currentContext!.findRenderObject()!
-                  as RenderRepaintBoundary;
-          final rendered = await boundary.toImage(pixelRatio: 2);
-          final bytes = await rendered.toByteData(
-            format: ui.ImageByteFormat.png,
-          );
-          final file = File(
-            '../scratch/seller-sidebar-design-b-20261104/${seller ? 'seller' : 'regular'}-${dark ? 'dark' : 'light'}.png',
-          );
-          file.parent.createSync(recursive: true);
-          file.writeAsBytesSync(bytes!.buffer.asUint8List());
-          rendered.dispose();
-        });
+        for (final suffix in ['', '-bottom']) {
+          if (suffix.isNotEmpty) {
+            await tester.scrollUntilVisible(find.text('Help & Support'), 200);
+            await tester.ensureVisible(find.text('Help & Support'));
+            await tester.pumpAndSettle();
+          }
+          await tester.runAsync(() async {
+            final boundary =
+                capture.currentContext!.findRenderObject()!
+                    as RenderRepaintBoundary;
+            final rendered = await boundary.toImage(pixelRatio: 2);
+            final bytes = await rendered.toByteData(
+              format: ui.ImageByteFormat.png,
+            );
+            final file = File(
+              '../scratch/seller-drawer-cleanup-20261117/renders/${seller ? 'seller' : 'regular'}-${dark ? 'dark' : 'light'}$suffix.png',
+            );
+            file.parent.createSync(recursive: true);
+            file.writeAsBytesSync(bytes!.buffer.asUint8List());
+            rendered.dispose();
+          });
+        }
         await tester.pumpWidget(const SizedBox.shrink());
       }
     }

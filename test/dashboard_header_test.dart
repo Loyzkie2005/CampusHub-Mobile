@@ -16,8 +16,14 @@ import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'home_test_fixtures.dart';
 
 void main() {
+  setUpAll(() async {
+    await (FontLoader('SugarPie')
+          ..addFont(rootBundle.load('assets/fonts/Sugar-Pie-W00-Regular.ttf')))
+        .load();
+  });
   for (final (width, scale) in [
     (320.0, 1.0),
+    (360.0, 1.0),
     (375.0, 1.0),
     (390.0, 1.0),
     (320.0, 2.0),
@@ -100,21 +106,15 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(find.text('Welcome Back,'), findsOneWidget);
+      expect(find.text('Welcome Back,'), findsNothing);
+      expect(find.byKey(const ValueKey('home-brand-wordmark')), findsOneWidget);
       expect(find.text('Welcome Back, Lester'), findsNothing);
       expect(find.byIcon(Iconsax.menu_1_copy), findsNothing);
       final header = find.byKey(const ValueKey('dashboard-brand-header'));
+      expect(find.byKey(const ValueKey('home-brand-logo')), findsOneWidget);
       expect(
-        find.descendant(of: header, matching: find.text('Welcome Back,')),
-        findsOneWidget,
-      );
-      expect(
-        tester.getRect(find.text('Welcome Back,')).bottom,
-        lessThanOrEqualTo(
-          tester
-              .getRect(find.byKey(const ValueKey('dashboard-profile-name')))
-              .top,
-        ),
+        find.byKey(const ValueKey('dashboard-profile-name')),
+        findsNothing,
       );
       // At 2x text, this header-only viewport leaves lazy cards below the fold.
       if (scale == 1) {
@@ -135,7 +135,7 @@ void main() {
               )
               .first,
         );
-        expect(image.backgroundColor, Colors.white);
+        expect(image.backgroundColor, HomeAppColors.bundleLight);
       }
       expect(find.byKey(const ValueKey('home-carousel')), findsNothing);
       expect(find.byTooltip('Search'), findsOneWidget);
@@ -150,7 +150,7 @@ void main() {
           )
           .first;
       final searchButton = find.byKey(const ValueKey('dashboard-search-bar'));
-      expect(find.byTooltip('Open Profile'), findsNothing);
+      expect(find.byTooltip('Open profile'), findsNothing);
       expect(
         tester.getRect(searchButton).top,
         greaterThanOrEqualTo(tester.getRect(notificationButton).bottom),
@@ -165,19 +165,16 @@ void main() {
         Colors.transparent,
       );
       expect(
-        tester
-            .widget<Text>(find.byKey(const ValueKey('dashboard-profile-name')))
-            .style!
-            .color,
-        Colors.white,
-      );
-      expect(
         tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
         Colors.white,
       );
       expect(
         find.byKey(const ValueKey('header-profile-outline')),
-        findsOneWidget,
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('dashboard-profile-avatar')),
+        findsNothing,
       );
       expect(find.byIcon(LucideIcons.shoppingCart), findsNothing);
       expect(
@@ -206,10 +203,8 @@ void main() {
         greaterThanOrEqualTo(48),
       );
       expect(
-        tester
-            .getRect(find.byKey(const ValueKey('dashboard-profile-name')))
-            .right,
-        lessThanOrEqualTo(tester.getRect(notificationButton).left),
+        tester.getRect(notificationButton).right,
+        lessThanOrEqualTo(width),
       );
       expect(find.text('Hot'), findsNothing);
       expect(find.text('New'), findsNothing);
@@ -252,7 +247,7 @@ void main() {
       expect(tester.takeException(), isNull);
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('dashboard-profile-name')));
+      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
       expect(
         tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen,
@@ -265,6 +260,10 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('navbar-item-4')));
       await tester.pumpAndSettle();
       expect(find.byType(ProfilePage), findsOneWidget);
+      expect(
+        tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen,
+        isFalse,
+      );
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());
     });

@@ -182,7 +182,7 @@ void main() {
         tester.widget<SellerBundleCard>(find.byType(SellerBundleCard)).variant,
         SellerBundleCardVariant.demo,
       );
-      expect(find.text('Demo'), findsOneWidget);
+      expect(find.text('Sample Dataset'), findsOneWidget);
       expect(
         find.text('Bought together in 4 of 10 example orders'),
         findsOneWidget,
@@ -203,15 +203,15 @@ void main() {
         tester.widget<SellerBundleCard>(find.byType(SellerBundleCard)).variant,
         SellerBundleCardVariant.compact,
       );
-      expect(find.text('Demo'), findsNothing);
+      expect(find.text('Sample Dataset'), findsNothing);
       expect(find.textContaining('example orders'), findsNothing);
-      expect(find.text('Try Demo Bundle'), findsNothing);
+      expect(find.text('Try Sample Bundle'), findsNothing);
 
       await mountQueue(tester, liveAndDemo);
       expect(find.text('From your orders'), findsOneWidget);
-      expect(find.text('Demo'), findsNothing);
+      expect(find.text('Sample Dataset'), findsNothing);
       expect(find.textContaining('example orders'), findsNothing);
-      expect(find.text('Try Demo Bundle'), findsNothing);
+      expect(find.text('Try Sample Bundle'), findsNothing);
 
       for (final status in ['not_generated', 'disabled']) {
         final unavailable = queueData(tasks: false);
@@ -225,19 +225,29 @@ void main() {
 
       final sixDemos = queueData(tasks: false);
       ((sixDemos['recommendation_sections'] as Map)['synthetic']
-              as Map)['rows'] =
-          [for (var i = 1; i <= 6; i++) queueRow('2$i', source: 'synthetic')];
+          as Map)['rows'] = [
+        for (var i = 1; i <= 6; i++) queueRow('2$i', source: 'synthetic'),
+      ];
       await mountQueue(tester, sixDemos);
       for (var i = 1; i <= 4; i++) {
-        expect(find.byKey(ValueKey('bundle-card-synthetic-2$i')), findsOneWidget);
+        expect(
+          find.byKey(ValueKey('bundle-card-synthetic-2$i')),
+          findsOneWidget,
+        );
       }
       await tester.scrollUntilVisible(
         find.byKey(const ValueKey('bundle-card-synthetic-25')),
         200,
         scrollable: find.byType(Scrollable).first,
       );
-      expect(find.byKey(const ValueKey('bundle-card-synthetic-25')), findsOneWidget);
-      expect(find.byKey(const ValueKey('bundle-card-synthetic-26')), findsNothing);
+      expect(
+        find.byKey(const ValueKey('bundle-card-synthetic-25')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('bundle-card-synthetic-26')),
+        findsNothing,
+      );
     },
   );
 
@@ -249,7 +259,7 @@ void main() {
       final ready = find.byKey(const ValueKey('bundle-group-ready'));
       expect(tester.getRect(review).top, lessThan(tester.getRect(ready).top));
       expect(find.byType(SellerBundleCard), findsNWidgets(3));
-      expect(find.text('Demo'), findsNothing);
+      expect(find.text('Sample Dataset'), findsNothing);
       final history = find.byKey(const ValueKey('bundle-group-history'));
       await reach(tester, history);
       await tester.tap(history);
@@ -441,12 +451,12 @@ void main() {
       );
       expect(find.text('Customers order from your shop'), findsOneWidget);
       expect(find.byType(SellerBundleCard), findsOneWidget);
-      expect(find.text('Demo'), findsOneWidget);
+      expect(find.text('Sample Dataset'), findsOneWidget);
       expect(
         find.text('Bought together in 4 of 10 example orders'),
         findsOneWidget,
       );
-      expect(find.text('Try Demo Bundle'), findsOneWidget);
+      expect(find.text('Try Sample Bundle'), findsOneWidget);
       expect(find.text('Suggested bundle price'), findsNothing);
       expect(find.text('Hide'), findsNothing);
       expect(find.textContaining('Not for sale'), findsNothing);
@@ -596,7 +606,7 @@ void main() {
           scale: scale,
           capture: capture,
         );
-        await reach(tester, find.text('Demo'));
+        await reach(tester, find.text('Sample Dataset'));
         await save('demo');
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());

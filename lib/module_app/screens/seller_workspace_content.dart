@@ -14,6 +14,10 @@ import '../widgets/seller/seller_inventory_alert.dart';
 import '../widgets/seller/seller_shop_card.dart';
 import '../widgets/profile/profile_widgets.dart';
 import '../services/seller_application_service.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/seller_workspace_content_controllers.dart';
 
 /// Presentation only: all totals, stock, recipes and qualifying pairs come from Django.
 class SellerWorkspaceContent extends StatefulWidget {
@@ -72,20 +76,29 @@ class SellerWorkspaceContent extends StatefulWidget {
 }
 
 class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
-  bool _showBundleHistory = false;
-  bool _savingDelivery = false;
+  late final SellerWorkspaceContentController _screen =
+      SellerWorkspaceContentController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<SellerWorkspaceContentController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   Widget? get _banner => widget.afterSalesTrend ?? widget.afterInventoryAlerts;
-  bool? _savedDelivery;
 
   Future<void> _setDelivery(bool enabled) async {
-    if (_savingDelivery) return;
-    setState(() => _savingDelivery = true);
+    if (_screen._savingDelivery) return;
+    _screen.change(() => _screen._savingDelivery = true);
     try {
       final saved = await const SellerApplicationService().setSellerDelivery(
         enabled,
       );
       if (!mounted) return;
-      setState(() => _savedDelivery = saved);
+      _screen.change(() => _screen._savedDelivery = saved);
       widget.onReload();
     } catch (failure) {
       if (!mounted) return;
@@ -100,25 +113,25 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
       );
       widget.onReload();
     } finally {
-      if (mounted) setState(() => _savingDelivery = false);
+      if (mounted) _screen.change(() => _screen._savingDelivery = false);
     }
   }
 
   Widget _deliverySetting() => SwitchListTile.adaptive(
     key: const ValueKey('seller-enable-delivery'),
     contentPadding: EdgeInsets.zero,
-    title: Text('Enable Seller Delivery', style: _text(14, weight: 600)),
+    title: Text('Offer Campus meet-up', style: _text(14, weight: 600)),
     subtitle: Text(
-      _savingDelivery
+      _screen._savingDelivery
           ? 'Saving…'
-          : 'Allow Cash on Delivery for your products. You personally deliver each order.',
+          : 'Bring orders to buyers at an agreed campus spot. Buyers pay cash on hand-over.',
       style: _text(12, color: ProfileStyle.secondary),
     ),
     value:
-        _savedDelivery ??
+        _screen._savedDelivery ??
         (widget.data['seller'] is Map &&
             widget.data['seller']['seller_delivery_enabled'] == true),
-    onChanged: _savingDelivery ? null : _setDelivery,
+    onChanged: _screen._savingDelivery ? null : _setDelivery,
   );
   bool get _homeTypography =>
       widget.homeHighlightsOnly ||
@@ -142,30 +155,26 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     '90': 'Last 90 days',
   };
 
-  String _productSearch = '';
-  String _productFilter = 'all';
   final _productSearchController = TextEditingController();
 
   @override
   void didUpdateWidget(covariant SellerWorkspaceContent oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.data, widget.data)) _savedDelivery = null;
+    if (!identical(oldWidget.data, widget.data)) _screen._savedDelivery = null;
     if ((!widget.productSearchOpen && oldWidget.productSearchOpen) ||
         (oldWidget.destination != widget.destination &&
             widget.destination == SellerDestination.products)) {
-      _productSearch = '';
+      _screen._productSearch = '';
       _productSearchController.clear();
     }
   }
 
   @override
   void dispose() {
+    _screen.onDelete();
     _productSearchController.dispose();
     super.dispose();
   }
-
-  String _inventorySearch = '';
-  String _inventoryFilter = 'all';
 
   Future<void> _receiveStock(Map<String, dynamic> row) async {
     const service = SellerApplicationService();
@@ -340,12 +349,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     notes.dispose();
   }
 
-  String _orderSearch = '';
-  String _orderFilter = 'all';
-  bool _orderActionPending = false;
-
   Future<void> _advanceOrder(Map<String, dynamic> row, String action) async {
-    if (_orderActionPending) return;
+    if (_screen._orderActionPending) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
@@ -372,7 +377,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
       ),
     );
     if (confirmed != true || !mounted) return;
-    setState(() => _orderActionPending = true);
+    _screen.change(() => _screen._orderActionPending = true);
     try {
       final id = int.parse('${row['id']}');
       if (widget.onOrderProgress != null) {
@@ -401,7 +406,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
         );
       }
     } finally {
-      if (mounted) setState(() => _orderActionPending = false);
+      if (mounted) _screen.change(() => _screen._orderActionPending = false);
     }
   }
 
@@ -957,8 +962,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
             if (widget.productSearchOpen)
               searchField(
                 'Search my products',
-                _productSearch,
-                (value) => setState(() => _productSearch = value),
+                _screen._productSearch,
+                (value) => _screen.change(() => _screen._productSearch = value),
                 controller: _productSearchController,
                 autofocus: true,
               ),
@@ -973,8 +978,9 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
                 ('Rejected', 'rejected'),
                 ('Archived', 'archived'),
               ],
-              selected: _productFilter,
-              onSelected: (value) => setState(() => _productFilter = value),
+              selected: _screen._productFilter,
+              onSelected: (value) =>
+                  _screen.change(() => _screen._productFilter = value),
             ),
           ],
         ),
@@ -994,8 +1000,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     var products = rows(
       'products',
     ).where((row) => !bundles || row['product_type'] == 'bundle').toList();
-    if (_productSearch.trim().isNotEmpty) {
-      final query = _productSearch.trim().toLowerCase();
+    if (_screen._productSearch.trim().isNotEmpty) {
+      final query = _screen._productSearch.trim().toLowerCase();
       products = products
           .where(
             (product) =>
@@ -1004,13 +1010,13 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
           )
           .toList();
     }
-    if (!bundles && _productFilter != 'all') {
+    if (!bundles && _screen._productFilter != 'all') {
       products = products
           .where(
-            (product) => switch (_productFilter) {
+            (product) => switch (_screen._productFilter) {
               'single' => product['product_type'] != 'bundle',
               'bundle' => product['product_type'] == 'bundle',
-              _ => _productStatus(product) == _productFilter,
+              _ => _productStatus(product) == _screen._productFilter,
             },
           )
           .toList();
@@ -1022,8 +1028,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
             Expanded(
               child: searchField(
                 'Search bundles...',
-                _productSearch,
-                (value) => setState(() => _productSearch = value),
+                _screen._productSearch,
+                (value) => _screen.change(() => _screen._productSearch = value),
                 controller: _productSearchController,
               ),
             ),
@@ -1069,10 +1075,10 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
                   style: _text(12, color: HomeAppColors.secondaryText),
                 ),
                 TextButton(
-                  onPressed: () => setState(() {
-                    _productSearch = '';
+                  onPressed: () => _screen.change(() {
+                    _screen._productSearch = '';
                     _productSearchController.clear();
-                    _productFilter = 'all';
+                    _screen._productFilter = 'all';
                   }),
                   child: const Text('Clear search and filters'),
                 ),
@@ -1165,8 +1171,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
       ];
     }
 
-    if (!attention && _inventorySearch.trim().isNotEmpty) {
-      final q = _inventorySearch.trim().toLowerCase();
+    if (!attention && _screen._inventorySearch.trim().isNotEmpty) {
+      final q = _screen._inventorySearch.trim().toLowerCase();
       items = items
           .where(
             (i) =>
@@ -1175,28 +1181,32 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
           )
           .toList();
     }
-    if (!attention && _inventoryFilter != 'all') {
+    if (!attention && _screen._inventoryFilter != 'all') {
       items = items
-          .where((i) => '${i['status']}'.toLowerCase() == _inventoryFilter)
+          .where(
+            (i) => '${i['status']}'.toLowerCase() == _screen._inventoryFilter,
+          )
           .toList();
     }
 
     return [
       if (!attention) ...[
         _inventorySummary(allItems),
-        searchField('Search inventory by name or SKU...', _inventorySearch, (
-          v,
-        ) {
-          setState(() => _inventorySearch = v);
-        }),
+        searchField(
+          'Search inventory by name or SKU...',
+          _screen._inventorySearch,
+          (v) {
+            _screen.change(() => _screen._inventorySearch = v);
+          },
+        ),
         filterChips(
           options: const [
             ('All', 'all'),
             ('Low Stock', 'low_stock'),
             ('Out of Stock', 'out_of_stock'),
           ],
-          selected: _inventoryFilter,
-          onSelected: (v) => setState(() => _inventoryFilter = v),
+          selected: _screen._inventoryFilter,
+          onSelected: (v) => _screen.change(() => _screen._inventoryFilter = v),
         ),
       ],
       if (items.isEmpty)
@@ -1319,16 +1329,11 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
       line('Seller Delivery Started', date(row['delivery_started_at'])),
       line('Delivered', date(row['delivered_at'])),
     ],
-    line(
-      'Payment Method',
-      _recordedOrderValue(row['payment_method_label']) != 'Not recorded'
-          ? row['payment_method_label']
-          : switch (row['fulfillment_method']) {
-              'seller_delivery' => 'Cash on Delivery',
-              'pickup' => 'Cash on Pickup',
-              _ => 'Not recorded',
-            },
-    ),
+    line('Pickup or meet-up', switch (row['fulfillment_method']) {
+      'seller_delivery' => 'Campus meet-up',
+      'pickup' => 'Cash on pickup',
+      _ => _recordedOrderValue(row['payment_method_label']),
+    }),
     line('Total', money(row['total'])),
     if (row['fulfillment_method'] != 'seller_delivery')
       line(
@@ -1351,8 +1356,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     final pages = (widget.data['orders_pages'] as num?)?.toInt() ?? 1;
     var orderList = rows('orders');
 
-    if (!preview && _orderSearch.trim().isNotEmpty) {
-      final q = _orderSearch.trim().toLowerCase();
+    if (!preview && _screen._orderSearch.trim().isNotEmpty) {
+      final q = _screen._orderSearch.trim().toLowerCase();
       orderList = orderList
           .where(
             (o) =>
@@ -1362,7 +1367,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
           )
           .toList();
     }
-    if (!preview && _orderFilter != 'all') {
+    if (!preview && _screen._orderFilter != 'all') {
       orderList = orderList
           .where(
             (o) =>
@@ -1370,16 +1375,20 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
                   ' ',
                   '_',
                 ) ==
-                _orderFilter,
+                _screen._orderFilter,
           )
           .toList();
     }
 
     return [
       if (!preview) ...[
-        searchField('Search orders by code or customer...', _orderSearch, (v) {
-          setState(() => _orderSearch = v);
-        }),
+        searchField(
+          'Search orders by code or customer...',
+          _screen._orderSearch,
+          (v) {
+            _screen.change(() => _screen._orderSearch = v);
+          },
+        ),
         filterChips(
           options: const [
             ('All', 'all'),
@@ -1389,8 +1398,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
             ('Completed', 'completed'),
             ('Cancelled', 'cancelled'),
           ],
-          selected: _orderFilter,
-          onSelected: (v) => setState(() => _orderFilter = v),
+          selected: _screen._orderFilter,
+          onSelected: (v) => _screen.change(() => _screen._orderFilter = v),
         ),
       ],
       if (orderList.isEmpty) message('No orders yet.'),
@@ -1584,7 +1593,8 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
           (widget.recommendationsLoading && source == 'live');
       loadingAny |= loading;
       if (!loading && section['error'] == true) errors.add(source);
-      bySource[source] = loading ||
+      bySource[source] =
+          loading ||
               section['error'] == true ||
               (source == 'synthetic' &&
                   ['not_generated', 'disabled'].contains(section['status']))
@@ -1736,7 +1746,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
       result.add(const Divider(height: 1, color: HomeAppColors.bundleDivider));
       result.add(
         Semantics(
-          expanded: _showBundleHistory,
+          expanded: _screen._showBundleHistory,
           child: TextButton(
             key: const ValueKey('bundle-group-history'),
             style: TextButton.styleFrom(
@@ -1744,8 +1754,9 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
               padding: EdgeInsets.zero,
               minimumSize: const Size(48, 48),
             ),
-            onPressed: () =>
-                setState(() => _showBundleHistory = !_showBundleHistory),
+            onPressed: () => _screen.change(
+              () => _screen._showBundleHistory = !_screen._showBundleHistory,
+            ),
             child: Row(
               children: [
                 Expanded(
@@ -1760,7 +1771,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
                 ),
                 const SizedBox(width: 8),
                 Icon(
-                  _showBundleHistory
+                  _screen._showBundleHistory
                       ? Icons.keyboard_arrow_up
                       : Icons.keyboard_arrow_down,
                   color: HomeAppColors.navy,
@@ -1770,7 +1781,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
           ),
         ),
       );
-      if (_showBundleHistory) {
+      if (_screen._showBundleHistory) {
         for (final row in history) {
           result.add(bundleCard(row, SellerBundleCardVariant.history));
         }
@@ -2009,9 +2020,263 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
     );
   }
 
+  static const _shortMonths = [
+    'Jan',
+    'Feb',
+    'Mar',
+    'Apr',
+    'May',
+    'Jun',
+    'Jul',
+    'Aug',
+    'Sep',
+    'Oct',
+    'Nov',
+    'Dec',
+  ];
+
+  String _formatShareDate(Object? iso) {
+    final parsed = iso is String ? DateTime.tryParse(iso)?.toLocal() : null;
+    if (parsed == null) return '';
+    return 'Shared ${_shortMonths[parsed.month - 1]} ${parsed.day}';
+  }
+
+  Widget _insightStatCell(String label, String value) => Expanded(
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+      decoration: BoxDecoration(
+        color: HomeAppColors.bundleLight,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: HomeAppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(label, style: InterTypography.sized(11.5, color: HomeAppColors.ink)),
+          const SizedBox(height: 2),
+          Text(
+            value,
+            style: InterTypography.sized(15, weight: 600, color: HomeAppColors.navy),
+          ),
+        ],
+      ),
+    ),
+  );
+
+  Widget _adminInsightEntry(Map<String, dynamic> share) {
+    final summary = share['summary'] is Map
+        ? Map<String, dynamic>.from(share['summary'] as Map)
+        : const <String, dynamic>{};
+    final sharedText = _formatShareDate(share['shared_at']);
+    final periodLabel = (share['period_label'] ?? '').toString().trim();
+    final subtitleParts = [
+      if (sharedText.isNotEmpty) sharedText,
+      if (periodLabel.isNotEmpty) periodLabel,
+    ];
+    final topProduct = summary['top_product'] is Map
+        ? Map<String, dynamic>.from(summary['top_product'] as Map)
+        : null;
+    final topName = (topProduct?['name'] ?? '').toString().trim();
+    final lowStock = summary['low_stock'] is List
+        ? (summary['low_stock'] as List)
+              .map((item) => item.toString().trim())
+              .where((item) => item.isNotEmpty)
+              .toList()
+        : const <String>[];
+    final expiring = summary['expiring'] is List
+        ? (summary['expiring'] as List)
+              .map((item) => item.toString().trim())
+              .where((item) => item.isNotEmpty)
+              .toList()
+        : const <String>[];
+    final note = (share['note'] ?? '').toString().trim();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (subtitleParts.isNotEmpty) ...[
+          Text(
+            subtitleParts.join(' · '),
+            style: InterTypography.sized(12.5, color: HomeAppColors.ink),
+          ),
+          const SizedBox(height: 10),
+        ],
+        Row(
+          children: [
+            _insightStatCell('Revenue', money(summary['revenue'])),
+            const SizedBox(width: 8),
+            _insightStatCell(
+              'Completed orders',
+              '${summary['completed_orders'] ?? 0}',
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            _insightStatCell('Units sold', '${summary['units_sold'] ?? 0}'),
+            const SizedBox(width: 8),
+            _insightStatCell(
+              'Pending orders',
+              '${summary['pending_orders'] ?? 0}',
+            ),
+          ],
+        ),
+        if (topName.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Text(
+            'Top product: $topName · ${topProduct?['units'] ?? 0} sold',
+            style: InterTypography.sized(12.5, color: HomeAppColors.ink),
+          ),
+        ],
+        if (lowStock.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Low stock: ${lowStock.join(', ')}',
+            style: InterTypography.sized(12.5, color: HomeAppColors.ink),
+          ),
+        ],
+        if (expiring.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          Text(
+            'Expiring soon: ${expiring.join(', ')}',
+            style: InterTypography.sized(12.5, color: HomeAppColors.ink),
+          ),
+        ],
+        if (note.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF0F8),
+              borderRadius: BorderRadius.circular(10),
+            ),
+            child: Text(
+              '"$note"',
+              style: InterTypography.sized(12.5, color: HomeAppColors.ink),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _adminInsightsCard() {
+    final raw = widget.data['admin_insights'];
+    final shares = raw is List
+        ? raw
+              .whereType<Map>()
+              .map((row) => Map<String, dynamic>.from(row))
+              .toList()
+        : const <Map<String, dynamic>>[];
+    if (shares.isEmpty) return const SizedBox.shrink();
+    final latest = shares.first;
+    final earlier = shares.skip(1).take(2).toList();
+    return Container(
+      key: const ValueKey('seller-admin-insights-card'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: HomeAppColors.white,
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: HomeAppColors.border),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(
+                LucideIcons.sparkles,
+                size: 18,
+                color: HomeAppColors.navy,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  'From CampusHub admin',
+                  style: InterTypography.sized(
+                    15,
+                    weight: 600,
+                    color: HomeAppColors.navy,
+                  ),
+                ),
+              ),
+              if (latest['is_new'] == true)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: HomeAppColors.bundlePaleGold,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    'New',
+                    style: InterTypography.sized(
+                      11.5,
+                      weight: 600,
+                      color: HomeAppColors.todoAttentionText,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          _adminInsightEntry(latest),
+          if (earlier.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            InkWell(
+              key: const ValueKey('seller-admin-insights-toggle'),
+              onTap: () => _screen.change(
+                () => _screen._showEarlierShares = !_screen._showEarlierShares,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      _screen._showEarlierShares
+                          ? 'Hide earlier shares'
+                          : 'See earlier shares',
+                      style: InterTypography.sized(
+                        13,
+                        weight: 600,
+                        color: HomeAppColors.navy,
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    Icon(
+                      _screen._showEarlierShares
+                          ? Icons.expand_less
+                          : Icons.expand_more,
+                      size: 18,
+                      color: HomeAppColors.navy,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (_screen._showEarlierShares)
+              for (final share in earlier) ...[
+                const Divider(height: 20, color: HomeAppColors.border),
+                _adminInsightEntry(share),
+              ],
+          ],
+        ],
+      ),
+    );
+  }
+
   List<Widget> homeHighlights(BuildContext context) => [
     _homeToDo(),
     const SizedBox(height: 16),
+    if (widget.data['admin_insights'] is List &&
+        (widget.data['admin_insights'] as List).isNotEmpty) ...[
+      _adminInsightsCard(),
+      const SizedBox(height: 16),
+    ],
     LayoutBuilder(
       key: const ValueKey('seller-sales-overview-header'),
       builder: (context, constraints) {
@@ -2545,8 +2810,7 @@ class _SellerWorkspaceContentState extends State<SellerWorkspaceContent> {
       ),
   ];
 
-  @override
-  Widget build(BuildContext context) => Theme(
+  Widget _buildView(BuildContext context) => Theme(
     data: _homeTypography
         ? InterTypography.theme(Theme.of(context))
         : Theme.of(context),

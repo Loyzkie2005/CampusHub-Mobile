@@ -1,35 +1,35 @@
+import 'package:get/get.dart' show GetBuilder;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../routes/app_routes.dart';
 import '../../theme/app_typography.dart';
 import '../../services/auth_service.dart';
-import '../../services/chat_service.dart';
-import '../../session/session_service.dart';
+import '../../controllers/chat_controller.dart';
+import '../../controllers/session_controller.dart';
 import '../home/home_preview_cards.dart';
 import '../profile/profile_widgets.dart';
 
 abstract final class _DrawerStyle {
-  static const rowHeight = 48.0;
-  static const iconSize = 20.0;
+  static const primaryIconSize = 20.0;
+  static const secondaryIconSize = 17.0;
   static const chevronSize = 16.0;
-  static const radius = 8.0;
-  // Clean white grouped cards with a solid-navy selected destination.
-  static const cardRadius = 16.0;
-  static const ink = HomeAppColors.navy;
-  static const gold = Color(0xFFFCB315);
+  static const navy = HomeAppColors.navy;
+  static const ink = Color(0xFF17172A);
+  static const gold = Color(0xFFFCB316);
+  static const paleGoldBg = Color(0xFFFEF3D6);
+  static const paleGoldInk = Color(0xFF4A3300);
   static const border = Color(0xFFE2E8F0);
-  static const activeSurface = Color(0xFF1A1851);
-  static const onActive = Colors.white;
-  static const chevronColor = Color(0x731A1851);
+  static const activeSurface = Color(0xFFEEF0F8);
 
   static TextStyle text(double size, Color color, {int weight = 500}) =>
       InterTypography.sized(size, weight: weight, color: color);
 }
 
 // Keep workspace destinations intact: Home still links to saved suggestions.
-// Visible labels and section headers match the clean-white seller drawer.
+// Visible labels and section headers match the straight-list drawer.
 enum SellerDestination {
   home('Home', 'MAIN', Iconsax.home_2_copy),
   overview('Dashboard', 'MY SHOP', Iconsax.element_3_copy),
@@ -39,10 +39,13 @@ enum SellerDestination {
   inventory('Inventory', 'MY SHOP', Iconsax.layer_copy),
   orders('Orders', 'MY SHOP', Iconsax.shopping_cart_copy),
   bundles('Bundles', 'MY SHOP', Iconsax.box_add_copy),
-  analytics('Sales & Statements', 'MY SHOP', Iconsax.chart_21_copy),
-  recommendations('Suggested Product Bundles', 'MY SHOP', Iconsax.lamp_on_copy),
-  messages('Messages', 'MESSAGES', Iconsax.message_copy),
-  settings('Account Settings', 'ACCOUNT', Iconsax.setting_2_copy);
+  analytics('Sales', 'MY SHOP', Iconsax.chart_21_copy),
+  recommendations('Bundle Suggestions', 'MY SHOP', Iconsax.lamp_on_copy),
+  messages('Messages', 'MAIN', Iconsax.message_copy),
+  applyToSell('Apply to Sell', 'MORE', Iconsax.shop_copy),
+  profile('Profile', 'ACCOUNT', LucideIcons.user),
+  settings('Settings', 'MORE', LucideIcons.settings),
+  help('Help & Support', 'MORE', Iconsax.message_question_copy);
 
   const SellerDestination(this.label, this.section, this.icon);
   final String label, section;
@@ -58,6 +61,7 @@ class CampusHubDrawer extends StatelessWidget {
     required this.onSelected,
     this.selected,
     this.onProfile,
+    this.sellerStatus,
   });
 
   final AuthUser? user;
@@ -65,6 +69,7 @@ class CampusHubDrawer extends StatelessWidget {
   final SellerDestination? selected;
   final ValueChanged<SellerDestination> onSelected;
   final VoidCallback? onProfile;
+  final String? sellerStatus;
 
   static const sellerDestinations = [
     SellerDestination.overview,
@@ -75,14 +80,22 @@ class CampusHubDrawer extends StatelessWidget {
     SellerDestination.analytics,
   ];
 
-  // Sections: MAIN, MY SHOP (approved sellers only), MESSAGES.
-  // Account Settings is accessed through Profile > Account & Security.
+  // Sections: MAIN (labeled MENU), MY SHOP (approved sellers only), MORE.
   List<SellerDestination> get destinations => [
     SellerDestination.home,
     SellerDestination.purchases,
     SellerDestination.bookings,
-    if (sellerApproved) ...sellerDestinations,
     SellerDestination.messages,
+    if (sellerApproved) ...[
+      SellerDestination.overview,
+      SellerDestination.products,
+      SellerDestination.inventory,
+      SellerDestination.orders,
+      SellerDestination.bundles,
+      SellerDestination.recommendations,
+      SellerDestination.analytics,
+    ],
+    SellerDestination.help,
   ];
 
   Future<void> _logout(BuildContext context) async {
@@ -106,94 +119,136 @@ class CampusHubDrawer extends StatelessWidget {
     );
     if (confirmed != true || !navigator.mounted) return;
     // Same existing logout sequence as Profile; no new authentication behavior.
-    await ChatService.instance.disconnect();
-    await SessionService.clearUser();
+    await ChatController.instance.disconnect();
+    await SessionController.instance.clearUser();
     if (navigator.mounted) {
       navigator.pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
     }
   }
 
-  /// White rounded container with a subtle border grouping section menu items.
-  Widget _card({Key? key, required List<Widget> children}) => Container(
-    key: key,
-    padding: const EdgeInsets.symmetric(vertical: 4),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: _DrawerStyle.border),
-      borderRadius: BorderRadius.circular(_DrawerStyle.cardRadius),
+  Widget _applyToSellCard() => Padding(
+    padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+    child: Material(
+      color: _DrawerStyle.paleGoldBg,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        key: const ValueKey('drawer-apply-to-sell'),
+        borderRadius: BorderRadius.circular(12),
+        onTap: () => onSelected(SellerDestination.applyToSell),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 10),
+          child: Row(
+            children: [
+              const ExcludeSemantics(
+                child: Icon(
+                  Iconsax.shop_copy,
+                  size: _DrawerStyle.primaryIconSize,
+                  color: _DrawerStyle.navy,
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      sellerStatus == 'pending'
+                          ? 'Seller application'
+                          : 'Apply to Sell',
+                      style: _DrawerStyle.text(
+                        13.5,
+                        _DrawerStyle.navy,
+                        weight: 600,
+                      ),
+                    ),
+                    Text(
+                      switch (sellerStatus) {
+                        'pending' => 'Waiting for admin review',
+                        'rejected' => 'Not approved yet. You can reapply.',
+                        _ => 'Sell your products on campus',
+                      },
+                      style: _DrawerStyle.text(
+                        11.5,
+                        _DrawerStyle.paleGoldInk,
+                        weight: 400,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const ExcludeSemantics(
+                child: Icon(
+                  LucideIcons.chevronRight,
+                  size: _DrawerStyle.chevronSize,
+                  color: _DrawerStyle.navy,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     ),
-    child: Column(mainAxisSize: MainAxisSize.min, children: children),
   );
 
   Widget _entry(BuildContext context, SellerDestination item) {
     final active = selected == item;
+    final secondary = item.section == 'MORE';
     return Semantics(
       selected: active,
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
-        child: Material(
-          key: active ? ValueKey('seller-menu-active-${item.name}') : null,
-          color: active ? _DrawerStyle.activeSurface : Colors.transparent,
-          borderRadius: BorderRadius.circular(10),
-          child: InkWell(
-            key: ValueKey('seller-menu-${item.name}'),
-            borderRadius: BorderRadius.circular(10),
-            onTap: () => onSelected(item),
-            child: Container(
-              constraints: const BoxConstraints(
-                minHeight: _DrawerStyle.rowHeight,
-              ),
-              padding: const EdgeInsets.fromLTRB(7, 12, 7, 12),
-              child: Row(
-                children: [
-                  ExcludeSemantics(
-                    child: Icon(
-                      item.icon,
-                      size: _DrawerStyle.iconSize,
-                      color: active ? _DrawerStyle.onActive : _DrawerStyle.ink,
+      child: Material(
+        key: active ? ValueKey('seller-menu-active-${item.name}') : null,
+        color: active ? _DrawerStyle.activeSurface : Colors.transparent,
+        child: InkWell(
+          key: ValueKey('seller-menu-${item.name}'),
+          onTap: () => onSelected(item),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: 16,
+              vertical: secondary ? 8 : 10,
+            ),
+            child: Row(
+              children: [
+                ExcludeSemantics(
+                  child: Icon(
+                    item.icon,
+                    size: secondary
+                        ? _DrawerStyle.secondaryIconSize
+                        : _DrawerStyle.primaryIconSize,
+                    color: _DrawerStyle.navy,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Text(
+                    item.label,
+                    softWrap: true,
+                    style: _DrawerStyle.text(
+                      secondary ? 13 : 14,
+                      _DrawerStyle.navy,
+                      weight: active ? 600 : (secondary ? 400 : 500),
                     ),
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Text(
-                      item.label,
-                      softWrap: true,
-                      style: _DrawerStyle.text(
-                        14,
-                        active ? _DrawerStyle.onActive : _DrawerStyle.ink,
-                        weight: active ? 600 : 500,
-                      ),
-                    ),
+                ),
+                if (item == SellerDestination.messages)
+                  GetBuilder<ChatController>(
+                    init: ChatController.instance,
+                    global: false,
+                    autoRemove: false,
+                    builder: (controller) {
+                      final unread = ChatController.instance.conversations
+                          .fold<int>(0, (sum, row) => sum + row.unreadCount);
+                      if (unread <= 0) return const SizedBox.shrink();
+                      return Padding(
+                        padding: const EdgeInsets.only(left: 8),
+                        child: Badge(
+                          backgroundColor: _DrawerStyle.gold,
+                          textColor: _DrawerStyle.navy,
+                          label: Text(unread > 99 ? '99+' : '$unread'),
+                        ),
+                      );
+                    },
                   ),
-                  if (item == SellerDestination.messages)
-                    AnimatedBuilder(
-                      animation: ChatService.instance,
-                      builder: (context, _) {
-                        final unread = ChatService.instance.conversations
-                            .fold<int>(0, (sum, row) => sum + row.unreadCount);
-                        if (unread <= 0) return const SizedBox.shrink();
-                        return Padding(
-                          padding: const EdgeInsets.only(left: 8),
-                          child: Badge(
-                            backgroundColor: _DrawerStyle.gold,
-                            textColor: _DrawerStyle.ink,
-                            label: Text(unread > 99 ? '99+' : '$unread'),
-                          ),
-                        );
-                      },
-                    ),
-                  const SizedBox(width: 8),
-                  ExcludeSemantics(
-                    child: Icon(
-                      Iconsax.arrow_right_3_copy,
-                      size: _DrawerStyle.chevronSize,
-                      color: active
-                          ? _DrawerStyle.onActive.withValues(alpha: .8)
-                          : _DrawerStyle.chevronColor,
-                    ),
-                  ),
-                ],
-              ),
+              ],
             ),
           ),
         ),
@@ -201,17 +256,52 @@ class CampusHubDrawer extends StatelessWidget {
     );
   }
 
+  Widget _logoutEntry(BuildContext context) => Material(
+    color: Colors.transparent,
+    child: InkWell(
+      key: const ValueKey('campushub-drawer-logout'),
+      onTap: () => _logout(context),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+        child: Row(
+          children: [
+            const ExcludeSemantics(
+              child: Icon(
+                Iconsax.logout_copy,
+                color: _DrawerStyle.navy,
+                size: _DrawerStyle.secondaryIconSize,
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(
+                'Log Out',
+                style: _DrawerStyle.text(13, _DrawerStyle.navy, weight: 400),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
+  static const _sectionLabels = {
+    'MAIN': 'MENU',
+    'MY SHOP': 'MY SHOP',
+    'MORE': 'MORE',
+  };
+
   Widget _sectionHeading(String section) => Padding(
-    padding: const EdgeInsets.fromLTRB(12, 20, 12, 8),
+    padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
     child: Semantics(
       header: true,
       child: Text(
-        section,
+        _sectionLabels[section] ?? section,
         style: _DrawerStyle.text(
-          11,
-          HomeAppColors.navy,
+          10.5,
+          _DrawerStyle.navy.withValues(alpha: 0.75),
           weight: 600,
-        ).copyWith(letterSpacing: .6),
+        ).copyWith(letterSpacing: 0.4),
       ),
     ),
   );
@@ -219,8 +309,8 @@ class CampusHubDrawer extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     // The sidebar surface is pure white.
+    const navy = _DrawerStyle.navy;
     const ink = _DrawerStyle.ink;
-    const muted = ink;
     const surface = Colors.white;
     final fullName = user?.fullName.trim() ?? '';
     final parts = [
@@ -237,7 +327,7 @@ class CampusHubDrawer extends StatelessWidget {
     final academic = [
       user?.program.trim() ?? '',
       user?.yearSection.trim() ?? '',
-    ].where((part) => part.isNotEmpty).join(' \u00b7 ');
+    ].where((part) => part.isNotEmpty).join(' ');
     final photo = user?.resolvedProfilePhotoUrl ?? '';
     final entries = destinations;
 
@@ -263,20 +353,14 @@ class CampusHubDrawer extends StatelessWidget {
                 // Vertically scrollable menu for smaller screens.
                 child: ListView(
                   key: const ValueKey('seller-navigation-list'),
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 16),
+                  padding: const EdgeInsets.only(bottom: 8),
                   children: [
                     Tooltip(
                       message: 'Open Profile',
                       child: InkWell(
                         onTap: onProfile,
-                        borderRadius: BorderRadius.circular(
-                          _DrawerStyle.radius,
-                        ),
                         child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 8,
-                          ),
+                          padding: const EdgeInsets.all(16),
                           child: Row(
                             children: [
                               Semantics(
@@ -287,7 +371,7 @@ class CampusHubDrawer extends StatelessWidget {
                                   key: const ValueKey('seller-profile-avatar'),
                                   radius: 24,
                                   backgroundColor: const Color(0xFFF1F5F9),
-                                  foregroundColor: ink,
+                                  foregroundColor: navy,
                                   foregroundImage: photo.isEmpty
                                       ? null
                                       : NetworkImage(photo),
@@ -298,13 +382,13 @@ class CampusHubDrawer extends StatelessWidget {
                                       ? const Icon(
                                           Iconsax.user_copy,
                                           size: 24,
-                                          color: ink,
+                                          color: navy,
                                         )
                                       : Text(
                                           name.characters.first.toUpperCase(),
                                           style: ProfileStyle.identityText(
                                             18,
-                                            color: ink,
+                                            color: navy,
                                             weight: 600,
                                           ),
                                         ),
@@ -318,18 +402,18 @@ class CampusHubDrawer extends StatelessWidget {
                                     Text(
                                       name,
                                       style: ProfileStyle.identityText(
-                                        16,
-                                        color: ink,
+                                        15,
+                                        color: navy,
                                         weight: 600,
                                       ),
                                     ),
                                     if (academic.isNotEmpty) ...[
-                                      const SizedBox(height: 4),
+                                      const SizedBox(height: 2),
                                       Text(
                                         academic,
                                         style: ProfileStyle.identityText(
                                           12,
-                                          color: muted,
+                                          color: ink,
                                           weight: 400,
                                         ),
                                       ),
@@ -337,104 +421,54 @@ class CampusHubDrawer extends StatelessWidget {
                                   ],
                                 ),
                               ),
-                              const Icon(
-                                Iconsax.arrow_right_3_copy,
-                                size: _DrawerStyle.chevronSize,
-                                color: _DrawerStyle.chevronColor,
+                              const ExcludeSemantics(
+                                child: Icon(
+                                  LucideIcons.chevronRight,
+                                  size: 18,
+                                  color: navy,
+                                ),
                               ),
                             ],
                           ),
                         ),
                       ),
                     ),
-                    const Padding(
-                      padding: EdgeInsets.only(top: 12),
-                      child: Divider(
-                        key: ValueKey('seller-profile-divider'),
-                        height: 1,
-                        thickness: 1,
-                        color: _DrawerStyle.border,
-                      ),
+                    const Divider(
+                      key: ValueKey('seller-profile-divider'),
+                      height: 1,
+                      thickness: 0.5,
+                      color: _DrawerStyle.border,
                     ),
                     for (final section
                         in entries.map((item) => item.section).toSet()) ...[
                       _sectionHeading(section),
-                      _card(
-                        key: ValueKey('seller-menu-group-$section'),
-                        children: [
-                          for (final item in entries.where(
-                            (item) => item.section == section,
-                          ))
-                            _entry(context, item),
-                        ],
-                      ),
+                      for (final item in entries.where(
+                        (item) => item.section == section,
+                      ))
+                        _entry(context, item),
+                      if (section == 'MAIN' && !sellerApproved)
+                        _applyToSellCard(),
+                      if (section == 'MORE') _logoutEntry(context),
                     ],
                   ],
                 ),
               ),
-              // Logout is a clean row separated by a divider, matching Design B.
-              Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: _DrawerStyle.border,
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
-                    child: Material(
-                      color: Colors.transparent,
-                      child: InkWell(
-                        key: const ValueKey('campushub-drawer-logout'),
-                        borderRadius: BorderRadius.circular(
-                          _DrawerStyle.radius,
-                        ),
-                        onTap: () => _logout(context),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minHeight: _DrawerStyle.rowHeight,
-                          ),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                              vertical: 12,
-                            ),
-                            child: Row(
-                              children: [
-                                const ExcludeSemantics(
-                                  child: Icon(
-                                    Iconsax.logout_copy,
-                                    color: ink,
-                                    size: _DrawerStyle.iconSize,
-                                  ),
-                                ),
-                                const SizedBox(width: 14),
-                                Expanded(
-                                  child: Text(
-                                    'Logout',
-                                    style: _DrawerStyle.text(
-                                      14,
-                                      ink,
-                                      weight: 500,
-                                    ),
-                                  ),
-                                ),
-                                const ExcludeSemantics(
-                                  child: Icon(
-                                    Iconsax.arrow_right_3_copy,
-                                    size: _DrawerStyle.chevronSize,
-                                    color: _DrawerStyle.chevronColor,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
+              Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: Text(
+                    'CampusHub v1.0 \u00b7 USTP Oroquieta',
+                    style: _DrawerStyle.text(
+                      10.5,
+                      navy.withValues(alpha: 0.75),
+                      weight: 400,
                     ),
                   ),
-                ],
+                ),
               ),
             ],
           ),
@@ -461,6 +495,7 @@ class SellerDrawer extends StatelessWidget {
   static const drawerDestinations = [
     ...CampusHubDrawer.sellerDestinations,
     SellerDestination.messages,
+    SellerDestination.profile,
   ];
   @override
   Widget build(BuildContext context) => CampusHubDrawer(

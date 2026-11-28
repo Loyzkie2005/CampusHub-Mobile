@@ -24,6 +24,7 @@ class ServiceItem {
   final List<MapEntry<String, String>> information;
   String get id => facility.id;
   String get name => facility.name;
+  int get bookingCount => facility.bookingCount;
   String get kind => switch (facility.facilityType) {
     'food_analysis' => 'laboratory',
     'training_kitchen' => 'assessment',

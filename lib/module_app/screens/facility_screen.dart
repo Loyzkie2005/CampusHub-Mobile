@@ -1,3 +1,4 @@
+import '../theme/refresh_indicator_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 
@@ -6,6 +7,10 @@ import '../services/facility_service.dart';
 import '../widgets/facilities/resource_catalog_card.dart';
 import '../widgets/home/home_preview_cards.dart';
 import 'facility_details_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/facility_screen_controllers.dart';
 
 class FacilitiesPage extends StatefulWidget {
   const FacilitiesPage({
@@ -20,9 +25,22 @@ class FacilitiesPage extends StatefulWidget {
 }
 
 class _FacilitiesPageState extends State<FacilitiesPage> {
-  List<FacilityItem> _facilities = const [];
-  bool _isLoading = true;
-  String? _errorMessage;
+  late final FacilitiesPageController _screen = FacilitiesPageController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<FacilitiesPageController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -31,25 +49,28 @@ class _FacilitiesPageState extends State<FacilitiesPage> {
   }
 
   Future<void> _fetchFacilities() async {
-    setState(() {
-      _isLoading = true;
-      _errorMessage = null;
+    _screen.change(() {
+      _screen._isLoading = true;
+      _screen._errorMessage = null;
     });
 
     final result = await widget.loadFacilities();
     if (!mounted) return;
 
     if (result.success) {
-      setState(() {
-        _facilities = result.facilities.map(FacilityItem.fromJson).toList();
-        _isLoading = false;
+      _screen.change(() {
+        _screen._facilities = result.facilities
+            .map(FacilityItem.fromJson)
+            .toList();
+        _screen._isLoading = false;
       });
       return;
     }
 
-    setState(() {
-      _errorMessage = result.message ?? 'Cannot reach CampusHub server.';
-      _isLoading = false;
+    _screen.change(() {
+      _screen._errorMessage =
+          result.message ?? 'Cannot reach CampusHub server.';
+      _screen._isLoading = false;
     });
   }
 
@@ -64,9 +85,10 @@ class _FacilitiesPageState extends State<FacilitiesPage> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     return RefreshIndicator(
+      color: RefreshIndicatorColors.foreground,
+      backgroundColor: RefreshIndicatorColors.background,
       onRefresh: _fetchFacilities,
       child: ListView(
         physics: const AlwaysScrollableScrollPhysics(),
@@ -78,20 +100,20 @@ class _FacilitiesPageState extends State<FacilitiesPage> {
           24 + MediaQuery.paddingOf(context).bottom,
         ),
         children: [
-          if (_isLoading)
+          if (_screen._isLoading)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 32),
               child: Center(child: CircularProgressIndicator()),
             )
-          else if (_errorMessage != null)
+          else if (_screen._errorMessage != null)
             _FacilityEmptyState(
               icon: Icons.cloud_off_outlined,
               title: 'Unable to load facilities',
-              message: _errorMessage!,
+              message: _screen._errorMessage!,
               actionLabel: 'Retry',
               onAction: _fetchFacilities,
             )
-          else if (_facilities.isEmpty)
+          else if (_screen._facilities.isEmpty)
             _FacilityEmptyState(
               icon: Icons.assignment_outlined,
               title: 'No facilities yet',
@@ -102,7 +124,7 @@ class _FacilitiesPageState extends State<FacilitiesPage> {
           else
             ResourceCardGrid(
               children: [
-                for (final facility in _facilities)
+                for (final facility in _screen._facilities)
                   FacilityPreviewCard(
                     facility: facility,
                     onDetails: () => _openFacilityDetails(facility),

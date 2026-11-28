@@ -38,7 +38,7 @@ void main() {
     expect(find.byKey(const ValueKey('dashboard-search-bar')), findsOneWidget);
     expect(find.text('Search CampusHub...'), findsOneWidget);
     expect(find.byTooltip('Cart'), findsNothing);
-    expect(find.byTooltip('Open Profile'), findsNothing);
+    expect(find.byTooltip('Open profile'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('navbar-item-2')));
     await tester.pumpAndSettle();
     expect(
@@ -119,12 +119,12 @@ void main() {
       expect(tester.takeException(), isNull);
       expect(
         find.byKey(const ValueKey('header-profile-outline')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(find.text('Search CampusHub...'), findsOneWidget);
-      expect(find.text('Welcome Back,'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-brand-wordmark')), findsOneWidget);
       expect(find.byIcon(Iconsax.menu_1_copy), findsNothing);
-      await tester.tap(find.byKey(const ValueKey('dashboard-profile-avatar')));
+      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
       expect(
         tester.state<ScaffoldState>(find.byType(Scaffold).first).isDrawerOpen,

@@ -3,22 +3,25 @@ import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:get/get.dart';
 
 import 'module_app/routes/app_router.dart';
 import 'module_app/routes/app_routes.dart';
-import 'module_app/services/cart_service.dart';
-import 'module_app/services/push_notification_service.dart';
-import 'module_app/services/theme_service.dart';
+import 'module_app/controllers/cart_controller.dart';
+import 'module_app/controllers/push_notification_controller.dart';
+import 'module_app/controllers/theme_controller.dart';
+import 'module_app/controllers/app_bindings.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
-  await CartService.instance.load();
-  await ThemeService.instance.load();
+  CampusHubBindings().dependencies();
+  await CartController.instance.load();
+  await ThemeController.instance.load();
   runApp(const CampusHubApp());
   // Request first-launch notification permission after the first visible frame,
   // before login; optional push errors must not block the startup screen.
   WidgetsBinding.instance.addPostFrameCallback((_) {
-    unawaited(PushNotificationService.instance.start());
+    unawaited(PushNotificationController.instance.start());
   });
 }
 
@@ -39,10 +42,10 @@ class _CampusHubAppState extends State<CampusHubApp> {
     _notificationObserver = _NotificationRouteObserver(
       _scheduleNotificationOpen,
     );
-    PushNotificationService.instance.pendingProductNotification.addListener(
+    PushNotificationController.instance.pendingProductNotification.addListener(
       _scheduleNotificationOpen,
     );
-    PushNotificationService.instance.stateChanges.addListener(
+    PushNotificationController.instance.stateChanges.addListener(
       _scheduleNotificationOpen,
     );
   }
@@ -61,7 +64,7 @@ class _CampusHubAppState extends State<CampusHubApp> {
           ].contains(_notificationObserver.currentName)) {
         return;
       }
-      final target = PushNotificationService.instance
+      final target = PushNotificationController.instance
           .takePendingProductNotification();
       if (target == null) return;
       final navigator = _navigatorKey.currentState!;
@@ -87,10 +90,9 @@ class _CampusHubAppState extends State<CampusHubApp> {
 
   @override
   void dispose() {
-    PushNotificationService.instance.pendingProductNotification.removeListener(
-      _scheduleNotificationOpen,
-    );
-    PushNotificationService.instance.stateChanges.removeListener(
+    PushNotificationController.instance.pendingProductNotification
+        .removeListener(_scheduleNotificationOpen);
+    PushNotificationController.instance.stateChanges.removeListener(
       _scheduleNotificationOpen,
     );
     super.dispose();
@@ -98,12 +100,15 @@ class _CampusHubAppState extends State<CampusHubApp> {
 
   @override
   Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: ThemeService.instance,
-      builder: (context, _) {
-        final isLightMode = ThemeService.instance.isLightMode;
+    return GetBuilder<ThemeController>(
+      init: ThemeController.instance,
+      global: false,
+      autoRemove: false,
+      builder: (themeController) {
+        final isLightMode = ThemeController.instance.isLightMode;
 
-        return MaterialApp(
+        return GetMaterialApp(
+          initialBinding: CampusHubBindings(),
           navigatorKey: _navigatorKey,
           navigatorObservers: [_notificationObserver],
           title: 'CampusHub',
@@ -122,7 +127,7 @@ class _CampusHubAppState extends State<CampusHubApp> {
               fontFamily: AppTypography.family,
             ),
           ),
-          themeMode: ThemeService.instance.themeMode,
+          themeMode: ThemeController.instance.themeMode,
           builder: (context, child) {
             return AnnotatedRegion<SystemUiOverlayStyle>(
               value: SystemUiOverlayStyle(

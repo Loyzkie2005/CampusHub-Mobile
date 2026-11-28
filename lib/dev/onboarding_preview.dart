@@ -22,12 +22,7 @@ Future<void> runOnboardingPreview() async {
 
 class OnboardingPreviewBackend {
   static const token = 'preview-only-not-a-valid-login-token';
-  static const food = [
-    'Meals',
-    'Snacks',
-    'Desserts',
-    'Beverages',
-  ];
+  static const food = ['Meals', 'Snacks', 'Desserts', 'Beverages'];
   final requests = <String>[];
   Map<String, dynamic> user = {};
 

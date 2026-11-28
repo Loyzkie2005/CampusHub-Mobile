@@ -1,8 +1,11 @@
 import 'package:campushub/module_app/theme/app_typography.dart';
+import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:lucide_icons/lucide_icons.dart';
@@ -10,26 +13,56 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../models/product_item.dart';
 import '../services/product_service.dart';
 import '../services/seller_application_service.dart';
+import '../widgets/common/success_burst.dart';
 import '../widgets/product_image.dart';
 import '../widgets/seller/product_inventory_fields.dart';
+import '../widgets/seller/product_options_fields.dart';
+import '../widgets/seller/product_option_group_sheet.dart';
 import '../widgets/seller/product_expiry_field.dart';
 import '../widgets/seller/product_step_timeline.dart';
 import '../widgets/seller/product_tag_input.dart';
 import '../widgets/seller/product_upload_icon.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
 
-/// Four retained draft steps; ownership and approval remain enforced by Django.
+part '../controllers/screens/seller_add_product_page_controllers.dart';
+
+/// Five retained draft steps; ownership and approval remain enforced by Django.
 enum ProductSubmissionDestination { products, home }
 
 class SellerAddProductPage extends StatefulWidget {
-  const SellerAddProductPage({super.key, required this.categories});
+  const SellerAddProductPage({
+    super.key,
+    required this.categories,
+    this.defaultPickupSpot = '',
+    this.service = const SellerApplicationService(),
+  });
 
   final List<String> categories;
+
+  /// Seller's default pickup spot from Django (blank until set).
+  final String defaultPickupSpot;
+
+  /// Saves the seller default when it is first set from the submit sheet.
+  final SellerApplicationService service;
 
   @override
   State<SellerAddProductPage> createState() => _SellerAddProductPageState();
 }
 
 class _SellerAddProductPageState extends State<SellerAddProductPage> {
+  late final SellerAddProductPageController _screen =
+      SellerAddProductPageController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<SellerAddProductPageController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   static const _maxImageBytes = 5 * 1024 * 1024;
   static const _maxImages = 6;
   static const _line = ProductFormStyle.border;
@@ -37,7 +70,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
   final _form = GlobalKey<FormState>();
   final _categoryLink = LayerLink();
   final _scroll = ScrollController();
-  int _step = 0;
+
   final _name = TextEditingController();
   final _description = TextEditingController();
   final _tags = TextEditingController();
@@ -46,35 +79,186 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
   final _quantity = TextEditingController();
   // Prefilled with the backend default (CAMPUSHUB_LOW_STOCK_THRESHOLD = 5).
   final _lowStockThreshold = TextEditingController(text: '5');
-  String? _category, _imageError, _submitError;
-  String _inventoryMethod = 'simple';
-  final _batches = <ProductBatchDraft>[ProductBatchDraft()];
-  final _removedBatches = <ProductBatchDraft>[];
-  int? _primaryImage;
-  final List<String?> _selectedImages = List.filled(_maxImages, null);
-  DateTime? _expiry;
-  Map<String, dynamic>? _submittedProduct;
-  bool _leavingConfirmation = false;
-  bool _submitting = false, _picking = false, _submitted = false;
 
-  bool get _busy => _submitting || _picking;
-  int get _imageCount => _selectedImages.whereType<String>().length;
-  bool get _perishable => ProductItem.isPerishableCategory(_category);
-  int get _batchTotal => _batches.fold(0, (sum, batch) {
+  Timer? _reviewPoll;
+
+  final _agreeKey = GlobalKey();
+  late final TapGestureRecognizer _guidelinesTap = TapGestureRecognizer()
+    ..onTap = _openSellerGuidelines;
+
+  late final TextEditingController _pickupSpotField = TextEditingController(
+    text: _screen._pickupSpot.isNotEmpty
+        ? _screen._pickupSpot
+        : _screen._defaultPickupSpot,
+  );
+
+  /// The current Details value (including unsaved typing).
+  String get _effectivePickupSpot => _pickupSpotField.text.trim();
+
+  bool get _busy => _screen._submitting || _screen._picking;
+  int get _imageCount => _screen._selectedImages.whereType<String>().length;
+  bool get _perishable => ProductItem.isPerishableCategory(_screen._category);
+  bool get _hasVariants => _screen._optionGroups.any((group) => !group.isAddon);
+  int get _variantStock =>
+      _screen._optionGroups.fold(0, (total, group) => total + group.stock);
+
+  double get _fromPrice {
+    final base = double.tryParse(_price.text.trim()) ?? 0;
+    var from = base;
+    for (final group in _screen._optionGroups.where(
+      (g) => g.required && g.options.isNotEmpty,
+    )) {
+      final lowest = group.options
+          .map((o) => double.tryParse(o.price.text.trim()) ?? 0)
+          .reduce(math.min);
+      from += group.isAddon ? lowest : lowest - base;
+    }
+    return from;
+  }
+
+  int get _totalStock => _hasVariants
+      ? _variantStock
+      : _screen._inventoryMethod == 'fifo'
+      ? _batchTotal
+      : int.tryParse(_quantity.text.trim()) ?? 0;
+  String? get _optionsIssue {
+    final names = <String>{};
+    for (final group in _screen._optionGroups) {
+      if (!names.add(group.name.text.trim().toLowerCase())) {
+        return 'Group names must be unique.';
+      }
+      final issue = group.issue(double.tryParse(_price.text) ?? 0);
+      if (issue != null) return issue;
+    }
+    if (_variantStock > ProductFormStyle.maxQuantity) {
+      return 'Combined variant stock exceeds the supported inventory limit.';
+    }
+    return null;
+  }
+
+  void _acceptNewOptionGroup(ProductOptionGroupDraft group) {
+    if (!group.isAddon && _screen._inventoryMethod == 'fifo') {
+      _screen._inventoryMethod = 'simple';
+      _screen._methodNote =
+          'Restock-date tracking is off for products with variants.';
+    }
+    _screen._optionGroups.add(group);
+  }
+
+  Future<void> _openOptionGroup({
+    bool? isAddon,
+    ProductOptionGroupDraft? existing,
+  }) async {
+    if (_busy) return;
+    final threshold = int.tryParse(_lowStockThreshold.text) ?? 5;
+    final draft = existing == null
+        ? ProductOptionGroupDraft(
+            isAddon: isAddon!,
+            basePrice: _price.text.trim(),
+            threshold: threshold,
+          )
+        : ProductOptionGroupDraft.copyOf(existing);
+    final result = await showProductOptionGroupSheet(
+      context,
+      draft: draft,
+      isNew: existing == null,
+      basePrice: _price.text.trim(),
+      threshold: threshold,
+      pickImage: _pickOptionImage,
+      otherNames: {
+        for (final group in _screen._optionGroups)
+          if (!identical(group, existing)) group.name.text.trim().toLowerCase(),
+      },
+    );
+    if (!mounted) {
+      draft.dispose();
+      return;
+    }
+    if (result == null) {
+      _screen._removedOptionGroups.add(
+        draft,
+      ); // disposed with the page, like removed groups today
+      return;
+    }
+    String? priceNote;
+    _screen.change(() {
+      if (result.deleted) {
+        _screen._removedOptionGroups.add(draft);
+        if (existing != null) {
+          _screen._removedOptionGroups.add(existing);
+          _screen._optionGroups.remove(existing);
+        }
+        if (!_hasVariants) _screen._methodNote = null;
+      } else {
+        if (existing == null) {
+          _acceptNewOptionGroup(draft);
+        } else {
+          _screen._optionGroups[_screen._optionGroups.indexOf(existing)] =
+              draft;
+          _screen._removedOptionGroups.add(existing);
+        }
+        priceNote = _syncStartingPrice(draft);
+      }
+      _screen._submitError = null;
+    });
+    if (priceNote != null && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(priceNote!),
+          backgroundColor: ProductFormStyle.navy,
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  /// Lower the starting price to the saved group's cheapest option and shift
+  /// other variant groups equally so their additional prices stay unchanged.
+  String? _syncStartingPrice(ProductOptionGroupDraft saved) {
+    if (saved.isAddon || saved.options.isEmpty) return null;
+    final base = double.tryParse(_price.text.trim()) ?? 0;
+    final lowest = saved.options
+        .map((option) => double.tryParse(option.price.text.trim()) ?? base)
+        .reduce(math.min);
+    if (lowest >= base) return null;
+    final delta = base - lowest;
+    for (final group in _screen._optionGroups) {
+      if (group.isAddon || identical(group, saved)) continue;
+      for (final option in group.options) {
+        final price = double.tryParse(option.price.text.trim()) ?? base;
+        option.price.text = (price - delta).toStringAsFixed(2);
+      }
+    }
+    _price.text = lowest.toStringAsFixed(2);
+    return 'Selling price changed to \u20b1${lowest.toStringAsFixed(2)}, the cheapest option.';
+  }
+
+  int get _batchTotal => _screen._batches.fold(0, (sum, batch) {
     final value = int.tryParse(batch.quantity.text.trim());
     return sum + (value != null && value > 0 ? value : 0);
   });
   List<String> get _orderedImages => [
-    if (_primaryImage != null && _selectedImages[_primaryImage!] != null)
-      _selectedImages[_primaryImage!]!,
-    for (var i = 0; i < _selectedImages.length; i++)
-      if (i != _primaryImage && _selectedImages[i] != null) _selectedImages[i]!,
+    if (_screen._primaryImage != null &&
+        _screen._selectedImages[_screen._primaryImage!] != null)
+      _screen._selectedImages[_screen._primaryImage!]!,
+    for (var i = 0; i < _screen._selectedImages.length; i++)
+      if (i != _screen._primaryImage && _screen._selectedImages[i] != null)
+        _screen._selectedImages[i]!,
   ];
 
   @override
   void dispose() {
+    _screen.onDelete();
+    _reviewPoll?.cancel();
+    _guidelinesTap.dispose();
+    for (final group in [
+      ..._screen._optionGroups,
+      ..._screen._removedOptionGroups,
+    ]) {
+      group.dispose();
+    }
     _scroll.dispose();
-    for (final batch in [..._batches, ..._removedBatches]) {
+    for (final batch in [..._screen._batches, ..._screen._removedBatches]) {
       batch.dispose();
     }
     for (final controller in [
@@ -85,6 +269,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
       _price,
       _quantity,
       _lowStockThreshold,
+      _pickupSpotField,
     ]) {
       controller.dispose();
     }
@@ -158,34 +343,52 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     final mime = _imageMime(bytes);
     if (bytes.isEmpty || bytes.length > _maxImageBytes || mime == null) {
       throw const FormatException(
-        'Choose a JPEG, PNG, WebP or GIF image up to 5 MB.',
+        'This file is not a readable image. Choose another photo.',
       );
     }
-    final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+    ui.Codec? codec;
+    ui.Image? image;
     try {
-      final descriptor = await ui.ImageDescriptor.encoded(buffer);
       try {
-        if (descriptor.width * descriptor.height > 20000000) {
-          throw const FormatException(
-            'Choose an image smaller than 20 megapixels.',
-          );
-        }
-      } finally {
-        descriptor.dispose();
+        codec = await ui.instantiateImageCodec(bytes);
+        image = (await codec.getNextFrame()).image;
+      } catch (_) {
+        throw const FormatException(
+          'This file is not a readable image. Choose another photo.',
+        );
+      }
+      if (image.width * image.height > 20000000) {
+        throw const FormatException(
+          'Choose an image smaller than 20 megapixels.',
+        );
       }
     } finally {
-      buffer.dispose();
+      image?.dispose();
+      codec?.dispose();
     }
     return 'data:$mime;base64,${base64Encode(bytes)}';
+  }
+
+  /// One photo per option. Reuse product photo format/size validation.
+  Future<String?> _pickOptionImage() async {
+    final file = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 800,
+      maxHeight: 800,
+      imageQuality: 80,
+      requestFullMetadata: false,
+    );
+    if (file == null) return null;
+    return _readImage(file);
   }
 
   Future<void> _pickImages({int? slot}) async {
     if (_busy) return;
     final remaining = _maxImages - _imageCount;
     if (slot == null && remaining == 0) return;
-    setState(() {
-      _picking = true;
-      _imageError = null;
+    _screen.change(() {
+      _screen._picking = true;
+      _screen._imageError = null;
     });
     try {
       final picker = ImagePicker();
@@ -220,39 +423,42 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         images.add(await _readImage(file));
       }
       if (mounted) {
-        setState(() {
+        _screen.change(() {
           if (slot != null) {
-            _selectedImages[slot] = images.single;
+            _screen._selectedImages[slot] = images.single;
           } else {
             final emptySlots = [
               for (var i = 0; i < _maxImages; i++)
-                if (_selectedImages[i] == null) i,
+                if (_screen._selectedImages[i] == null) i,
             ];
             for (var i = 0; i < images.length; i++) {
-              _selectedImages[emptySlots[i]] = images[i];
+              _screen._selectedImages[emptySlots[i]] = images[i];
             }
           }
-          _primaryImage ??= _selectedImages.indexWhere(
+          _screen._primaryImage ??= _screen._selectedImages.indexWhere(
             (image) => image != null,
           );
         });
       }
-    } catch (failure) {
+    } catch (failure, stack) {
+      debugPrint('Product photo picking failed: $failure');
+      debugPrintStack(stackTrace: stack);
       if (mounted) {
-        setState(
-          () => _imageError = failure is FormatException
+        _screen.change(
+          () => _screen._imageError = failure is FormatException
               ? failure.message
-              : 'Unable to open this image. Check photo access and try again.',
+              : 'Unable to open this image. Try another photo.',
         );
       }
     } finally {
-      if (mounted) setState(() => _picking = false);
+      if (mounted) _screen.change(() => _screen._picking = false);
     }
   }
 
   Widget _categoryField(List<String> categories) => FormField<String>(
-    initialValue: _category,
-    validator: (_) => _category == null ? 'Category is required.' : null,
+    initialValue: _screen._category,
+    validator: (_) =>
+        _screen._category == null ? 'Category is required.' : null,
     builder: (state) => LayoutBuilder(
       builder: (context, constraints) => MenuAnchor(
         layerLink: _categoryLink,
@@ -280,13 +486,20 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           for (final category in categories)
             MenuItemButton(
               onPressed: () {
-                setState(() {
-                  _category = category;
+                _screen.change(() {
+                  _screen._category = category;
                   if (!_perishable) {
-                    _expiry = null;
-                    for (final batch in _batches) {
+                    _screen._expiry = null;
+                    for (final batch in _screen._batches) {
                       batch.expiryDate = null;
                     }
+                  }
+                  if (!_perishable && _screen._inventoryMethod == 'fifo') {
+                    final total = _batchTotal;
+                    _screen._inventoryMethod = 'simple';
+                    if (total > 0) _quantity.text = '$total';
+                    _screen._methodNote =
+                        'Restock-date tracking is for food items only.';
                   }
                 });
                 state.didChange(category);
@@ -299,7 +512,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                 ),
                 foregroundColor: ProductFormStyle.navy,
                 textStyle: AppTypography.input.copyWith(
-                  fontWeight: category == _category
+                  fontWeight: category == _screen._category
                       ? FontWeight.w600
                       : FontWeight.w400,
                 ),
@@ -321,7 +534,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                   }
                 },
           child: InputDecorator(
-            isEmpty: _category == null,
+            isEmpty: _screen._category == null,
             decoration: _decoration('Select category').copyWith(
               errorText: state.errorText,
               enabled: !_busy && categories.isNotEmpty,
@@ -331,7 +544,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
               ),
             ),
             child: Text(
-              _category ?? '',
+              _screen._category ?? '',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: AppTypography.input.copyWith(color: ProductFormStyle.navy),
@@ -342,12 +555,13 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     ),
   );
   bool _validInventoryTotal() {
-    if (_inventoryMethod != 'fifo' ||
-        (_batches.isNotEmpty && _batchTotal <= ProductFormStyle.maxQuantity)) {
+    if (_screen._inventoryMethod != 'fifo' ||
+        (_screen._batches.isNotEmpty &&
+            _batchTotal <= ProductFormStyle.maxQuantity)) {
       return true;
     }
-    setState(
-      () => _submitError =
+    _screen.change(
+      () => _screen._submitError =
           'Add at least one batch and keep total stock at 2,147,483,647 or less.',
     );
     return false;
@@ -357,10 +571,10 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     if (_busy) return;
     FocusScope.of(context).unfocus();
     Tooltip.dismissAllToolTips();
-    setState(() {
-      _step = step;
-      _submitted = false;
-      _submitError = null;
+    _screen.change(() {
+      _screen._step = step;
+      _screen._submitted = false;
+      _screen._submitError = null;
     });
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
@@ -369,54 +583,85 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
 
   void _back() {
     if (_busy) return;
-    if (_step > 0) {
-      _changeStep(_step - 1);
+    if (_screen._step > 0) {
+      _changeStep(_screen._step - 1);
     } else {
       Navigator.of(context).pop();
     }
   }
 
   void _continue() {
-    if (_busy || _step == 3) return;
-    if (_step == 2 && _imageCount == 0) {
-      setState(() => _imageError = 'Please add at least one product photo.');
+    if (_busy || _screen._step == 4) return;
+    if (_screen._step == 3 && _imageCount == 0) {
+      _screen.change(
+        () =>
+            _screen._imageError = 'Add at least one product photo to continue.',
+      );
       return;
     }
-    if (_step == 0) ProductTagInput.commit(_tags, _tagEntry);
-    setState(() => _submitted = true);
-    if (!_form.currentState!.validate()) return;
-    if (_step == 1 && !_validInventoryTotal()) return;
-    _changeStep(_step + 1);
+    if (_screen._step == 0) ProductTagInput.commit(_tags, _tagEntry);
+    _screen.change(() => _screen._submitted = true);
+    final formIsValid = _form.currentState!.validate();
+    if (_screen._step == 0 && _pickupSpotField.text.trim().isEmpty) return;
+    if (!formIsValid) return;
+    if (_screen._step == 2) {
+      String? note;
+      _screen.change(() {
+        for (final group
+            in _screen._optionGroups
+                .where((group) => !group.isAddon)
+                .toList()) {
+          note = _syncStartingPrice(group) ?? note;
+        }
+        _screen._submitError = null;
+      });
+      if (note != null && mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(note!),
+            backgroundColor: ProductFormStyle.navy,
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
+    }
+    if (_screen._step == 2 && _optionsIssue != null) {
+      _screen.change(() => _screen._submitError = _optionsIssue);
+      return;
+    }
+    if (_screen._step == 1 && !_validInventoryTotal()) return;
+    _changeStep(_screen._step + 1);
   }
 
   (int, String)? _draftIssue() {
     if (_required(_name.text, 'Product name') != null ||
         _name.text.characters.length > 150 ||
-        _category == null ||
-        !widget.categories.contains(_category) ||
+        _screen._category == null ||
+        !widget.categories.contains(_screen._category) ||
         _required(_description.text, 'Description') != null) {
       return (0, 'Check the required product information before submitting.');
     }
+    if (_pickupSpotField.text.trim().isEmpty) return (0, 'Enter a pickup spot');
     final priceError = _validatePrice(_price.text);
     if (priceError != null) return (1, priceError);
     final thresholdError = _validateLowStockThreshold(_lowStockThreshold.text);
     if (thresholdError != null) return (1, thresholdError);
-    if (_inventoryMethod == 'simple') {
+    if (_screen._inventoryMethod == 'simple') {
       final error =
-          _validateStock(_quantity.text) ??
-          (_perishable ? ProductFormStyle.expiryDate(_expiry) : null);
+          (_hasVariants ? null : _validateStock(_quantity.text)) ??
+          (_perishable ? ProductFormStyle.expiryDate(_screen._expiry) : null);
       if (error != null) return (1, error);
-    } else if (_inventoryMethod == 'fifo') {
-      if (_batches.isEmpty ||
-          _batches.length > 100 ||
+    } else if (_screen._inventoryMethod == 'fifo') {
+      if (_screen._batches.isEmpty ||
+          _screen._batches.length > 100 ||
           _batchTotal > ProductFormStyle.maxQuantity) {
         return (
           1,
           'Add valid batches and keep total stock at 2,147,483,647 or less.',
         );
       }
-      for (var i = 0; i < _batches.length; i++) {
-        final batch = _batches[i];
+      for (var i = 0; i < _screen._batches.length; i++) {
+        final batch = _screen._batches[i];
         final error =
             ProductFormStyle.quantity(batch.quantity.text, positive: true) ??
             ProductFormStyle.receivedDate(batch.receivedAt) ??
@@ -429,43 +674,170 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     } else {
       return (1, 'Select a valid stock method.');
     }
+    if (_optionsIssue != null) return (2, _optionsIssue!);
     if (_imageCount == 0) {
-      return (2, 'Please add at least one product photo.');
+      return (3, 'Please add at least one product photo.');
     }
     return null;
   }
 
+  void _setAgreed(bool value) => _screen.change(() {
+    _screen._agreed = value;
+    if (value) _screen._agreeError = false;
+  });
+
+  Future<void> _openSellerGuidelines() async {
+    if (!mounted) return;
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      isScrollControlled: true,
+      backgroundColor: Colors.white,
+      builder: (sheetContext) {
+        const rules = [
+          'Sell only items allowed on campus. No prohibited, illegal, or unsafe items.',
+          'Use your own accurate photos, prices, and descriptions.',
+          'Food must be fresh, safely prepared, and labeled with its expiry.',
+          'Payment is cash on pickup or campus meet-up only.',
+          'Keep your stock updated and respond to buyers on time.',
+          'Administrators may reject, archive, or remove products that break these rules.',
+        ];
+        return SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Seller Guidelines',
+                  style: AppTypography.sectionTitle.copyWith(
+                    color: ProductFormStyle.navy,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                for (final rule in rules)
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 10),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          margin: const EdgeInsets.only(top: 7, right: 10),
+                          decoration: const BoxDecoration(
+                            color: ProductFormStyle.navy,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        Expanded(
+                          child: Text(
+                            rule,
+                            style: AppTypography.helper.copyWith(
+                              color: ProductFormStyle.ink,
+                              fontSize: 13,
+                              height: 1.45,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    key: const ValueKey('seller-guidelines-got-it'),
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    style: FilledButton.styleFrom(
+                      backgroundColor: ProductFormStyle.navy,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 48),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    child: const Text('Got It'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
+  }
+
   Future<void> _submit() async {
-    if (_busy || _step != 3 || _submittedProduct != null) return;
+    if (_busy || _screen._step != 4 || _screen._submittedProduct != null) {
+      return;
+    }
+    if (!_screen._agreed) {
+      _screen.change(() => _screen._agreeError = true);
+      final agreeContext = _agreeKey.currentContext;
+      if (agreeContext != null) {
+        Scrollable.ensureVisible(
+          agreeContext,
+          alignment: 0.8,
+          duration: const Duration(milliseconds: 250),
+        );
+      }
+      return;
+    }
+    _screen.change(() {
+      for (final group
+          in _screen._optionGroups.where((group) => !group.isAddon).toList()) {
+        _syncStartingPrice(group);
+      }
+      _screen._submitError = null;
+    });
     final issue = _draftIssue();
     if (issue != null) {
       _changeStep(issue.$1);
-      setState(() {
-        _submitted = true;
-        _submitError = issue.$2;
-        if (issue.$1 == 2) _imageError = issue.$2;
+      _screen.change(() {
+        _screen._submitted = true;
+        _screen._submitError = issue.$2;
+        if (issue.$1 == 3) _screen._imageError = issue.$2;
       });
       return;
     }
-    setState(() => _submitted = true);
+    _screen.change(() => _screen._submitted = true);
     if (!_validInventoryTotal()) return;
     FocusScope.of(context).unfocus();
-    setState(() {
-      _submitting = true;
-      _submitError = null;
+    final spot = _pickupSpotField.text.trim();
+    // The first product's typed spot becomes the seller default.
+    final String? newDefault = _screen._defaultPickupSpot.isEmpty ? spot : null;
+    _screen.change(() {
+      _screen._submitting = true;
+      _screen._submitError = null;
     });
     try {
+      if (newDefault != null) {
+        final stored = await widget.service.setDefaultPickupSpot(newDefault);
+        if (!mounted) return;
+        _screen.change(() => _screen._defaultPickupSpot = stored);
+      }
       final thresholdText = _lowStockThreshold.text.trim();
       final product = await ProductService.submitProduct(
+        // Blank (or the default itself) means "follow the seller default".
+        pickupSpot: spot == _screen._defaultPickupSpot ? '' : spot,
         name: _name.text.trim(),
         price: _price.text.trim(),
-        category: _category!,
-        stock: _inventoryMethod == 'fifo'
-            ? _batchTotal
-            : int.parse(_quantity.text.trim()),
-        inventoryMethod: _inventoryMethod,
-        initialBatches: _inventoryMethod == 'fifo'
-            ? _batches
+        category: _screen._category!,
+        stock: _totalStock,
+        customizationOptions: [
+          for (final group in _screen._optionGroups)
+            group.toJson(
+              double.parse(_price.text),
+              expiryDate: _perishable && _screen._expiry != null
+                  ? ProductFormStyle.date(_screen._expiry!)
+                  : null,
+            ),
+        ],
+        inventoryMethod: _screen._inventoryMethod,
+        initialBatches: _screen._inventoryMethod == 'fifo'
+            ? _screen._batches
                   .map((batch) => batch.toJson(includeExpiry: _perishable))
                   .toList()
             : null,
@@ -475,8 +847,10 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         tags: _tags.text.trim().isNotEmpty ? _tags.text.trim() : null,
         description: _description.text.trim(),
         expiryDate:
-            _inventoryMethod == 'simple' && _perishable && _expiry != null
-            ? '${_expiry!.year}-${_expiry!.month.toString().padLeft(2, '0')}-${_expiry!.day.toString().padLeft(2, '0')}'
+            _screen._inventoryMethod == 'simple' &&
+                _perishable &&
+                _screen._expiry != null
+            ? '${_screen._expiry!.year}-${_screen._expiry!.month.toString().padLeft(2, '0')}-${_screen._expiry!.day.toString().padLeft(2, '0')}'
             : null,
         images: _orderedImages,
       );
@@ -501,30 +875,85 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           'Unable to confirm the submitted product details. Check My Products before trying again.',
         );
       }
-      setState(() {
-        _submittedProduct = Map<String, dynamic>.unmodifiable(product);
-        _submitting = false;
+      _screen.change(() {
+        _screen._submittedProduct = Map<String, dynamic>.unmodifiable(product);
+        _screen._submittedAt = DateTime.now();
+        _screen._submitting = false;
       });
+      if (product['approval_status'] == 'pending') _startReviewWatch();
     } catch (failure) {
       if (mounted) {
-        setState(
-          () => _submitError = failure is SellerApplicationException
+        _screen.change(
+          () => _screen._submitError = failure is SellerApplicationException
               ? failure.message
               : 'Unable to confirm submission. Check My Products before trying again.',
         );
       }
     } finally {
-      if (mounted) setState(() => _submitting = false);
+      if (mounted) _screen.change(() => _screen._submitting = false);
+    }
+  }
+
+  void _startReviewWatch() {
+    _reviewPoll?.cancel();
+    _screen._reviewPolls = 0;
+    _reviewPoll = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => _checkReview(),
+    );
+  }
+
+  Future<void> _checkReview() async {
+    final current = _screen._submittedProduct;
+    if (!mounted ||
+        current == null ||
+        current['approval_status'] != 'pending' ||
+        ++_screen._reviewPolls > 120) {
+      _reviewPoll?.cancel(); // stop after a decision or 10 minutes
+      return;
+    }
+    if (_screen._checkingReview) return;
+    _screen._checkingReview = true;
+    try {
+      final rows = await widget.service.products();
+      final fresh = rows.firstWhere(
+        (row) => '${row['id']}' == '${current['id']}',
+        orElse: () => const <String, dynamic>{},
+      );
+      final status = fresh['approval_status'];
+      if (!mounted ||
+          status is! String ||
+          status == current['approval_status']) {
+        return;
+      }
+      _reviewPoll?.cancel();
+      _screen.change(
+        () => _screen._submittedProduct = Map<String, dynamic>.unmodifiable({
+          ...current,
+          'approval_status': status,
+          'rejection_reason': fresh['rejection_reason'] ?? '',
+        }),
+      );
+    } catch (_) {
+      // Network hiccup: keep polling quietly.
+    } finally {
+      _screen._checkingReview = false;
     }
   }
 
   Widget _submissionConfirmation(Map<String, dynamic> product) {
-    final status = switch (product['approval_status']) {
+    final s = product['approval_status'];
+    final status = switch (s) {
       'pending' => 'Pending Approval',
       'approved' => 'Approved',
-      'rejected' => 'Rejected',
+      'rejected' => 'Not approved',
       'archived' => 'Archived',
       _ => 'Status unavailable',
+    };
+    final (pillBg, pillFg) = switch (s) {
+      'approved' => (const Color(0xFFE1F5EE), const Color(0xFF085041)),
+      'rejected' => (const Color(0xFFFAECE7), const Color(0xFF712B13)),
+      _ => (const Color(0xFFEEF0F8), ProductFormStyle.navy),
     };
     final images = product['images'];
     final cover = images is List && images.isNotEmpty && images.first is String
@@ -533,8 +962,9 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         ? product['image_url'] as String
         : '';
     void leave(ProductSubmissionDestination destination) {
-      if (!mounted || _leavingConfirmation) return;
-      _leavingConfirmation = true;
+      if (!mounted || _screen._leavingConfirmation) return;
+      _screen._leavingConfirmation = true;
+      _reviewPoll?.cancel();
       Navigator.of(context).pop(destination);
     }
 
@@ -567,142 +997,174 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                   child: LayoutBuilder(
                     key: const ValueKey('submitted-content-viewport'),
                     builder: (context, constraints) => SingleChildScrollView(
-                      padding: const EdgeInsets.all(16),
-                      child: ConstrainedBox(
-                        constraints: BoxConstraints(
-                          minHeight: (constraints.maxHeight - 32).clamp(
-                            0,
-                            double.infinity,
-                          ),
-                        ),
-                        child: Center(
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 640),
-                            child: Column(
-                              key: const ValueKey(
-                                'submitted-confirmation-content',
-                              ),
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Center(
-                                  child: Container(
-                                    padding: const EdgeInsets.all(16),
-                                    decoration: BoxDecoration(
+                      padding: const EdgeInsets.fromLTRB(16, 32, 16, 16),
+                      child: Align(
+                        alignment: Alignment.topCenter,
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 640),
+                          child: Column(
+                            key: const ValueKey(
+                              'submitted-confirmation-content',
+                            ),
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Center(
+                                child: switch (s) {
+                                  'rejected' => Container(
+                                    width: 72,
+                                    height: 72,
+                                    decoration: const BoxDecoration(
+                                      color: Color(0xFF993C1D),
                                       shape: BoxShape.circle,
-                                      color: ProductFormStyle.gold.withValues(
-                                        alpha: .12,
-                                      ),
                                     ),
                                     child: const Icon(
-                                      Icons.check_circle_outline,
-                                      size: 48,
-                                      color: ProductFormStyle.navy,
+                                      Icons.edit_outlined,
+                                      size: 32,
+                                      color: Colors.white,
                                     ),
                                   ),
-                                ),
-                                const SizedBox(height: 24),
-                                Semantics(
-                                  header: true,
-                                  liveRegion: true,
-                                  child: const Text(
-                                    'Product Submitted!',
-                                    textAlign: TextAlign.center,
-                                    style: AppTypography.screenHeader,
+                                  'approved' => const SuccessBurst(
+                                    key: ValueKey('approved-burst'),
+                                    size: 112,
+                                    semanticLabel: 'Product approved',
                                   ),
-                                ),
-                                const SizedBox(height: 12),
-                                Text(
-                                  product['approval_status'] == 'pending'
-                                      ? "Your product has been sent for review. You'll be notified once it's approved."
-                                      : 'Your product submission was confirmed. Its current status is shown below.',
+                                  _ => const SuccessBurst(
+                                    size: 112,
+                                    semanticLabel: 'Product submitted',
+                                  ),
+                                },
+                              ),
+                              const SizedBox(height: 8),
+                              Semantics(
+                                header: true,
+                                liveRegion: true,
+                                child: Text(
+                                  switch (s) {
+                                    'approved' => 'Product Approved!',
+                                    'rejected' => 'Changes Needed',
+                                    _ => 'Product Submitted!',
+                                  },
                                   textAlign: TextAlign.center,
-                                  style: AppTypography.helper.copyWith(
-                                    color: _muted,
-                                  ),
+                                  style: AppTypography.screenHeader,
                                 ),
-                                const SizedBox(height: 16),
-                                Center(
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 12,
-                                      vertical: 6,
-                                    ),
-                                    decoration: BoxDecoration(
-                                      color: ProductFormStyle.gold.withValues(
-                                        alpha: .16,
-                                      ),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Text(
-                                      status,
-                                      style: AppTypography.progress.copyWith(
-                                        color: ProductFormStyle.navy,
-                                      ),
-                                    ),
-                                  ),
+                              ),
+                              const SizedBox(height: 8),
+                              Text(
+                                switch (s) {
+                                  'approved' =>
+                                    'Your product is now live in the marketplace.',
+                                  'rejected' =>
+                                    "Your product wasn't approved yet. Open My Products to see why.",
+                                  'pending' =>
+                                    "Your product has been sent for review. You'll be notified once it's approved.",
+                                  _ =>
+                                    'Your product submission was confirmed. Its current status is shown below.',
+                                },
+                                textAlign: TextAlign.center,
+                                style: AppTypography.helper.copyWith(
+                                  color: _muted,
                                 ),
-                                const SizedBox(height: 24),
-                                Container(
-                                  key: const ValueKey(
-                                    'submitted-product-summary',
+                              ),
+                              const SizedBox(height: 12),
+                              Center(
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 6,
                                   ),
-                                  padding: const EdgeInsets.all(12),
                                   decoration: BoxDecoration(
-                                    border: Border.all(color: _line),
-                                    borderRadius: BorderRadius.circular(12),
+                                    color: pillBg,
+                                    borderRadius: BorderRadius.circular(999),
                                   ),
                                   child: Row(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      ClipRRect(
-                                        borderRadius: BorderRadius.circular(8),
-                                        child: SizedBox.square(
-                                          dimension: 72,
-                                          child: ProductImage(
-                                            key: const ValueKey(
-                                              'submitted-product-cover',
-                                            ),
-                                            imageUrl: cover,
-                                            fit: BoxFit.cover,
-                                          ),
+                                      Container(
+                                        width: 7,
+                                        height: 7,
+                                        decoration: BoxDecoration(
+                                          color: pillFg,
+                                          shape: BoxShape.circle,
                                         ),
                                       ),
-                                      const SizedBox(width: 12),
-                                      Expanded(
-                                        child: Column(
-                                          crossAxisAlignment:
-                                              CrossAxisAlignment.start,
-                                          children: [
-                                            Text(
-                                              product['name'] as String,
-                                              style: AppTypography.cardTitle,
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              '₱${num.parse('${product['price']}').toStringAsFixed(2)}',
-                                              style: AppTypography.cardTitle,
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              product['category'] as String,
-                                              style: AppTypography.helper
-                                                  .copyWith(color: _muted),
-                                            ),
-                                            const SizedBox(height: 4),
-                                            Text(
-                                              status,
-                                              style: AppTypography.helper,
-                                            ),
-                                          ],
+                                      const SizedBox(width: 6),
+                                      Flexible(
+                                        child: Text(
+                                          status,
+                                          style: AppTypography.progress
+                                              .copyWith(
+                                                color: pillFg,
+                                                fontWeight: FontWeight.w600,
+                                              ),
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
+                              ),
+                              const SizedBox(height: 16),
+                              Container(
+                                key: const ValueKey(
+                                  'submitted-product-summary',
+                                ),
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  border: Border.all(color: _line),
+                                  borderRadius: BorderRadius.circular(12),
+                                ),
+                                child: Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    ClipRRect(
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: SizedBox.square(
+                                        dimension: 72,
+                                        child: ProductImage(
+                                          key: const ValueKey(
+                                            'submitted-product-cover',
+                                          ),
+                                          imageUrl: cover,
+                                          fit: BoxFit.cover,
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 12),
+                                    Expanded(
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Text(
+                                            product['name'] as String,
+                                            style: AppTypography.cardTitle,
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            '₱${num.parse('${product['price']}').toStringAsFixed(2)}',
+                                            style: AppTypography.cardTitle,
+                                          ),
+                                          const SizedBox(height: 4),
+                                          Text(
+                                            product['category'] as String,
+                                            style: AppTypography.helper
+                                                .copyWith(color: _muted),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              if (const {
+                                'pending',
+                                'approved',
+                                'rejected',
+                              }.contains(s)) ...[
+                                const SizedBox(height: 16),
+                                _approvalTimeline(context, s as String),
                               ],
-                            ),
+                            ],
                           ),
                         ),
                       ),
@@ -757,23 +1219,237 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     );
   }
 
+  Widget _approvalTimeline(BuildContext context, String status) {
+    final at = _screen._submittedAt ?? DateTime.now();
+    final time = MaterialLocalizations.of(context).formatTimeOfDay(
+      TimeOfDay.fromDateTime(at),
+      alwaysUse24HourFormat: MediaQuery.alwaysUse24HourFormatOf(context),
+    );
+    Widget step({
+      required String title,
+      required String subtitle,
+      required int state,
+      String? badge,
+      bool last = false,
+    }) {
+      final Widget dot = switch (state) {
+        0 => Container(
+          width: 20,
+          height: 20,
+          decoration: const BoxDecoration(
+            color: ProductFormStyle.gold,
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(
+            Icons.check,
+            size: 12,
+            color: ProductFormStyle.navy,
+          ),
+        ),
+        1 => Container(
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: ProductFormStyle.gold, width: 2),
+          ),
+          child: Center(
+            child: Container(
+              width: 8,
+              height: 8,
+              decoration: const BoxDecoration(
+                color: ProductFormStyle.gold,
+                shape: BoxShape.circle,
+              ),
+            ),
+          ),
+        ),
+        3 => Container(
+          width: 20,
+          height: 20,
+          decoration: const BoxDecoration(
+            color: Color(0xFF993C1D),
+            shape: BoxShape.circle,
+          ),
+          child: const Icon(Icons.priority_high, size: 12, color: Colors.white),
+        ),
+        _ => Container(
+          width: 20,
+          height: 20,
+          decoration: BoxDecoration(
+            color: Colors.white,
+            shape: BoxShape.circle,
+            border: Border.all(color: _line, width: 1.5),
+          ),
+        ),
+      };
+      final textColor = state == 2 ? _muted : ProductFormStyle.ink;
+      final titleColor = state == 2 ? _muted : ProductFormStyle.navy;
+      final isLiveBadge = badge == 'Live';
+      final badgeBg = isLiveBadge
+          ? const Color(0xFFE1F5EE)
+          : const Color(0xFFEEF0F8);
+      final badgeFg = isLiveBadge
+          ? const Color(0xFF085041)
+          : ProductFormStyle.navy;
+      return IntrinsicHeight(
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              width: 22,
+              child: Column(
+                children: [
+                  dot,
+                  if (!last)
+                    Expanded(
+                      child: Container(
+                        width: 2,
+                        margin: const EdgeInsets.symmetric(vertical: 2),
+                        color: ProductFormStyle.navy,
+                      ),
+                    ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: Padding(
+                padding: EdgeInsets.only(bottom: last ? 0 : 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          title,
+                          style: AppTypography.fieldLabel.copyWith(
+                            color: titleColor,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        if (badge != null)
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: badgeBg,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              badge,
+                              style: AppTypography.helper.copyWith(
+                                color: badgeFg,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: AppTypography.helper.copyWith(
+                        color: textColor,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    final decided = status != 'pending';
+    return Container(
+      key: const ValueKey('submitted-approval-timeline'),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        border: Border.all(color: _line),
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'What happens next',
+            style: AppTypography.cardTitle.copyWith(
+              color: ProductFormStyle.navy,
+            ),
+          ),
+          const SizedBox(height: 12),
+          step(title: 'Submitted', subtitle: 'Today, $time', state: 0),
+          step(
+            title: decided ? 'Reviewed' : 'Pending review',
+            subtitle: decided
+                ? 'Checked by an administrator.'
+                : 'An administrator is checking your product.',
+            state: decided ? 0 : 1,
+            badge: decided ? null : 'In progress',
+          ),
+          status == 'rejected'
+              ? step(
+                  title: 'Not approved',
+                  subtitle:
+                      'Open My Products to see why, then edit and resubmit.',
+                  state: 3,
+                  last: true,
+                )
+              : step(
+                  title: 'Approved',
+                  subtitle: status == 'approved'
+                      ? 'Your product is now live in the marketplace.'
+                      : 'Your product goes live in the marketplace.',
+                  state: status == 'approved' ? 0 : 2,
+                  badge: status == 'approved' ? 'Live' : null,
+                  last: true,
+                ),
+          if (!decided) ...[
+            const SizedBox(height: 10),
+            Text(
+              "If changes are needed, you'll see the reason in My Products.",
+              style: AppTypography.helper.copyWith(color: ProductFormStyle.ink),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
   Widget _progress() => Padding(
     padding: const EdgeInsets.only(bottom: 20),
     child: Semantics(
       liveRegion: true,
-      label: 'Step ${_step + 1} of 4',
+      label: 'Step ${_screen._step + 1} of 5',
       child: Container(
         padding: const EdgeInsets.only(bottom: 14),
         decoration: const BoxDecoration(
           border: Border(bottom: BorderSide(color: _line)),
         ),
         child: ProductStepTimeline(
-          current: _step,
-          labels: const ['Details', 'Price & Stock', 'Photos', 'Review'],
+          current: _screen._step,
+          labels: const [
+            'Details',
+            'Price & Stock',
+            'Options',
+            'Photos',
+            'Review',
+          ],
           onTap: _busy
               ? null
               : (step) {
-                  if (step < _step) _changeStep(step);
+                  if (step < _screen._step) _changeStep(step);
                 },
         ),
       ),
@@ -800,6 +1476,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         ),
       );
 
+  /// Review card: Edit returns to the appropriate existing step.
   Widget _reviewGroup(
     String title,
     int step,
@@ -828,6 +1505,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
               key: ValueKey('review-edit-$step'),
               onPressed: _busy ? null : () => _changeStep(step),
               style: TextButton.styleFrom(
+                foregroundColor: ProductFormStyle.navy,
                 minimumSize: const Size(48, 48),
                 textStyle: AppTypography.fieldLabel,
               ),
@@ -933,21 +1611,33 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
   );
 
   Widget _review() {
-    final total = _inventoryMethod == 'fifo'
-        ? _batchTotal
-        : int.tryParse(_quantity.text.trim()) ?? 0;
+    final total = _totalStock;
     final threshold = int.tryParse(_lowStockThreshold.text.trim());
     final tags = ProductTagInput.values(_tags);
     final images = _orderedImages;
+    final optionPhotos = _screen._optionGroups
+        .expand((g) => g.options)
+        .where((o) => o.image.isNotEmpty)
+        .toList();
+    final sellingPrice = double.tryParse(_price.text.trim()) ?? 0;
+    final showBuyersSee =
+        _screen._optionGroups.isNotEmpty &&
+        (_fromPrice - sellingPrice).abs() > 0.009;
     return _section('Review', [
       Text(
-        'Review your product details before submitting for approval.',
+        'Check your product before submitting for approval.',
         style: AppTypography.helper.copyWith(color: _muted),
       ),
       const SizedBox(height: 12),
       _reviewGroup('Details', 0, [
-        _reviewValue('Product Name', _name.text.trim()),
-        _reviewValue('Category', _category ?? ''),
+        _reviewValue('Product name', _name.text.trim()),
+        _reviewDetails([
+          _reviewValue('Category', _screen._category ?? ''),
+          _reviewValue(
+            'Pickup spot',
+            _effectivePickupSpot.isEmpty ? 'Not set' : _effectivePickupSpot,
+          ),
+        ]),
         _reviewValue('Description', _description.text.trim()),
         if (tags.isNotEmpty) ...[
           Text('Tags', style: AppTypography.helper.copyWith(color: _muted)),
@@ -986,40 +1676,55 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
       ]),
       _reviewGroup('Price & stock', 1, [
         _reviewValue(
-          'Selling Price',
+          _hasVariants ? 'Starting price' : 'Selling price',
           '₱${double.tryParse(_price.text.trim())?.toStringAsFixed(2) ?? _price.text.trim()}',
           prominent: true,
         ),
+        if (showBuyersSee)
+          _reviewValue('Buyers see', 'from ₱${_fromPrice.toStringAsFixed(2)}'),
         _reviewDetails([
           _reviewValue(
-            'Stock Method',
-            _inventoryMethod == 'fifo' ? 'Batch Tracking' : 'Standard Stock',
+            'Stock method',
+            _screen._inventoryMethod == 'fifo'
+                ? 'Track by restock date'
+                : 'Simple stock',
           ),
-          _reviewValue('Total Available Stock', '$total units'),
-          _reviewValue('Low Stock Threshold', _lowStockThreshold.text.trim()),
-          if (_inventoryMethod == 'fifo')
-            _reviewValue('Number of Batches', '${_batches.length}'),
-          if (_inventoryMethod == 'simple' && _perishable && _expiry != null)
-            _reviewValue('Expiry Date', ProductExpiryField.format(_expiry!)),
+          _reviewValue('Available stock', '$total units'),
+          _reviewValue('Low stock alert', _lowStockThreshold.text.trim()),
+          if (_screen._inventoryMethod == 'fifo')
+            _reviewValue('Number of Batches', '${_screen._batches.length}'),
+          if (_screen._inventoryMethod == 'simple' &&
+              _perishable &&
+              _screen._expiry != null)
+            _reviewValue(
+              'Expiry date',
+              ProductExpiryField.format(_screen._expiry!),
+            ),
         ]),
-        if (_inventoryMethod == 'fifo')
-          ExpansionTile(
-            key: const ValueKey('review-batches'),
-            tilePadding: EdgeInsets.zero,
-            childrenPadding: EdgeInsets.zero,
-            title: const Text('Batch details', style: AppTypography.fieldLabel),
-            children: [
-              for (var i = 0; i < _batches.length; i++)
-                Align(
-                  alignment: AlignmentDirectional.centerStart,
-                  child: _reviewValue(
-                    'Batch ${i + 1}',
-                    '${_batches[i].quantity.text.trim()} units · ${_batches[i].receivedAt == null ? 'Date not selected' : ProductExpiryField.format(_batches[i].receivedAt!)}'
-                        '${_batches[i].unitCost.text.trim().isEmpty ? '' : ' · Unit cost ₱${_batches[i].unitCost.text.trim()}'}'
-                        '${!_perishable || _batches[i].expiryDate == null ? '' : ' · Expiry ${ProductExpiryField.format(_batches[i].expiryDate!)}'}',
+        if (_screen._inventoryMethod == 'fifo')
+          Material(
+            type: MaterialType.transparency,
+            child: ExpansionTile(
+              key: const ValueKey('review-batches'),
+              tilePadding: EdgeInsets.zero,
+              childrenPadding: EdgeInsets.zero,
+              title: const Text(
+                'Batch details',
+                style: AppTypography.fieldLabel,
+              ),
+              children: [
+                for (var i = 0; i < _screen._batches.length; i++)
+                  Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: _reviewValue(
+                      'Batch ${i + 1}',
+                      '${_screen._batches[i].quantity.text.trim()} units · ${_screen._batches[i].receivedAt == null ? 'Date not selected' : ProductExpiryField.format(_screen._batches[i].receivedAt!)}'
+                          '${_screen._batches[i].unitCost.text.trim().isEmpty ? '' : ' · Unit cost ₱${_screen._batches[i].unitCost.text.trim()}'}'
+                          '${!_perishable || _screen._batches[i].expiryDate == null ? '' : ' · Expiry ${ProductExpiryField.format(_screen._batches[i].expiryDate!)}'}',
+                    ),
                   ),
-                ),
-            ],
+              ],
+            ),
           ),
         if (threshold != null && total <= threshold) ...[
           const SizedBox(height: 4),
@@ -1033,9 +1738,29 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           ),
         ],
       ]),
-      _reviewGroup('Uploaded Photos', 2, [
+      if (_screen._optionGroups.isNotEmpty)
+        _reviewGroup('Options', 2, [
+          for (var i = 0; i < _screen._optionGroups.length; i++) ...[
+            if (i > 0) const SizedBox(height: 12),
+            Text(
+              _screen._optionGroups[i].name.text.trim(),
+              style: AppTypography.fieldLabel.copyWith(
+                color: ProductFormStyle.navy,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            const SizedBox(height: 6),
+            OptionListRows(group: _screen._optionGroups[i]),
+            const SizedBox(height: 6),
+            Text(
+              _screen._optionGroups[i].metaLine,
+              style: AppTypography.helper.copyWith(color: _muted, fontSize: 12),
+            ),
+          ],
+        ]),
+      _reviewGroup('Product photos', 3, [
         Text(
-          '${images.length} of 6 images',
+          '${images.length} of 6 photos',
           style: AppTypography.helper.copyWith(color: _muted),
         ),
         const SizedBox(height: 8),
@@ -1087,18 +1812,38 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                             Padding(
                               padding: const EdgeInsets.symmetric(
                                 horizontal: 2,
-                                vertical: 8,
+                                vertical: 6,
                               ),
-                              child: Text(
-                                i == 0 ? 'Cover' : 'Photo ${i + 1}',
-                                textAlign: TextAlign.center,
-                                style: AppTypography.helper.copyWith(
-                                  color: _muted,
-                                  fontWeight: i == 0
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                ),
-                              ),
+                              child: i == 0
+                                  ? Container(
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 10,
+                                        vertical: 3,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: ProductFormStyle.navy,
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                      ),
+                                      child: Text(
+                                        'Cover',
+                                        textAlign: TextAlign.center,
+                                        style: AppTypography.helper.copyWith(
+                                          color: Colors.white,
+                                          fontSize: 11,
+                                          fontWeight: FontWeight.w600,
+                                        ),
+                                      ),
+                                    )
+                                  : Text(
+                                      'Photo ${i + 1}',
+                                      textAlign: TextAlign.center,
+                                      style: AppTypography.helper.copyWith(
+                                        color: _muted,
+                                        fontWeight: FontWeight.w400,
+                                      ),
+                                    ),
                             ),
                           ],
                         ),
@@ -1109,16 +1854,108 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
             );
           },
         ),
+        if (optionPhotos.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Text(
+            'Option photos (${optionPhotos.length})',
+            style: AppTypography.fieldLabel.copyWith(
+              color: ProductFormStyle.navy,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          const SizedBox(height: 8),
+          OptionPhotosStrip(options: optionPhotos),
+        ],
       ]),
       _reviewNotice(
         key: const ValueKey('review-product-approval'),
         title: 'Product Approval',
         message:
-            "Your product will be reviewed by the Administrator before it appears in the marketplace. You'll be notified once the review is complete.",
+            "An administrator reviews your product before it appears in the marketplace. You'll be notified once it's reviewed.",
         icon: Icons.verified_user_outlined,
         background: ProductFormStyle.selectedSurface,
         fullWidthBody: true,
       ),
+      const SizedBox(height: 12),
+      KeyedSubtree(
+        key: _agreeKey,
+        child: Container(
+          key: const ValueKey('review-agree'),
+          padding: const EdgeInsets.fromLTRB(4, 4, 12, 4),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(ProductFormStyle.radius),
+            border: Border.all(
+              color: _screen._agreeError
+                  ? const Color(0xFFB42318)
+                  : Colors.transparent,
+            ),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Checkbox(
+                key: const ValueKey('review-agree-checkbox'),
+                value: _screen._agreed,
+                activeColor: ProductFormStyle.navy,
+                checkColor: Colors.white,
+                side: const BorderSide(
+                  color: ProductFormStyle.navy,
+                  width: 1.5,
+                ),
+                onChanged: _busy ? null : (value) => _setAgreed(value ?? false),
+              ),
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: _busy ? null : () => _setAgreed(!_screen._agreed),
+                  child: Padding(
+                    padding: const EdgeInsets.only(top: 12),
+                    child: Text.rich(
+                      TextSpan(
+                        style: AppTypography.helper.copyWith(
+                          color: ProductFormStyle.ink,
+                          fontSize: 13,
+                        ),
+                        children: [
+                          const TextSpan(
+                            text:
+                                'I confirm the details are accurate and this product follows the ',
+                          ),
+                          TextSpan(
+                            text: 'Seller Guidelines',
+                            style: AppTypography.helper.copyWith(
+                              color: ProductFormStyle.navy,
+                              fontSize: 13,
+                              fontWeight: FontWeight.w600,
+                              decoration: TextDecoration.underline,
+                            ),
+                            recognizer: _guidelinesTap,
+                          ),
+                          const TextSpan(text: '.'),
+                          const TextSpan(
+                            text: ' *',
+                            style: TextStyle(color: Color(0xFFB42318)),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      if (_screen._agreeError)
+        Padding(
+          padding: const EdgeInsets.only(top: 4, left: 12),
+          child: Text(
+            'Please confirm before submitting.',
+            style: AppTypography.helper.copyWith(
+              color: const Color(0xFFB42318),
+            ),
+          ),
+        ),
     ]);
   }
 
@@ -1126,11 +1963,12 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     final primary = SizedBox(
       width: double.infinity,
       child: FilledButton(
-        key: ValueKey(_step == 3 ? 'submit-product' : 'continue-product'),
-        onPressed:
-            _busy || !categoriesAvailable || (_step == 2 && _imageCount == 0)
+        key: ValueKey(
+          _screen._step == 4 ? 'submit-product' : 'continue-product',
+        ),
+        onPressed: _busy || !categoriesAvailable
             ? null
-            : (_step == 3 ? _submit : _continue),
+            : (_screen._step == 4 ? _submit : _continue),
         style: FilledButton.styleFrom(
           backgroundColor: ProductFormStyle.navy,
           foregroundColor: Colors.white,
@@ -1139,11 +1977,11 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(12),
           ),
-          textStyle: _step == 3
+          textStyle: _screen._step == 4
               ? AppTypography.button.copyWith(fontSize: 15)
               : AppTypography.button,
         ),
-        child: _submitting
+        child: _screen._submitting
             ? Semantics(
                 label: 'Submitting product for approval',
                 child: const SizedBox.square(
@@ -1155,7 +1993,11 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                 ),
               )
             : Text(
-                _step == 3 ? 'Submit for Approval' : 'Next',
+                _screen._step == 4
+                    ? 'Submit for Approval'
+                    : _screen._step == 2 && _screen._optionGroups.isEmpty
+                    ? 'Skip'
+                    : 'Next',
                 textAlign: TextAlign.center,
               ),
       ),
@@ -1242,76 +2084,175 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
       );
 
   void _removeImage(int index) {
-    if (_busy || _selectedImages[index] == null) return;
-    setState(() {
+    if (_busy || _screen._selectedImages[index] == null) return;
+    _screen.change(() {
       final remaining = [
         for (var i = 0; i < _maxImages; i++)
-          if (i != index && _selectedImages[i] != null) i,
+          if (i != index && _screen._selectedImages[i] != null) i,
       ];
-      final cover = _primaryImage == index
+      final cover = _screen._primaryImage == index
           ? (remaining.isEmpty ? null : remaining.first)
-          : _primaryImage;
-      final images = [for (final i in remaining) _selectedImages[i]];
+          : _screen._primaryImage;
+      final images = [for (final i in remaining) _screen._selectedImages[i]];
       final coverIndex = remaining.indexOf(cover ?? -1);
-      _selectedImages.setAll(0, [
+      _screen._selectedImages.setAll(0, [
         ...images,
         ...List<String?>.filled(_maxImages - images.length, null),
       ]);
-      _primaryImage = coverIndex < 0 ? null : coverIndex;
-      _imageError = images.isEmpty
-          ? 'Please add at least one product photo.'
-          : null;
+      _screen._primaryImage = coverIndex < 0 ? null : coverIndex;
+      _screen._imageError = null;
     });
   }
 
+  Widget _photoThumb(int index, {Key? key}) => ProductImage(
+    key: key,
+    imageUrl: _screen._selectedImages[index] ?? '',
+    fit: BoxFit.cover,
+  );
+
   Future<void> _showImageActions(int index) async {
-    if (_busy || _selectedImages[index] == null) return;
+    if (_busy || _screen._selectedImages[index] == null) return;
+    final isCover = (_screen._primaryImage ?? 0) == index;
+    final total = _imageCount;
     final action = await showModalBottomSheet<String>(
       context: _form.currentContext!,
       showDragHandle: true,
       backgroundColor: Colors.white,
-      builder: (context) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (_imageCount > 1 && _primaryImage != index)
-              ListTile(
-                key: ValueKey('primary-product-image-$index'),
-                leading: const Icon(
-                  LucideIcons.image,
-                  color: ProductFormStyle.navy,
-                ),
-                title: const Text(
-                  'Set as Cover',
-                  style: AppTypography.fieldLabel,
-                ),
-                onTap: () => Navigator.of(context).pop('cover'),
-              ),
-            ListTile(
-              leading: const Icon(
-                LucideIcons.imagePlus,
-                color: ProductFormStyle.navy,
-              ),
-              title: const Text(
-                'Replace photo',
-                style: AppTypography.fieldLabel,
-              ),
-              onTap: () => Navigator.of(context).pop('replace'),
+      builder: (context) {
+        Widget item(
+          String value,
+          IconData icon,
+          String label, {
+          String? sub,
+          Key? key,
+        }) => ListTile(
+          key: key,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+          leading: Container(
+            width: 38,
+            height: 38,
+            decoration: const BoxDecoration(
+              color: Color(0xFFF1F2F8),
+              shape: BoxShape.circle,
             ),
-          ],
-        ),
-      ),
+            child: Icon(icon, size: 18, color: ProductFormStyle.navy),
+          ),
+          title: Text(
+            label,
+            style: AppTypography.fieldLabel.copyWith(
+              color: ProductFormStyle.navy,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+          subtitle: sub == null
+              ? null
+              : Text(
+                  sub,
+                  style: AppTypography.helper.copyWith(
+                    color: ProductFormStyle.ink,
+                  ),
+                ),
+          onTap: () => Navigator.of(context).pop(value),
+        );
+        return SafeArea(
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+                  child: Row(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(10),
+                        child: SizedBox.square(
+                          dimension: 48,
+                          child: _photoThumb(
+                            index,
+                            key: ValueKey('photo-sheet-thumb-$index'),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Photo ${index + 1} of $total${isCover ? ' · Cover' : ''}',
+                              style: AppTypography.cardTitle.copyWith(
+                                color: ProductFormStyle.navy,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              isCover
+                                  ? 'This is the first photo buyers see.'
+                                  : 'Choose what to do with this photo.',
+                              style: AppTypography.helper.copyWith(
+                                color: ProductFormStyle.ink,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const Divider(height: 1, color: Color(0xFFE2E8F0)),
+                const SizedBox(height: 4),
+                if (!isCover && total > 1)
+                  item(
+                    'cover',
+                    LucideIcons.star,
+                    'Set as Cover',
+                    sub: 'Shows first on your product card.',
+                    key: ValueKey('primary-product-image-$index'),
+                  ),
+                item(
+                  'replace',
+                  LucideIcons.refreshCw,
+                  'Replace Photo',
+                  key: ValueKey('replace-product-image-$index'),
+                ),
+                item(
+                  'remove',
+                  LucideIcons.trash2,
+                  'Remove Photo',
+                  key: ValueKey('remove-product-image-sheet-$index'),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+                  child: OutlinedButton(
+                    key: ValueKey('cancel-product-image-$index'),
+                    onPressed: () => Navigator.of(context).pop(),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: ProductFormStyle.navy,
+                      side: const BorderSide(color: ProductFormStyle.navy),
+                      minimumSize: const Size(0, 46),
+                      shape: const StadiumBorder(),
+                    ),
+                    child: const Text('Cancel'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+      },
     );
     if (!mounted || _busy) return;
     if (action == 'cover') {
-      setState(() => _primaryImage = index);
+      _screen.change(() => _screen._primaryImage = index);
     } else if (action == 'replace') {
       await _pickImages(slot: index);
+    } else if (action == 'remove') {
+      _removeImage(index);
     }
   }
 
   Widget _imageSlot(int index, double size) {
-    final image = _selectedImages[index]!;
     // Keep the remove target clear of the photo's center in compact 3-column grids.
     final removeTarget = size < ProductFormStyle.target * 2
         ? 32.0
@@ -1328,8 +2269,10 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
                 side: BorderSide(
-                  color: _primaryImage == index ? ProductFormStyle.navy : _line,
-                  width: _primaryImage == index ? 1.5 : 1,
+                  color: _screen._primaryImage == index
+                      ? ProductFormStyle.navy
+                      : _line,
+                  width: _screen._primaryImage == index ? 1.5 : 1,
                 ),
               ),
               child: InkWell(
@@ -1337,11 +2280,10 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                 child: Semantics(
                   button: true,
                   label:
-                      'Photo ${index + 1}${_primaryImage == index ? ', Cover' : ''}. Open photo options',
-                  child: ProductImage(
+                      'Photo ${index + 1}${_screen._primaryImage == index ? ', Cover' : ''}. Open photo options',
+                  child: _photoThumb(
+                    index,
                     key: ValueKey('product-image-preview-$index'),
-                    imageUrl: image,
-                    fit: BoxFit.cover,
                   ),
                 ),
               ),
@@ -1377,7 +2319,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
               ),
             ),
           ),
-          if (_primaryImage == index)
+          if (_screen._primaryImage == index)
             Positioned(
               left: 6,
               bottom: 6,
@@ -1414,127 +2356,182 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     );
   }
 
-  Widget _images() => _section(
-    'Upload Images',
-    [
-      Text(
-        'Add at least one clear photo of your product.',
-        style: AppTypography.helper.copyWith(color: _muted),
-      ),
-      const SizedBox(height: 12),
-      SizedBox(
-        width: double.infinity,
-        child: OutlinedButton(
-          key: const ValueKey('add-product-image'),
-          onPressed: _busy || _imageCount == _maxImages ? null : _pickImages,
-          style: OutlinedButton.styleFrom(
-            textStyle: AppTypography.cardTitle,
-            padding: const EdgeInsets.all(20),
-            minimumSize: const Size(0, 112),
-            backgroundColor: Colors.white,
-            side: const BorderSide(color: _line),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(ProductFormStyle.radius),
+  Widget _images() {
+    final optionPhotos = _screen._optionGroups
+        .expand((g) => g.options)
+        .where((o) => o.image.isNotEmpty)
+        .toList();
+    return _section(
+      'Product photos',
+      [
+        Text(
+          'The first photo is the cover on your product card.',
+          style: AppTypography.helper.copyWith(color: _muted),
+        ),
+        const SizedBox(height: 12),
+        SizedBox(
+          width: double.infinity,
+          child: OutlinedButton(
+            key: const ValueKey('add-product-image'),
+            onPressed: _busy || _imageCount == _maxImages ? null : _pickImages,
+            style: OutlinedButton.styleFrom(
+              textStyle: AppTypography.cardTitle,
+              padding: const EdgeInsets.all(20),
+              minimumSize: const Size(0, 112),
+              backgroundColor: Colors.white,
+              disabledBackgroundColor: Colors.white,
+              overlayColor: ProductFormStyle.navy.withValues(alpha: .06),
+              foregroundColor: ProductFormStyle.navy,
+              disabledForegroundColor: ProductFormStyle.navy,
+              side: const BorderSide(color: _line),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(ProductFormStyle.radius),
+              ),
             ),
-          ),
-          child: Column(
-            children: [
-              const SizedBox.square(
-                key: ValueKey('product-upload-arrow'),
-                dimension: 58,
-                child: ColoredBox(
-                  color: ProductFormStyle.navy,
-                  child: Center(
-                    child: IconTheme(
-                      data: IconThemeData(color: Colors.white),
-                      child: ProductUploadIcon(),
+            child: Column(
+              children: [
+                const SizedBox.square(
+                  key: ValueKey('product-upload-arrow'),
+                  dimension: 58,
+                  child: ColoredBox(
+                    color: ProductFormStyle.navy,
+                    child: Center(
+                      child: IconTheme(
+                        data: IconThemeData(color: Colors.white),
+                        child: ProductUploadIcon(),
+                      ),
                     ),
                   ),
                 ),
-              ),
-              const SizedBox(height: 12),
-              Text(
-                _picking ? 'Opening photos…' : 'Add product photos',
-                textAlign: TextAlign.center,
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Tap to choose photos from your gallery.',
-                textAlign: TextAlign.center,
-                style: AppTypography.helper.copyWith(color: _muted),
-              ),
-            ],
+                const SizedBox(height: 12),
+                Text(
+                  _screen._picking
+                      ? 'Opening photos…'
+                      : _imageCount >= _maxImages
+                      ? "You've added 6 photos"
+                      : 'Add product photos',
+                  textAlign: TextAlign.center,
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Tap to choose photos from your gallery.',
+                  textAlign: TextAlign.center,
+                  style: AppTypography.helper.copyWith(color: _muted),
+                ),
+              ],
+            ),
           ),
         ),
-      ),
-      const SizedBox(height: 8),
-      Text(
-        'JPEG, PNG, WebP, GIF \u2022 Max 6 photos \u2022 5 MB each',
-        style: AppTypography.helper.copyWith(color: _muted),
-      ),
-      if (_imageCount > 0) ...[
-        const SizedBox(height: 12),
-        Container(
-          key: const ValueKey('uploaded-photos-card'),
-          width: double.infinity,
-          padding: const EdgeInsets.all(12),
-          decoration: BoxDecoration(
-            color: Colors.white,
-            border: Border.all(color: _line),
-            borderRadius: BorderRadius.circular(ProductFormStyle.radius),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Text('Uploaded Photos', style: AppTypography.cardTitle),
-              const SizedBox(height: 12),
-              LayoutBuilder(
-                builder: (context, constraints) {
-                  final size = (constraints.maxWidth - 2 * 8) / 3;
-                  return Wrap(
-                    key: const ValueKey('product-image-grid'),
-                    spacing: 8,
-                    runSpacing: 8,
-                    children: [
-                      for (var i = 0; i < _maxImages; i++)
-                        if (_selectedImages[i] != null) _imageSlot(i, size),
-                    ],
-                  );
-                },
-              ),
-            ],
-          ),
-        ),
-      ],
-      if (_imageError != null) ...[
         const SizedBox(height: 8),
-        Semantics(
-          liveRegion: true,
-          child: Text(
-            _imageError!,
-            key: const ValueKey('product-image-error'),
-            style: AppTypography.error.copyWith(color: ProductFormStyle.error),
-          ),
+        Text(
+          'JPEG, PNG, WebP, GIF \u2022 Max 6 photos \u2022 5 MB each',
+          style: AppTypography.helper.copyWith(color: _muted),
         ),
+        if (_imageCount > 0) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const ValueKey('uploaded-photos-card'),
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              border: Border.all(color: _line),
+              borderRadius: BorderRadius.circular(ProductFormStyle.radius),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text('Your photos', style: AppTypography.cardTitle),
+                const SizedBox(height: 12),
+                LayoutBuilder(
+                  builder: (context, constraints) {
+                    final size = (constraints.maxWidth - 2 * 8) / 3;
+                    return Wrap(
+                      key: const ValueKey('product-image-grid'),
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (var i = 0; i < _maxImages; i++)
+                          if (_screen._selectedImages[i] != null)
+                            _imageSlot(i, size),
+                      ],
+                    );
+                  },
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Tap a photo to set it as cover or replace it.',
+                  style: AppTypography.helper.copyWith(
+                    color: ProductFormStyle.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (optionPhotos.isNotEmpty) ...[
+          const SizedBox(height: 12),
+          Container(
+            key: const ValueKey('option-photos-note'),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: ProductFormStyle.selectedSurface,
+              borderRadius: BorderRadius.circular(ProductFormStyle.radius),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  'Option photos (${optionPhotos.length})',
+                  style: AppTypography.fieldLabel.copyWith(
+                    color: ProductFormStyle.navy,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OptionPhotosStrip(options: optionPhotos),
+                const SizedBox(height: 8),
+                Text(
+                  'Shown after your product photos. Not counted in the 6-photo limit.',
+                  style: AppTypography.helper.copyWith(
+                    color: ProductFormStyle.ink,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+        if (_screen._imageError != null) ...[
+          const SizedBox(height: 8),
+          Semantics(
+            liveRegion: true,
+            child: Text(
+              _screen._imageError!,
+              key: const ValueKey('product-image-error'),
+              style: AppTypography.error.copyWith(
+                color: ProductFormStyle.error,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 16),
       ],
-      const SizedBox(height: 16),
-    ],
-    trailing: Semantics(
-      liveRegion: true,
-      excludeSemantics: true,
-      label: '$_imageCount of $_maxImages product photos selected',
-      child: Text(
-        '$_imageCount of $_maxImages',
-        key: const ValueKey('product-image-counter'),
-        style: AppTypography.helper.copyWith(color: ProductFormStyle.navy),
+      trailing: Semantics(
+        liveRegion: true,
+        excludeSemantics: true,
+        label: '$_imageCount of $_maxImages product photos selected',
+        child: Text(
+          '$_imageCount of $_maxImages',
+          key: const ValueKey('product-image-counter'),
+          style: AppTypography.helper.copyWith(color: ProductFormStyle.navy),
+        ),
       ),
-    ),
-  );
+    );
+  }
 
-  @override
-  Widget build(BuildContext context) {
-    if (_submittedProduct != null) {
-      return _submissionConfirmation(_submittedProduct!);
+  Widget _buildView(BuildContext context) {
+    if (_screen._submittedProduct != null) {
+      return _submissionConfirmation(_screen._submittedProduct!);
     }
     final original = Theme.of(context);
     final categories = widget.categories
@@ -1574,9 +2571,9 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         ),
       ),
       child: PopScope(
-        canPop: !_busy && _step == 0,
+        canPop: !_busy && _screen._step == 0,
         onPopInvokedWithResult: (didPop, result) {
-          if (!didPop && !_busy && _step > 0) _back();
+          if (!didPop && !_busy && _screen._step > 0) _back();
         },
         child: Scaffold(
           backgroundColor: Colors.white,
@@ -1604,7 +2601,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                 constraints: const BoxConstraints(maxWidth: 640),
                 child: Form(
                   key: _form,
-                  autovalidateMode: _submitted
+                  autovalidateMode: _screen._submitted
                       ? AutovalidateMode.onUserInteraction
                       : AutovalidateMode.disabled,
                   child: Column(
@@ -1620,7 +2617,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               _progress(),
-                              if (_step == 0)
+                              if (_screen._step == 0)
                                 _section('Product details', [
                                   _label(
                                     'Product Name *',
@@ -1696,8 +2693,62 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       ],
                                     ),
                                   ),
+                                  _label(
+                                    'Pickup Spot *',
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        TextFormField(
+                                          key: const ValueKey(
+                                            'product-pickup-spot',
+                                          ),
+                                          controller: _pickupSpotField,
+                                          enabled: !_busy,
+                                          maxLength: 180,
+                                          buildCounter:
+                                              (
+                                                _, {
+                                                required currentLength,
+                                                required isFocused,
+                                                maxLength,
+                                              }) => null,
+                                          textInputAction: TextInputAction.done,
+                                          decoration: _decoration(
+                                            'e.g. CITC Building Lobby',
+                                          ),
+                                          validator: (value) =>
+                                              (value ?? '').trim().isEmpty
+                                              ? 'Enter a pickup spot'
+                                              : null,
+                                          onChanged: (value) {
+                                            final spot = value.trim();
+                                            _screen._pickupSpot =
+                                                spot ==
+                                                    _screen._defaultPickupSpot
+                                                ? ''
+                                                : spot;
+                                          },
+                                        ),
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            top: 6,
+                                          ),
+                                          child: Text(
+                                            _screen._defaultPickupSpot.isEmpty
+                                                ? 'Where buyers pick up this item. Saved as your default.'
+                                                : 'Where buyers pick up this item. Your usual spot is filled in.',
+                                            style: AppTypography.helper
+                                                .copyWith(
+                                                  color: ProductFormStyle.ink,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
                                 ]),
-                              if (_step == 1)
+                              if (_screen._step == 1)
                                 _section('Price & stock', [
                                   _label(
                                     'Selling Price (₱) *',
@@ -1721,22 +2772,65 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       validator: _validatePrice,
                                     ),
                                   ),
-                                  _label(
-                                    'Stock Method',
-                                    ProductInventorySelector(
-                                      key: const ValueKey(
-                                        'product-inventory-method',
+                                  if (!_hasVariants)
+                                    _label(
+                                      'Stock Method',
+                                      Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          ProductInventorySelector(
+                                            key: const ValueKey(
+                                              'product-inventory-method',
+                                            ),
+                                            value: _screen._inventoryMethod,
+                                            allowRestockTracking: _perishable,
+                                            onChanged: _busy
+                                                ? null
+                                                : (value) => _screen.change(() {
+                                                    _screen._inventoryMethod =
+                                                        value;
+                                                    _screen._methodNote = null;
+                                                    _screen._submitError = null;
+                                                  }),
+                                          ),
+                                          if (_screen._methodNote != null)
+                                            Padding(
+                                              padding: const EdgeInsets.only(
+                                                top: 4,
+                                              ),
+                                              child: Text(
+                                                _screen._methodNote!,
+                                                style: AppTypography.helper
+                                                    .copyWith(
+                                                      color:
+                                                          ProductFormStyle.ink,
+                                                    ),
+                                              ),
+                                            ),
+                                        ],
                                       ),
-                                      value: _inventoryMethod,
-                                      onChanged: _busy
-                                          ? null
-                                          : (value) => setState(() {
-                                              _inventoryMethod = value;
-                                              _submitError = null;
-                                            }),
                                     ),
-                                  ),
-                                  if (_inventoryMethod == 'simple')
+                                  if (_hasVariants) ...[
+                                    Text(
+                                      'Stock is set per option in Options.',
+                                      style: AppTypography.helper.copyWith(
+                                        color: ProductFormStyle.ink,
+                                      ),
+                                    ),
+                                    if (_screen._methodNote != null)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 8),
+                                        child: Text(
+                                          _screen._methodNote!,
+                                          style: AppTypography.helper.copyWith(
+                                            color: ProductFormStyle.ink,
+                                          ),
+                                        ),
+                                      ),
+                                    const SizedBox(height: 16),
+                                  ] else if (_screen._inventoryMethod ==
+                                      'simple')
                                     _label(
                                       'Available Stock *',
                                       TextFormField(
@@ -1752,27 +2846,33 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       ),
                                     )
                                   else ...[
-                                    for (var i = 0; i < _batches.length; i++)
+                                    for (
+                                      var i = 0;
+                                      i < _screen._batches.length;
+                                      i++
+                                    )
                                       ProductBatchFields(
-                                        key: ObjectKey(_batches[i]),
-                                        draft: _batches[i],
+                                        key: ObjectKey(_screen._batches[i]),
+                                        draft: _screen._batches[i],
                                         showExpiry: _perishable,
                                         number: i + 1,
                                         decoration: _decoration,
                                         enabled: !_busy,
-                                        onChanged: () => setState(() {}),
-                                        onRemove: () => setState(() {
-                                          _removedBatches.add(
-                                            _batches.removeAt(i),
+                                        onChanged: () => _screen.change(() {}),
+                                        onRemove: () => _screen.change(() {
+                                          _screen._removedBatches.add(
+                                            _screen._batches.removeAt(i),
                                           );
                                         }),
                                       ),
                                     OutlinedButton.icon(
                                       key: const ValueKey('add-product-batch'),
-                                      onPressed: _busy || _batches.length >= 100
+                                      onPressed:
+                                          _busy ||
+                                              _screen._batches.length >= 100
                                           ? null
-                                          : () => setState(
-                                              () => _batches.add(
+                                          : () => _screen.change(
+                                              () => _screen._batches.add(
                                                 ProductBatchDraft(),
                                               ),
                                             ),
@@ -1803,7 +2903,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                         ),
                                       ),
                                     ),
-                                    if (_batches.isEmpty)
+                                    if (_screen._batches.isEmpty)
                                       const Padding(
                                         padding: EdgeInsets.only(bottom: 16),
                                         child: Text(
@@ -1841,25 +2941,38 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                     ),
                                   ),
                                   if (_perishable &&
-                                      _inventoryMethod == 'simple')
+                                      _screen._inventoryMethod == 'simple')
                                     ProductExpiryField(
                                       id: 'product-expiry',
-                                      value: _expiry,
+                                      value: _screen._expiry,
                                       enabled: !_busy,
                                       decoration: _decoration,
-                                      onChanged: (value) =>
-                                          setState(() => _expiry = value),
+                                      onChanged: (value) => _screen.change(
+                                        () => _screen._expiry = value,
+                                      ),
                                     ),
                                 ]),
-                              if (_step == 2) _images(),
-                              if (_step == 3) _review(),
-                              if (_submitError != null)
+                              if (_screen._step == 2)
+                                _section('Options (optional)', [
+                                  ProductOptionsFields(
+                                    groups: _screen._optionGroups,
+                                    basePrice: _price.text.trim(),
+                                    enabled: !_busy,
+                                    onAdd: (isAddon) =>
+                                        _openOptionGroup(isAddon: isAddon),
+                                    onEdit: (group) =>
+                                        _openOptionGroup(existing: group),
+                                  ),
+                                ]),
+                              if (_screen._step == 3) _images(),
+                              if (_screen._step == 4) _review(),
+                              if (_screen._submitError != null)
                                 Padding(
                                   padding: const EdgeInsets.only(bottom: 16),
                                   child: Semantics(
                                     liveRegion: true,
                                     child: Text(
-                                      _submitError!,
+                                      _screen._submitError!,
                                       key: const ValueKey(
                                         'product-submit-error',
                                       ),

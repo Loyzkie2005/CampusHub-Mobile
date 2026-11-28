@@ -1,7 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
 import 'dart:ui' as ui;
-
 import 'package:campushub/module_app/models/facility_item.dart';
 import 'package:campushub/module_app/models/service_item.dart';
 import 'package:campushub/module_app/screens/facility_details_screen.dart';

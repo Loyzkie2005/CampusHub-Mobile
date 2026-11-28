@@ -45,11 +45,10 @@ class ProductService {
     ProductCategory('Books and Reviewers', perishable: false),
     ProductCategory('Clothing and Merch', perishable: false),
     ProductCategory('Accessories', perishable: false),
-    ProductCategory('Gadgets', perishable: false),
     ProductCategory('Others', perishable: false),
   ];
 
-  /// Public category registry. Offline and older servers retain the same ten.
+  /// Public category registry. Offline and older servers retain the same nine.
   static Future<List<ProductCategory>> fetchCategories({
     http.Client? client,
     List<String>? baseUrls,
@@ -60,8 +59,10 @@ class ProductService {
       for (final baseUrl in baseUrls ?? _baseUrls) {
         try {
           final response = await connection
-              .get(Uri.parse('$baseUrl/api/products/categories/'),
-                   headers: const {'Accept': 'application/json'})
+              .get(
+                Uri.parse('$baseUrl/api/products/categories/'),
+                headers: const {'Accept': 'application/json'},
+              )
               .timeout(timeout);
           if (response.statusCode != 200) continue;
           final body = jsonDecode(response.body);
@@ -74,13 +75,17 @@ class ProductService {
                 row['perishable'] is! bool) {
               throw const FormatException('Unreadable category definition');
             }
-            categories.add(ProductCategory(
-              (row['name'] as String).trim(),
-              perishable: row['perishable'] as bool,
-            ));
+            categories.add(
+              ProductCategory(
+                (row['name'] as String).trim(),
+                perishable: row['perishable'] as bool,
+              ),
+            );
           }
           ProductItem.updatePerishableCategories(
-            categories.where((category) => category.perishable).map((e) => e.name),
+            categories
+                .where((category) => category.perishable)
+                .map((e) => e.name),
           );
           ApiConfig.recordWorkingBaseUrl(baseUrl);
           return List.unmodifiable(categories);
@@ -102,6 +107,7 @@ class ProductService {
   static Future<List<ProductItem>> fetchApproved({
     http.Client? client,
     List<String>? baseUrls,
+    bool includeOutOfStock = false,
     Duration preferredTimeout = const Duration(seconds: 2),
     Duration fallbackTimeout = const Duration(seconds: 5),
   }) async {
@@ -110,7 +116,11 @@ class ProductService {
     Future<List<ProductItem>> load(String baseUrl, Duration timeout) async {
       final response = await connection
           .get(
-            Uri.parse('$baseUrl/api/products/approved/'),
+            Uri.parse('$baseUrl/api/products/approved/').replace(
+              queryParameters: includeOutOfStock
+                  ? {'include_out_of_stock': '1'}
+                  : null,
+            ),
             headers: const {'Accept': 'application/json'},
           )
           .timeout(timeout);
@@ -342,12 +352,15 @@ class ProductService {
     required int stock,
     String inventoryMethod = 'simple',
     List<Map<String, dynamic>>? initialBatches,
+    List<Map<String, dynamic>> customizationOptions = const [],
     int? lowStockThreshold,
     String? tags,
     String description = '',
     String? expiryDate,
     String imageUrl = '',
     List<String> images = const [],
+    // Blank = follow the seller's default pickup spot.
+    String pickupSpot = '',
   }) async {
     final result = await const SellerApplicationService().createProduct({
       'name': name,
@@ -355,6 +368,9 @@ class ProductService {
       'category': category,
       'stock': stock,
       'inventory_method': inventoryMethod,
+      'customization_enabled': customizationOptions.isNotEmpty,
+      'customization_options': customizationOptions,
+      'pickup_spot': pickupSpot,
       'initial_batches': ?initialBatches,
       'low_stock_threshold': ?lowStockThreshold,
       if (tags != null && tags.trim().isNotEmpty) 'tags': tags.trim(),

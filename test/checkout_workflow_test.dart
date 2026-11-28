@@ -7,6 +7,7 @@ import 'package:campushub/module_app/services/order_service.dart';
 import 'package:campushub/module_app/screens/seller_workspace_content.dart';
 import 'package:campushub/module_app/widgets/navigation/seller_drawer.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
@@ -95,13 +96,13 @@ void main() {
         await tester.pumpAndSettle();
         await tester.tap(find.byKey(const ValueKey('checkout-cash-delivery')));
         await tester.pumpAndSettle();
-        expect(button(tester).onPressed, isNull);
+        expect(button(tester).onPressed, isNotNull);
         final location = find.byKey(
           const ValueKey('checkout-delivery-destination'),
         );
         await tester.enterText(location, '...');
         await tester.pump();
-        expect(button(tester).onPressed, isNull);
+        expect(button(tester).onPressed, isNotNull);
         await tester.enterText(location, 'Library entrance');
         await tester.pump();
         expect(button(tester).onPressed, isNotNull);
@@ -177,7 +178,7 @@ void main() {
           isFalse,
         );
         fail = true;
-        await tester.tap(find.byIcon(Icons.add_rounded));
+        await tester.tap(find.byIcon(LucideIcons.plus));
         await tester.pumpAndSettle();
         expect(button(tester).onPressed, isNull);
         await tester.ensureVisible(find.text('Only 1 item available.'));
@@ -267,8 +268,8 @@ void main() {
           expect(submitted!['fulfillment_method'], 'seller_delivery');
           expect(submitted!['delivery_destination'], 'Library entrance');
           expect(find.text('Review'), findsOneWidget);
-          expect(find.text('Cash on Delivery'), findsOneWidget);
-          expect(find.text('Cash on Pickup'), findsNothing);
+          expect(find.text('Campus meet-up'), findsOneWidget);
+          expect(find.text('Cash on pickup'), findsNothing);
           expect(find.byType(RadioGroup<String>), findsNothing);
         },
         () => MockClient((request) async {

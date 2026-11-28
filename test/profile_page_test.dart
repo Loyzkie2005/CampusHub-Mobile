@@ -565,4 +565,23 @@ void main() {
       }, client);
     },
   );
+
+  testWidgets('Profile FAQ opens Frequently Asked Questions with 7 items and Still need help', (
+    tester,
+  ) async {
+    await http.runWithClient(() async {
+      await tester.pumpWidget(
+        const MaterialApp(home: Scaffold(body: ProfilePage())),
+      );
+      await tester.pumpAndSettle();
+      await tap(tester, 'Frequently Asked Questions');
+      expect(find.text('Frequently Asked Questions'), findsOneWidget);
+      expect(find.byType(ExpansionTile), findsNWidgets(7));
+      expect(find.text('Still need help?'), findsOneWidget);
+      await tester.tap(find.text('How do I pay for orders?'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('paid in cash'), findsOneWidget);
+      expect(find.textContaining('on delivery'), findsNothing);
+    }, client);
+  });
 }

@@ -2,6 +2,10 @@ import 'package:flutter/cupertino.dart';
 import 'package:flutter/material.dart';
 import 'booking_schedule_calendar.dart';
 import 'booking_widgets.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/booking_time_dialog_controllers.dart';
 
 const _selectionBg = Color(0xFFF2F4F7);
 
@@ -21,36 +25,52 @@ class BookingTimeDialog extends StatefulWidget {
 }
 
 class _BookingTimeDialogState extends State<BookingTimeDialog> {
-  late int _hourIndex = (widget.initialTime.hour + 11) % 12;
-  late int _minuteIndex = widget.initialTime.minute;
-  late int _periodIndex = widget.initialTime.period == DayPeriod.am ? 0 : 1;
+  late final BookingTimeDialogController _screen = BookingTimeDialogController(
+    () => widget,
+  );
 
-  late final _hours = FixedExtentScrollController(initialItem: _hourIndex);
-  late final _minutes = FixedExtentScrollController(initialItem: _minuteIndex);
-  late final _periods = FixedExtentScrollController(initialItem: _periodIndex);
+  @override
+  Widget build(BuildContext context) => GetBuilder<BookingTimeDialogController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
+  late final _hours = FixedExtentScrollController(
+    initialItem: _screen._hourIndex,
+  );
+  late final _minutes = FixedExtentScrollController(
+    initialItem: _screen._minuteIndex,
+  );
+  late final _periods = FixedExtentScrollController(
+    initialItem: _screen._periodIndex,
+  );
 
   @override
   void dispose() {
+    _screen.onDelete();
     _hours.dispose();
     _minutes.dispose();
     _periods.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final extent = (MediaQuery.textScalerOf(context).scale(22) + 18).clamp(
       40.0,
       56.0,
     );
     final wheelHeight = (extent * 3.6).clamp(150.0, 196.0);
-    final selectedHour = _hours.hasClients ? _hours.selectedItem : _hourIndex;
+    final selectedHour = _hours.hasClients
+        ? _hours.selectedItem
+        : _screen._hourIndex;
     final selectedMinute = _minutes.hasClients
         ? _minutes.selectedItem
-        : _minuteIndex;
+        : _screen._minuteIndex;
     final selectedPeriod = _periods.hasClients
         ? _periods.selectedItem
-        : _periodIndex;
+        : _screen._periodIndex;
 
     Widget wheel({
       required String semanticLabel,
@@ -196,7 +216,7 @@ class _BookingTimeDialogState extends State<BookingTimeDialog> {
                         controller: _hours,
                         selectedIndex: selectedHour,
                         onChanged: (index) =>
-                            setState(() => _hourIndex = index),
+                            _screen.change(() => _screen._hourIndex = index),
                         labelBuilder: (index) =>
                             (index + 1).toString().padLeft(2, '0'),
                       ),
@@ -211,7 +231,7 @@ class _BookingTimeDialogState extends State<BookingTimeDialog> {
                         controller: _minutes,
                         selectedIndex: selectedMinute,
                         onChanged: (index) =>
-                            setState(() => _minuteIndex = index),
+                            _screen.change(() => _screen._minuteIndex = index),
                         labelBuilder: (index) =>
                             index.toString().padLeft(2, '0'),
                       ),
@@ -226,7 +246,7 @@ class _BookingTimeDialogState extends State<BookingTimeDialog> {
                         controller: _periods,
                         selectedIndex: selectedPeriod,
                         onChanged: (index) =>
-                            setState(() => _periodIndex = index),
+                            _screen.change(() => _screen._periodIndex = index),
                         labelBuilder: (index) => index == 0 ? 'AM' : 'PM',
                         itemKeyBuilder: (index) => ValueKey(
                           index == 0 ? 'booking-time-am' : 'booking-time-pm',
@@ -287,13 +307,13 @@ class _BookingTimeDialogState extends State<BookingTimeDialog> {
                           onPressed: () {
                             final hourIndex = _hours.hasClients
                                 ? _hours.selectedItem
-                                : _hourIndex;
+                                : _screen._hourIndex;
                             final minuteIndex = _minutes.hasClients
                                 ? _minutes.selectedItem
-                                : _minuteIndex;
+                                : _screen._minuteIndex;
                             final periodIndex = _periods.hasClients
                                 ? _periods.selectedItem
-                                : _periodIndex;
+                                : _screen._periodIndex;
                             final hour =
                                 (hourIndex + 1) % 12 +
                                 (periodIndex == 1 ? 12 : 0);

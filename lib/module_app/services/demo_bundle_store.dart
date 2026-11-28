@@ -126,7 +126,9 @@ class DemoBundleStore {
     final prefs = await SharedPreferences.getInstance();
     try {
       if (!await prefs.setString(storageKey, jsonEncode(records))) {
-        throw StateError('Demo storage did not confirm saving. Please retry.');
+        throw StateError(
+          'Sample bundle storage did not confirm saving. Please retry.',
+        );
       }
     } catch (_) {
       // SharedPreferences updates its cache before the platform confirms writes.

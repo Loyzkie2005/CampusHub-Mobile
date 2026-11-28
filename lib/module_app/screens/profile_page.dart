@@ -1,3 +1,4 @@
+import '../theme/refresh_indicator_colors.dart';
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
@@ -7,10 +8,10 @@ import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import '../routes/app_routes.dart';
 import '../services/auth_service.dart';
-import '../services/chat_service.dart';
+import '../controllers/chat_controller.dart';
 import '../services/profile_photo_service.dart';
 import '../services/seller_application_service.dart';
-import '../session/session_service.dart';
+import '../controllers/session_controller.dart';
 import '../widgets/profile/profile_widgets.dart';
 import 'seller_application_page.dart';
 import 'seller_application_form.dart';
@@ -19,6 +20,10 @@ import 'cart_screen.dart';
 import 'messages_screen.dart';
 import 'profile_details_pages.dart';
 import 'food_preferences_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/profile_page_controllers.dart';
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
@@ -31,12 +36,22 @@ class ProfilePage extends StatefulWidget {
     this.onHome,
     this.onSellerAccessChanged,
     this.onUserChanged,
+    this.initialSection,
+    this.openSellerFlow = false,
+    this.sectionRequest = 0,
+    this.sellerService = const SellerApplicationService(),
   });
   final VoidCallback? onMarketplace, onMessages, onNotifications;
   final VoidCallback? onHome;
   final Future<void> Function()? onSellerAccessChanged;
   final ValueChanged<AuthUser>? onUserChanged;
   final bool active;
+
+  /// When requested from Settings, reveal Account & Security inside Profile.
+  final String? initialSection;
+  final bool openSellerFlow;
+  final int sectionRequest;
+  final SellerApplicationService sellerService;
 
   /// Let the Dashboard's shared gradient show through this embedded tab.
   final bool transparentBackground;
@@ -45,13 +60,39 @@ class ProfilePage extends StatefulWidget {
 }
 
 class _ProfilePageState extends State<ProfilePage> {
-  AuthUser? _user;
-  bool _loading = true;
-  Map<String, dynamic>? _sellerState;
-  String? _sellerError;
-  bool _changingPhoto = false;
-  int _profileVersion = 0;
+  late final ProfilePageController _screen = ProfilePageController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<ProfilePageController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   static const _pendingPhotoOwner = 'campushub_pending_profile_photo_owner';
+  final _accountSecurityRowKey = GlobalKey();
+
+  void _revealInitialSection() {
+    if (!widget.active || widget.initialSection != 'account-security') return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final target = _accountSecurityRowKey.currentContext;
+      if (!mounted || target == null) return;
+      Scrollable.ensureVisible(
+        target,
+        alignment: .12,
+        duration: const Duration(milliseconds: 240),
+        curve: Curves.easeOut,
+      );
+    });
+  }
 
   @override
   void initState() {
@@ -62,42 +103,79 @@ class _ProfilePageState extends State<ProfilePage> {
   @override
   void didUpdateWidget(covariant ProfilePage oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.active && !oldWidget.active) _load();
+    final sellerFlowRequested =
+        widget.openSellerFlow &&
+        (!oldWidget.openSellerFlow ||
+            widget.sectionRequest != oldWidget.sectionRequest);
+    if (sellerFlowRequested) {
+      _screen._handledSellerFlow = false;
+    }
+    if (widget.active && !oldWidget.active) {
+      _load();
+    } else if (widget.active &&
+        (widget.initialSection != oldWidget.initialSection ||
+            widget.sectionRequest != oldWidget.sectionRequest ||
+            sellerFlowRequested)) {
+      _revealInitialSection();
+      if (sellerFlowRequested && !_screen._handledSellerFlow) {
+        _screen._handledSellerFlow = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) unawaited(_openSeller());
+        });
+      }
+    }
   }
 
   Future<void> _load() async {
-    _profileVersion++;
-    final user = await SessionService.loadUser();
+    _screen._profileVersion++;
+    final user = await SessionController.instance.loadUser();
     if (!mounted) return;
-    setState(() {
-      _user = user;
-      _loading = false;
+    _screen.change(() {
+      _screen._user = user;
+      _screen._loading = false;
     });
+    _revealInitialSection();
     if (user != null) {
       await Future.wait([
         _refreshProfile(user),
         if (user.userType != 'admin') _refreshSeller(),
       ]);
+      if (mounted &&
+          widget.openSellerFlow &&
+          !_screen._handledSellerFlow &&
+          user.userType != 'admin') {
+        _screen._handledSellerFlow = true;
+        unawaited(_openSeller());
+      }
     }
   }
 
   Future<void> _refreshProfile(AuthUser cached) async {
-    if (_changingPhoto) return;
-    final version = _profileVersion;
+    if (_screen._changingPhoto) return;
+    final version = _screen._profileVersion;
     try {
-      final token = await SessionService.loadChatToken();
+      final token = await SessionController.instance.loadChatToken();
       if (token == null || token.isEmpty) return;
       final user = await const ProfilePhotoService().load(token);
-      if (!mounted || version != _profileVersion || user.id != cached.id) {
+      if (!mounted ||
+          version != _screen._profileVersion ||
+          user.id != cached.id) {
         return;
       }
-      final current = await SessionService.loadUser();
-      if (!mounted || current?.id != user.id || version != _profileVersion) {
+      final current = await SessionController.instance.loadUser();
+      if (!mounted ||
+          current?.id != user.id ||
+          version != _screen._profileVersion) {
         return;
       }
-      if (!await SessionService.updateUser(user, expectedToken: token)) return;
+      if (!await SessionController.instance.updateUser(
+        user,
+        expectedToken: token,
+      )) {
+        return;
+      }
       if (mounted) {
-        setState(() => _user = user);
+        _screen.change(() => _screen._user = user);
         widget.onUserChanged?.call(user);
       }
     } catch (_) {
@@ -107,43 +185,44 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Future<void> _refreshSeller() async {
     try {
-      final state = await const SellerApplicationService().status();
+      final state = await widget.sellerService.status();
       if (mounted) {
         final newlyApproved =
-            _sellerState != null &&
-            _sellerState!['is_approved_seller'] != true &&
+            _screen._sellerState != null &&
+            _screen._sellerState!['is_approved_seller'] != true &&
             state['is_approved_seller'] == true;
-        setState(() {
-          _sellerState = state;
-          _sellerError = null;
+        _screen.change(() {
+          _screen._sellerState = state;
+          _screen._sellerError = null;
         });
         if (newlyApproved) await widget.onSellerAccessChanged?.call();
       }
     } on SellerApplicationException catch (e) {
       if (mounted) {
-        setState(() {
-          _sellerState = null;
-          _sellerError = e.message;
+        _screen.change(() {
+          _screen._sellerState = null;
+          _screen._sellerError = e.message;
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(() {
-          _sellerState = null;
-          _sellerError = 'Unable to load application status. Tap to retry.';
+        _screen.change(() {
+          _screen._sellerState = null;
+          _screen._sellerError =
+              'Unable to load application status. Tap to retry.';
         });
       }
     }
   }
 
   Future<void> _openSeller() async {
-    if (_sellerError != null || _sellerState == null) {
+    if (_screen._sellerError != null || _screen._sellerState == null) {
       await _refreshSeller();
-      if (_sellerError != null || _sellerState == null) return;
+      if (_screen._sellerError != null || _screen._sellerState == null) return;
     }
-    if (!mounted || _user == null) return;
-    final user = _user!;
-    final status = _sellerState!['status'];
+    if (!mounted || _screen._user == null) return;
+    final user = _screen._user!;
+    final status = _screen._sellerState!['status'];
     final ownerRoute = ModalRoute.of(context);
     final navigator = Navigator.of(context);
     void showProfile() =>
@@ -159,7 +238,7 @@ class _ProfilePageState extends State<ProfilePage> {
       if (mounted) widget.onHome?.call();
     }
 
-    if (_sellerState!['is_approved_seller'] == true) {
+    if (_screen._sellerState!['is_approved_seller'] == true) {
       showSellerHome();
       return;
     }
@@ -173,6 +252,7 @@ class _ProfilePageState extends State<ProfilePage> {
                   MaterialPageRoute<void>(
                     builder: (_) => SellerApplicationForm(
                       user: user,
+                      service: widget.sellerService,
                       onMarketplace: widget.onMarketplace,
                       onBackToCampusHub: showHome,
                       onMessages: widget.onMessages,
@@ -184,6 +264,7 @@ class _ProfilePageState extends State<ProfilePage> {
               )
             : SellerApplicationForm(
                 user: user,
+                service: widget.sellerService,
                 onMarketplace: widget.onMarketplace,
                 onBackToCampusHub: showHome,
                 onMessages: widget.onMessages,
@@ -209,8 +290,8 @@ class _ProfilePageState extends State<ProfilePage> {
     if (await file.length() > ProfilePhotoService.maxBytes) {
       throw const ProfilePhotoException('Choose a picture smaller than 5 MB.');
     }
-    final token = await SessionService.loadChatToken();
-    final current = await SessionService.loadUser();
+    final token = await SessionController.instance.loadChatToken();
+    final current = await SessionController.instance.loadUser();
     if (token == null || token.isEmpty || current?.id != owner.id) {
       throw const ProfilePhotoException(
         'Sign in again to change your profile picture.',
@@ -220,21 +301,26 @@ class _ProfilePageState extends State<ProfilePage> {
       token,
       await file.readAsBytes(),
     );
-    final after = await SessionService.loadUser();
+    final after = await SessionController.instance.loadUser();
     if (after?.id != owner.id || user.id != owner.id) return;
-    if (!await SessionService.updateUser(user, expectedToken: token)) return;
+    if (!await SessionController.instance.updateUser(
+      user,
+      expectedToken: token,
+    )) {
+      return;
+    }
     if (mounted) {
-      setState(() => _user = user);
+      _screen.change(() => _screen._user = user);
       widget.onUserChanged?.call(user);
     }
     _photoMessage('Profile picture updated.');
   }
 
   Future<void> _changePhoto() async {
-    final owner = _user;
-    if (_changingPhoto || owner == null) return;
-    setState(() => _changingPhoto = true);
-    _profileVersion++;
+    final owner = _screen._user;
+    if (_screen._changingPhoto || owner == null) return;
+    _screen.change(() => _screen._changingPhoto = true);
+    _screen._profileVersion++;
     try {
       final prefs = await SharedPreferences.getInstance();
       await prefs.setInt(_pendingPhotoOwner, owner.id);
@@ -264,7 +350,7 @@ class _ProfilePageState extends State<ProfilePage> {
     } finally {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_pendingPhotoOwner);
-      if (mounted) setState(() => _changingPhoto = false);
+      if (mounted) _screen.change(() => _screen._changingPhoto = false);
     }
   }
 
@@ -272,22 +358,22 @@ class _ProfilePageState extends State<ProfilePage> {
     if (kIsWeb ||
         defaultTargetPlatform != TargetPlatform.android ||
         !mounted ||
-        _changingPhoto) {
+        _screen._changingPhoto) {
       return;
     }
     final prefs = await SharedPreferences.getInstance();
-    if (_changingPhoto) return;
+    if (_screen._changingPhoto) return;
     final ownerId = prefs.getInt(_pendingPhotoOwner);
     if (ownerId == null) return;
-    final owner = _user;
+    final owner = _screen._user;
     try {
       final lost = await ImagePicker().retrieveLostData();
       await prefs.remove(_pendingPhotoOwner);
       if (!mounted || owner == null || owner.id != ownerId) return;
       if (lost.exception != null) throw lost.exception!;
       if (lost.files?.isNotEmpty != true) return;
-      setState(() => _changingPhoto = true);
-      _profileVersion++;
+      _screen.change(() => _screen._changingPhoto = true);
+      _screen._profileVersion++;
       await _savePhoto(lost.files!.first, owner);
     } on ProfilePhotoException catch (e) {
       _photoMessage(e.message);
@@ -295,7 +381,7 @@ class _ProfilePageState extends State<ProfilePage> {
       _photoMessage('Unable to restore the selected picture. Choose it again.');
     } finally {
       await prefs.remove(_pendingPhotoOwner);
-      if (mounted) setState(() => _changingPhoto = false);
+      if (mounted) _screen.change(() => _screen._changingPhoto = false);
     }
   }
 
@@ -327,8 +413,8 @@ class _ProfilePageState extends State<ProfilePage> {
       ),
     );
     if (confirm != true || !mounted) return;
-    await ChatService.instance.disconnect();
-    await SessionService.clearUser();
+    await ChatController.instance.disconnect();
+    await SessionController.instance.clearUser();
     if (!mounted) return;
     Navigator.of(
       context,
@@ -343,10 +429,11 @@ class _ProfilePageState extends State<ProfilePage> {
   }) =>
       ProfileNavRow(icon: icon, title: title, subtitle: subtitle, onTap: onTap);
 
-  @override
-  Widget build(BuildContext context) {
-    if (_loading) return const Center(child: CircularProgressIndicator());
-    final user = _user;
+  Widget _buildView(BuildContext context) {
+    if (_screen._loading) {
+      return const Center(child: CircularProgressIndicator());
+    }
+    final user = _screen._user;
     if (user == null) {
       return ProfileTheme(
         child: Center(
@@ -365,17 +452,17 @@ class _ProfilePageState extends State<ProfilePage> {
         ),
       );
     }
-    final approved = _sellerState?['is_approved_seller'] == true;
-    final noApplication = _sellerState?['status'] == 'none';
+    final approved = _screen._sellerState?['is_approved_seller'] == true;
+    final noApplication = _screen._sellerState?['status'] == 'none';
     final sellerSubtitle =
-        _sellerError ??
-        (_sellerState == null
+        _screen._sellerError ??
+        (_screen._sellerState == null
             ? 'Checking application status…'
             : approved
             ? 'Manage products and sales'
             : noApplication
             ? 'Sell products on CampusHub'
-            : switch (_sellerState!['status']) {
+            : switch (_screen._sellerState!['status']) {
                 'pending' => 'Pending Review',
                 'needs_revision' => 'Needs Revision',
                 'rejected' => 'Rejected',
@@ -391,8 +478,9 @@ class _ProfilePageState extends State<ProfilePage> {
           top: false,
           bottom: false,
           child: RefreshIndicator(
+            color: RefreshIndicatorColors.foreground,
+            backgroundColor: RefreshIndicatorColors.background,
             onRefresh: _load,
-            color: ProfileStyle.navy,
             child: SingleChildScrollView(
               physics: const AlwaysScrollableScrollPhysics(),
               padding: EdgeInsets.fromLTRB(
@@ -410,7 +498,7 @@ class _ProfilePageState extends State<ProfilePage> {
                       ProfileIdentityHeader(
                         user: user,
                         onChangePhoto: _changePhoto,
-                        changingPhoto: _changingPhoto,
+                        changingPhoto: _screen._changingPhoto,
                       ),
                       ProfileSection(
                         title: 'ACCOUNT',
@@ -419,7 +507,7 @@ class _ProfilePageState extends State<ProfilePage> {
                             Icons.person_outline_rounded,
                             'Personal Information',
                             () async {
-                              _profileVersion++;
+                              _screen._profileVersion++;
                               await _open(PersonalInformationPage(user: user));
                               if (mounted) await _load();
                             },
@@ -436,14 +524,17 @@ class _ProfilePageState extends State<ProfilePage> {
                             },
                             subtitle: 'Favorite food and drink categories',
                           ),
-                          _row(
-                            Icons.lock_outline_rounded,
-                            'Account & Security',
-                            () async {
-                              await _open(AccountSecurityPage(user: user));
-                              if (mounted) await _load();
-                            },
-                            subtitle: 'Password and email verification',
+                          KeyedSubtree(
+                            key: _accountSecurityRowKey,
+                            child: _row(
+                              Icons.lock_outline_rounded,
+                              'Account & Security',
+                              () async {
+                                await _open(AccountSecurityPage(user: user));
+                                if (mounted) await _load();
+                              },
+                              subtitle: 'Password and email verification',
+                            ),
                           ),
                         ],
                       ),
@@ -480,12 +571,14 @@ class _ProfilePageState extends State<ProfilePage> {
                       ProfileSection(
                         title: 'COMMUNICATION',
                         children: [
-                          AnimatedBuilder(
-                            animation: ChatService.instance,
-                            builder: (_, _) => ProfileNavRow(
+                          GetBuilder<ChatController>(
+                            init: ChatController.instance,
+                            global: false,
+                            autoRemove: false,
+                            builder: (controller) => ProfileNavRow(
                               icon: Icons.chat_bubble_outline_rounded,
                               title: 'Messages',
-                              count: ChatService.instance.conversations.fold(
+                              count: ChatController.instance.conversations.fold(
                                 0,
                                 (sum, item) => sum + item.unreadCount,
                               ),

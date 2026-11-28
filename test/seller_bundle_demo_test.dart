@@ -40,7 +40,7 @@ void main() {
         state == 'error' ? findsOneWidget : findsNothing,
       );
       expect(find.text('Synthetic Demo (Testing Only)'), findsNothing);
-      expect(find.text('Try Demo Bundle'), findsNothing);
+      expect(find.text('Try Sample Bundle'), findsNothing);
       expect(tester.takeException(), isNull);
     }
   });
@@ -101,7 +101,7 @@ void main() {
       final pair = (rows.first as Map)['products'] as List;
       expect(find.text(pair.first['name']).hitTestable(), findsOneWidget);
       expect(find.text(pair.last['name']).hitTestable(), findsOneWidget);
-      expect(find.text('Demo'), findsOneWidget);
+      expect(find.text('Sample Dataset'), findsOneWidget);
       expect(find.textContaining('example orders'), findsOneWidget);
       expect(find.text('Hide'), findsNothing);
       expect(find.textContaining('Not for sale'), findsNothing);

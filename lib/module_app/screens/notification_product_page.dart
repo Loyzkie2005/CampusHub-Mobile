@@ -3,10 +3,14 @@ import 'package:flutter/material.dart';
 import '../models/product_item.dart';
 import '../models/product_notification_target.dart';
 import '../services/seller_application_service.dart';
-import '../services/push_notification_service.dart';
-import '../session/session_service.dart';
+import '../controllers/push_notification_controller.dart';
+import '../controllers/session_controller.dart';
 import '../routes/app_routes.dart';
 import 'product_details_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/notification_product_page_controllers.dart';
 
 /// Resolves a notification ID through the existing authenticated own-products API.
 class NotificationProductPage extends StatefulWidget {
@@ -23,10 +27,22 @@ class NotificationProductPage extends StatefulWidget {
 }
 
 class _NotificationProductPageState extends State<NotificationProductPage> {
-  ProductItem? _product;
-  String? _error;
-  String _status = '', _reason = '';
-  bool _signIn = false;
+  late final NotificationProductPageController _screen =
+      NotificationProductPageController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<NotificationProductPageController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
 
   @override
   void initState() {
@@ -35,13 +51,13 @@ class _NotificationProductPageState extends State<NotificationProductPage> {
   }
 
   Future<void> _load() async {
-    setState(() {
-      _error = null;
-      _signIn = false;
+    _screen.change(() {
+      _screen._error = null;
+      _screen._signIn = false;
     });
     try {
-      final user = await SessionService.loadUser();
-      final token = await SessionService.loadChatToken();
+      final user = await SessionController.instance.loadUser();
+      final token = await SessionController.instance.loadChatToken();
       if (user == null || token == null || token.isEmpty) {
         throw const SellerApplicationException(
           'Sign in to view this product.',
@@ -56,8 +72,8 @@ class _NotificationProductPageState extends State<NotificationProductPage> {
       // The server returns only products owned by the verified bearer identity,
       // including rejected listings which cannot use the public catalog endpoint.
       final products = await widget.service.products();
-      final currentUser = await SessionService.loadUser();
-      final currentToken = await SessionService.loadChatToken();
+      final currentUser = await SessionController.instance.loadUser();
+      final currentToken = await SessionController.instance.loadChatToken();
       if (currentUser?.id != user.id || currentToken != token) {
         throw const SellerApplicationException(
           'Your session changed. Sign in to view this product.',
@@ -73,31 +89,30 @@ class _NotificationProductPageState extends State<NotificationProductPage> {
         );
       }
       if (!mounted) return;
-      setState(() {
-        _product = ProductItem.fromJson(row);
-        _status = '${row['approval_status'] ?? ''}';
-        _reason = '${row['rejection_reason'] ?? ''}';
+      _screen.change(() {
+        _screen._product = ProductItem.fromJson(row);
+        _screen._status = '${row['approval_status'] ?? ''}';
+        _screen._reason = '${row['rejection_reason'] ?? ''}';
       });
     } on SellerApplicationException catch (error) {
       if (mounted) {
-        setState(() {
-          _error = error.message;
-          _signIn = error.statusCode == 401;
+        _screen.change(() {
+          _screen._error = error.message;
+          _screen._signIn = error.statusCode == 401;
         });
       }
     } catch (_) {
       if (mounted) {
-        setState(
-          () => _error =
+        _screen.change(
+          () => _screen._error =
               'Unable to load this product. Check your connection and retry.',
         );
       }
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final product = _product;
+  Widget _buildView(BuildContext context) {
+    final product = _screen._product;
     if (product != null) {
       return ProductDetailsScreen(
         id: product.id,
@@ -112,6 +127,8 @@ class _NotificationProductPageState extends State<NotificationProductPage> {
         seller: product.seller,
         sellerPhotoUrl: product.sellerPhotoUrl,
         sellerContact: product.sellerContact,
+        sellerProgram: product.program,
+        pickupSpot: product.pickupSpot,
         stock: product.stock,
         description: product.description,
         expiryDate: product.expiryDate,
@@ -123,8 +140,9 @@ class _NotificationProductPageState extends State<NotificationProductPage> {
         reviewsCount: product.reviewsCount,
         submittedAt: product.submittedAt,
         customization: product.customization,
-        approvalStatus: _status,
-        rejectionReason: _reason,
+        bundle: product.bundle,
+        approvalStatus: _screen._status,
+        rejectionReason: _screen._reason,
       );
     }
     return Scaffold(
@@ -136,17 +154,17 @@ class _NotificationProductPageState extends State<NotificationProductPage> {
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(24),
-          child: _error == null
+          child: _screen._error == null
               ? const CircularProgressIndicator()
               : Column(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    Text(_error!, textAlign: TextAlign.center),
+                    Text(_screen._error!, textAlign: TextAlign.center),
                     const SizedBox(height: 16),
                     FilledButton(
-                      onPressed: _signIn
+                      onPressed: _screen._signIn
                           ? () {
-                              PushNotificationService.instance
+                              PushNotificationController.instance
                                   .deferProductNotification(widget.target);
                               Navigator.of(context).pushNamedAndRemoveUntil(
                                 AppRoutes.login,
@@ -154,7 +172,7 @@ class _NotificationProductPageState extends State<NotificationProductPage> {
                               );
                             }
                           : _load,
-                      child: Text(_signIn ? 'Sign in' : 'Retry'),
+                      child: Text(_screen._signIn ? 'Sign in' : 'Retry'),
                     ),
                   ],
                 ),

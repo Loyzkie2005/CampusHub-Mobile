@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import '../home/home_preview_cards.dart';
 import '../../theme/app_typography.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/seller_sales_trend_controllers.dart';
 
 /// Displays the existing Django daily sales series; never forecasts or mines.
 class SellerSalesTrend extends StatefulWidget {
@@ -12,7 +16,22 @@ class SellerSalesTrend extends StatefulWidget {
 }
 
 class _SellerSalesTrendState extends State<SellerSalesTrend> {
-  int _selected = 0;
+  late final SellerSalesTrendController _screen = SellerSalesTrendController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<SellerSalesTrendController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
 
   String _label(dynamic raw) {
     final date = DateTime.tryParse('$raw');
@@ -34,8 +53,7 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
     return '${months[date.month - 1]} ${date.day}';
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final labels = widget.trend['labels'];
     final sales = widget.trend['sales'];
     if (labels is! List ||
@@ -53,7 +71,7 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
       0,
       (value, next) => next > value ? next : value,
     );
-    final selected = _selected.clamp(0, values.length - 1);
+    final selected = _screen._selected.clamp(0, values.length - 1);
     return Semantics(
       label:
           'Paid sales. ${List.generate(values.length, (i) => '${labels[i]}: ₱${values[i].toStringAsFixed(2)}').join('. ')}',
@@ -71,8 +89,8 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
               child: LayoutBuilder(
                 builder: (context, constraints) => GestureDetector(
                   behavior: HitTestBehavior.opaque,
-                  onTapDown: (details) => setState(
-                    () => _selected =
+                  onTapDown: (details) => _screen.change(
+                    () => _screen._selected =
                         (details.localPosition.dx /
                                 constraints.maxWidth *
                                 (values.length - 1))
@@ -124,7 +142,8 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
                     '${_label(labels[selected])}: ₱${values[selected].toStringAsFixed(2)}',
                 semanticFormatterCallback: (value) =>
                     '${labels[value.round()]}: ₱${values[value.round()].toStringAsFixed(2)}',
-                onChanged: (value) => setState(() => _selected = value.round()),
+                onChanged: (value) =>
+                    _screen.change(() => _screen._selected = value.round()),
               ),
           ],
           if (maximum == 0) ...[

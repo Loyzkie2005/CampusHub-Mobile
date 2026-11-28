@@ -6,6 +6,10 @@ import '../../services/demo_bundle_store.dart';
 import '../../theme/app_typography.dart';
 import '../home/home_preview_cards.dart';
 import '../product_image.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/seller_bundle_card_controllers.dart';
 
 enum SellerBundleCardVariant { review, compact, demo, history }
 
@@ -43,7 +47,23 @@ class SellerBundleCard extends StatefulWidget {
 }
 
 class _SellerBundleCardState extends State<SellerBundleCard> {
-  bool _busy = false;
+  late final SellerBundleCardController _screen = SellerBundleCardController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<SellerBundleCardController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   Map get _explanation => widget.row['explanation'] is Map
       ? widget.row['explanation'] as Map
       : const {};
@@ -118,8 +138,8 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
     FutureOr<void> Function(Map<String, dynamic>) callback,
     String failure,
   ) async {
-    if (_busy) return;
-    setState(() => _busy = true);
+    if (_screen._busy) return;
+    _screen.change(() => _screen._busy = true);
     try {
       await callback(widget.row);
     } catch (_) {
@@ -129,13 +149,13 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
         ).showSnackBar(SnackBar(content: Text(failure)));
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
   Future<void> _decline() async {
-    if (_busy || widget.onDecline == null) return;
-    setState(() => _busy = true);
+    if (_screen._busy || widget.onDecline == null) return;
+    _screen.change(() => _screen._busy = true);
     String? selected;
     var busy = false;
     try {
@@ -303,7 +323,7 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
         ),
       );
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
@@ -334,14 +354,16 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
           OutlinedButton(
             key: ValueKey('bundle-decline-$_id'),
             style: _button(outlined: true),
-            onPressed: _busy || widget.onDecline == null ? null : _decline,
+            onPressed: _screen._busy || widget.onDecline == null
+                ? null
+                : _decline,
             child: const Text('Decline'),
           ),
           FilledButton(
             key: ValueKey('bundle-accept-$_id'),
             style: _button(),
             onPressed:
-                _busy ||
+                _screen._busy ||
                     widget.onAccept == null ||
                     widget.row['can_create'] == false
                 ? null
@@ -373,7 +395,7 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
             if (live)
               OutlinedButton(
                 style: _button(outlined: true),
-                onPressed: _busy || widget.onDismiss == null
+                onPressed: _screen._busy || widget.onDismiss == null
                     ? null
                     : () => _run(
                         widget.onDismiss!,
@@ -385,7 +407,7 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
               key: ValueKey('bundle-create-$_id'),
               style: _button(),
               onPressed:
-                  _busy ||
+                  _screen._busy ||
                       widget.row['can_create'] == false ||
                       widget.onCreate == null
                   ? null
@@ -421,7 +443,7 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _Body(
-            sourceBadge: _chip('Demo'),
+            sourceBadge: _chip('Sample Dataset'),
             products: _products,
             reason: _reason(demo: true),
           ),
@@ -430,13 +452,13 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
               OutlinedButton(
                 key: ValueKey('bundle-demo-create-$_id'),
                 style: _button(outlined: true, height: 44),
-                onPressed: _busy || widget.onCreate == null
+                onPressed: _screen._busy || widget.onCreate == null
                     ? null
                     : () => _run(
                         widget.onCreate!,
                         'Unable to open the demo. Retry.',
                       ),
-                child: const Text('Try Demo Bundle'),
+                child: const Text('Try Sample Bundle'),
               ),
             ]),
         ],
@@ -516,8 +538,7 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     if (widget.variant == SellerBundleCardVariant.history) return _history();
     return Material(
       color: HomeAppColors.white,

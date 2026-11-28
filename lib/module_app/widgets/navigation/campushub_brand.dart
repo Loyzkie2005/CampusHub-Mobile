@@ -8,8 +8,10 @@ class CampusHubBrand extends StatelessWidget {
     this.onNavy = false,
     this.logoKey,
     this.wordmarkKey,
+    this.accentColor = HomeAppColors.gold,
   });
   final bool onNavy;
+  final Color accentColor;
   final Key? logoKey, wordmarkKey;
 
   @override
@@ -37,9 +39,9 @@ class CampusHubBrand extends StatelessWidget {
                     color: onNavy ? Colors.white : HomeAppColors.navy,
                   ),
                 ),
-                const TextSpan(
+                TextSpan(
                   text: 'Hub',
-                  style: TextStyle(color: HomeAppColors.gold),
+                  style: TextStyle(color: accentColor),
                 ),
               ],
             ),

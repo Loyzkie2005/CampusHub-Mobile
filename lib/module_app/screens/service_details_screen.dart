@@ -3,6 +3,10 @@ import '../models/service_item.dart';
 import '../widgets/product_image.dart';
 import '../services/service_catalog.dart';
 import '../widgets/facilities/booking_widgets.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/service_details_screen_controllers.dart';
 
 class ServiceDetailsScreen extends StatefulWidget {
   const ServiceDetailsScreen({
@@ -17,11 +21,27 @@ class ServiceDetailsScreen extends StatefulWidget {
 }
 
 class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
-  late Future<ServiceItem> _details;
+  late final ServiceDetailsScreenController _screen =
+      ServiceDetailsScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<ServiceDetailsScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   @override
   void initState() {
     super.initState();
-    _details = widget.catalog.fetchService(widget.service.id);
+    _screen._details = widget.catalog.fetchService(widget.service.id);
   }
 
   void _requirements(ServiceItem service) {
@@ -94,9 +114,8 @@ class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) => FutureBuilder<ServiceItem>(
-    future: _details,
+  Widget _buildView(BuildContext context) => FutureBuilder<ServiceItem>(
+    future: _screen._details,
     builder: (context, snapshot) {
       final service = snapshot.data;
       return BookingScaffold(
@@ -116,8 +135,10 @@ class _ServiceDetailsScreenState extends State<ServiceDetailsScreen> {
                     'This service could not be loaded or is no longer available.',
                   ),
                   TextButton(
-                    onPressed: () => setState(() {
-                      _details = widget.catalog.fetchService(widget.service.id);
+                    onPressed: () => _screen.change(() {
+                      _screen._details = widget.catalog.fetchService(
+                        widget.service.id,
+                      );
                     }),
                     child: const Text('Retry'),
                   ),

@@ -176,6 +176,27 @@ class SellerApplicationService {
     return data['seller_delivery_enabled'] as bool;
   }
 
+  /// Saves the seller's default pickup spot (max 180 characters) and returns
+  /// the value Django stored (trimmed).
+  Future<String> setDefaultPickupSpot(String spot) async {
+    final response = await http
+        .post(
+          Uri.parse(
+            '${ApiConfig.effectiveBaseUrl}/api/mobile/seller/pickup-spot/',
+          ),
+          headers: await _headers(),
+          body: jsonEncode({'default_pickup_spot': spot}),
+        )
+        .timeout(const Duration(seconds: 15));
+    final data = _decode(response);
+    if (data['default_pickup_spot'] is! String) {
+      throw const SellerApplicationException(
+        'Unable to confirm the pickup spot. Refresh and retry.',
+      );
+    }
+    return data['default_pickup_spot'] as String;
+  }
+
   Future<String> _receiptStorageKey(Object sku) async {
     final user = await SessionService.loadUser();
     if (user == null) {

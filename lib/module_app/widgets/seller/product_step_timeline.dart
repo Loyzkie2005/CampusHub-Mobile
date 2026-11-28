@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 
 import 'product_inventory_fields.dart';
 
-/// 4-step horizontal timeline stepper for Add Product.
+/// Horizontal timeline stepper for the retained Add Product draft.
 class ProductStepTimeline extends StatelessWidget {
   const ProductStepTimeline({
     super.key,
@@ -17,12 +17,23 @@ class ProductStepTimeline extends StatelessWidget {
   final ValueChanged<int>? onTap;
 
   @override
-  Widget build(BuildContext context) => Row(
-    key: const ValueKey('product-step-timeline'),
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      for (var i = 0; i < labels.length; i++) _step(i),
-    ],
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
+      final minimumWidth = labels.length * 64.0 * scale;
+      final timeline = Row(
+        key: const ValueKey('product-step-timeline'),
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [for (var i = 0; i < labels.length; i++) _step(i)],
+      );
+      if (constraints.maxWidth >= minimumWidth) return timeline;
+      return SingleChildScrollView(
+        key: const ValueKey('product-step-scroll'),
+        scrollDirection: Axis.horizontal,
+        reverse: current >= labels.length - 2,
+        child: SizedBox(width: minimumWidth, child: timeline),
+      );
+    },
   );
 
   Widget _step(int i) {
@@ -59,7 +70,11 @@ class ProductStepTimeline extends StatelessWidget {
             child: InkWell(
               customBorder: const CircleBorder(),
               onTap: onTap == null ? null : () => onTap!(i),
-              child: SizedBox(width: 48, height: 48, child: Center(child: circle)),
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: Center(child: circle),
+              ),
             ),
           )
         : SizedBox(height: 48, child: Center(child: circle));
@@ -125,4 +140,3 @@ class ProductStepTimeline extends StatelessWidget {
     );
   }
 }
-

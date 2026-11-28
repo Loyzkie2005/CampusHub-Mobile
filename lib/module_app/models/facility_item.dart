@@ -29,12 +29,15 @@ class FacilityItem {
     this.amenities = const [],
     this.requirements = '',
     this.termsConditions = '',
+    this.generalRules = const [],
+    this.policyBasis = '',
     this.location = '',
     this.jobOrderService = '',
     this.catalogPriceLabel = '',
     this.baseDurationHours,
     this.workflowConfig = const {},
     this.customFacilityType = '',
+    this.bookingCount = 0,
   });
 
   factory FacilityItem.fromJson(Map<String, dynamic> json) {
@@ -50,6 +53,14 @@ class FacilityItem {
     final rawAmenities = json['amenities'];
     final amenities = rawAmenities is List
         ? rawAmenities.map((e) => e.toString()).toList()
+        : <String>[];
+
+    final rawGeneralRules = json['general_rules'];
+    final generalRules = rawGeneralRules is List
+        ? rawGeneralRules
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList()
         : <String>[];
 
     final rawImages = json['images'];
@@ -91,6 +102,12 @@ class FacilityItem {
       amenities: amenities,
       requirements: (json['requirements'] as String?) ?? '',
       termsConditions: (json['terms_conditions'] as String?) ?? '',
+      generalRules: generalRules,
+      policyBasis:
+          (json['policy_basis'] as String?)?.trim() ??
+          (workflow is Map
+              ? '${workflow['policy_basis'] ?? ''}'.trim()
+              : ''),
       location: (json['location'] as String?) ?? '',
       jobOrderService: (json['job_order_service'] as String?)?.trim() ?? '',
       catalogPriceLabel: ['price_compact_label', 'price_label']
@@ -106,6 +123,7 @@ class FacilityItem {
           : const {},
       customFacilityType:
           (json['custom_facility_type'] as String?)?.trim() ?? '',
+      bookingCount: int.tryParse('${json['booking_count'] ?? 0}') ?? 0,
     );
   }
 
@@ -145,6 +163,8 @@ class FacilityItem {
   final List<String> amenities;
   final String requirements;
   final String termsConditions;
+  final List<String> generalRules;
+  final String policyBasis;
   final String location;
   final String jobOrderService;
 
@@ -157,6 +177,7 @@ class FacilityItem {
   /// Existing Django configuration, retained for read-only facility information.
   final Map<String, dynamic> workflowConfig;
   final String customFacilityType;
+  final int bookingCount;
 
   bool get supportsSlotBooking =>
       (bookingMode == 'slot' || bookingMode == 'assessment') &&

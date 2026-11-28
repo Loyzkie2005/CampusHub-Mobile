@@ -531,4 +531,80 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('address appears for all bookings and gender preference only for hostel', (
+    tester,
+  ) async {
+    await open(tester);
+    await select(tester);
+    expect(find.byKey(const ValueKey('booking-field-address')), findsOneWidget);
+    expect(find.byKey(const ValueKey('booking-gender-Male')), findsNothing);
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    final hostelFacility = FacilityItem.fromJson({
+      'id': 'TEST-HOSTEL',
+      'name': 'USTP Hostel',
+      'facility_type': 'hostel',
+      'status': 'available',
+      'capacity': 10,
+      'rate': '500.00',
+      'price_type': 'hour',
+      'booking_mode': 'slot',
+      'image_url': '',
+      'location': 'Campus Hostel',
+      'job_order_service': 'Hotel Accommodation',
+      'amenities': const <String>[],
+    });
+    final hostelService = await open(tester, facility: hostelFacility);
+    await select(tester);
+    expect(find.byKey(const ValueKey('booking-field-address')), findsOneWidget);
+    expect(find.byKey(const ValueKey('booking-gender-Male')), findsOneWidget);
+    expect(find.byKey(const ValueKey('booking-gender-Female')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('booking-gender-Prefer not to say')),
+      findsOneWidget,
+    );
+
+    final inputs = {
+      'full_name': 'Hostel Guest',
+      'address': 'Purok 3, Mobod',
+      'contact_number': '09171234567',
+      'email': 'guest@example.edu',
+      'event_name': 'Academic Visit',
+      'purpose': 'Official travel',
+      'attendees': '2',
+    };
+    for (final entry in inputs.entries) {
+      final field = find.descendant(
+        of: find.byKey(ValueKey('booking-field-${entry.key}')),
+        matching: find.byType(TextField),
+      );
+      await tester.ensureVisible(field);
+      await tester.pumpAndSettle();
+      await tester.enterText(field, entry.value);
+    }
+    final female = find.byKey(const ValueKey('booking-gender-Female'));
+    await tester.ensureVisible(female);
+    await tester.pumpAndSettle();
+    await tester.tap(female);
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('Next: Review Booking'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Next: Review Booking'));
+    await tester.pumpAndSettle();
+    expect(find.text('Purok 3, Mobod'), findsOneWidget);
+    expect(find.text('Gender Preference'), findsOneWidget);
+    expect(find.text('Female'), findsOneWidget);
+
+    await tester.ensureVisible(find.text('Submit Booking Request'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Submit Booking Request'));
+    await tester.pumpAndSettle();
+    expect(hostelService.submitted?['address'], 'Purok 3, Mobod');
+    expect(hostelService.submitted?['gender_preference'], 'Female');
+    expect(tester.takeException(), isNull);
+  });
 }

@@ -19,8 +19,7 @@ class CheckoutProgressTracker extends StatelessWidget {
   static const muted = Color(0xFF94A3B8);
   static const line = Color(0xFFE2E8F0);
 
-  int get _activeIndex =>
-      allStepsComplete ? labels.length : currentStep.index;
+  int get _activeIndex => allStepsComplete ? labels.length : currentStep.index;
 
   bool _isCompleted(int index) {
     if (allStepsComplete) return true;
@@ -54,9 +53,7 @@ class CheckoutProgressTracker extends StatelessWidget {
               ),
             ),
             if (i < labels.length - 1)
-              Expanded(
-                child: _StepConnector(isCompleted: _isCompleted(i)),
-              ),
+              Expanded(child: _StepConnector(isCompleted: _isCompleted(i))),
           ],
         ],
       ),
@@ -81,8 +78,9 @@ class _StepItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final accent = CheckoutProgressTracker.navy;
     final circleColor = isCompleted || isActive ? accent : Colors.white;
-    final borderColor =
-        isCompleted || isActive ? accent : CheckoutProgressTracker.line;
+    final borderColor = isCompleted || isActive
+        ? accent
+        : CheckoutProgressTracker.line;
     final labelColor = isActive || isCompleted
         ? CheckoutProgressTracker.navy
         : CheckoutProgressTracker.muted;
@@ -124,8 +122,9 @@ class _StepItem extends StatelessWidget {
             color: labelColor,
             fontSize: 10,
             height: 1.2,
-            fontWeight:
-                isActive || isCompleted ? FontWeight.w800 : FontWeight.w600,
+            fontWeight: isActive || isCompleted
+                ? FontWeight.w800
+                : FontWeight.w600,
           ),
         ),
       ],

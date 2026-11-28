@@ -18,6 +18,7 @@ void main() {
       client: MockClient((request) async {
         requested.add(request.url.host);
         expect(request.url.path, '/api/products/approved/');
+        expect(request.url.queryParameters, isEmpty);
         return catalog([
           {'id': 7, 'name': 'Actual row', 'price': '25', 'stock': 3},
         ]);
@@ -27,6 +28,26 @@ void main() {
     expect(requested, ['current']);
     expect(ApiConfig.effectiveBaseUrl, 'http://current:8000');
   });
+
+  test(
+    'Marketplace can opt into zero-stock rows with parsed sales and absent reviews',
+    () async {
+      final products = await ProductService.fetchApproved(
+        includeOutOfStock: true,
+        baseUrls: ['http://current:8000'],
+        client: MockClient((request) async {
+          expect(request.url.queryParameters, {'include_out_of_stock': '1'});
+          return catalog([
+            {'id': 7, 'name': 'Sold out', 'stock': 0, 'sold_count': 35},
+          ]);
+        }),
+      );
+      expect(products.single.stock, 0);
+      expect(products.single.soldCount, 35);
+      expect(products.single.rating, isNull);
+      expect(products.single.reviewsCount, 0);
+    },
+  );
 
   test('valid empty response is success, not a connection failure', () async {
     expect(

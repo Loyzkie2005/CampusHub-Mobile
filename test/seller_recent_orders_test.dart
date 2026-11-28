@@ -22,7 +22,7 @@ Map<String, dynamic> order({int id = 1}) => {
   'fulfillment_method': 'seller_delivery',
   'fulfillment_label': 'Seller Delivery',
   'fulfillment_progress': 'Pending',
-  'payment_method_label': 'Cash on Delivery',
+  'payment_method_label': 'Campus meet-up',
   'delivery_destination': 'Recorded campus destination',
   'created_at': '2026-10-30T12:00:00+08:00',
   'total': '125.50',
@@ -265,7 +265,7 @@ void main() {
         'Second Purchased Product',
         'Blue',
         'Large',
-        'Cash on Delivery',
+        'Campus meet-up',
         'Recorded campus destination',
       ]) {
         expect(find.text(text), findsOneWidget);

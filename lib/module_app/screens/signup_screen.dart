@@ -5,6 +5,10 @@ import '../services/auth_service.dart';
 import '../validation/password_policy.dart';
 import 'components/auth_form_shell.dart';
 import 'components/campus_legal_dialog.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/signup_screen_controllers.dart';
 
 class SignUpScreen extends StatefulWidget {
   const SignUpScreen({super.key});
@@ -14,30 +18,31 @@ class SignUpScreen extends StatefulWidget {
 }
 
 class _SignUpScreenState extends State<SignUpScreen> {
+  late final SignUpScreenController _screen = SignUpScreenController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<SignUpScreenController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
   final _firstNameController = TextEditingController();
   final _lastNameController = TextEditingController();
   final _studentIdController = TextEditingController();
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _confirmPasswordController = TextEditingController();
-  bool _obscurePassword = true;
-  bool _obscureConfirm = true;
-  bool _isSubmitting = false;
-  bool _agreedToTerms = false;
-  String? _firstNameError;
-  String? _lastNameError;
-  String? _usernameError;
-  String? _emailError;
-  String? _passwordError;
-  String? _confirmPasswordError;
-  String? _termsError;
-  String? _generalError;
 
   static const Color primaryNavy = AuthFormStyle.navy;
   static const Color accentGold = AuthFormStyle.gold;
 
   @override
   void dispose() {
+    _screen.onDelete();
     _firstNameController.dispose();
     _lastNameController.dispose();
     _studentIdController.dispose();
@@ -48,20 +53,20 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   Future<void> _signUp(BuildContext formContext) async {
-    if (_isSubmitting) return;
+    if (_screen._isSubmitting) return;
 
-    setState(_clearServerErrors);
+    _screen.change(_clearServerErrors);
     if (!Form.of(formContext).validate()) return;
-    if (!_agreedToTerms) {
-      setState(() {
-        _termsError =
+    if (!_screen._agreedToTerms) {
+      _screen.change(() {
+        _screen._termsError =
             'Please agree to the Terms and Conditions and Privacy Policy.';
       });
       return;
     }
 
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _isSubmitting = true);
+    _screen.change(() => _screen._isSubmitting = true);
 
     final result = await AuthService.signUp(
       firstName: _firstNameController.text,
@@ -79,7 +84,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
       return;
     }
 
-    setState(() => _isSubmitting = false);
+    _screen.change(() => _screen._isSubmitting = false);
 
     await showDialog<void>(
       context: context,
@@ -96,50 +101,50 @@ class _SignUpScreenState extends State<SignUpScreen> {
   }
 
   void _clearServerErrors() {
-    _firstNameError = null;
-    _lastNameError = null;
-    _usernameError = null;
-    _emailError = null;
-    _passwordError = null;
-    _confirmPasswordError = null;
-    _termsError = null;
-    _generalError = null;
+    _screen._firstNameError = null;
+    _screen._lastNameError = null;
+    _screen._usernameError = null;
+    _screen._emailError = null;
+    _screen._passwordError = null;
+    _screen._confirmPasswordError = null;
+    _screen._termsError = null;
+    _screen._generalError = null;
   }
 
   void _showSignUpError(String message) {
     final normalized = message.toLowerCase();
 
-    setState(() {
-      _isSubmitting = false;
+    _screen.change(() {
+      _screen._isSubmitting = false;
       _clearServerErrors();
 
       if (normalized.contains('username') && normalized.contains('email')) {
-        _usernameError = message;
-        _emailError = message;
+        _screen._usernameError = message;
+        _screen._emailError = message;
       } else if (normalized.contains('username') ||
           normalized.contains('student id')) {
-        _usernameError = message;
+        _screen._usernameError = message;
       } else if (normalized.contains('email')) {
-        _emailError = message;
+        _screen._emailError = message;
       } else if (normalized.contains('do not match') ||
           normalized.contains('confirm password')) {
-        _confirmPasswordError = message;
+        _screen._confirmPasswordError = message;
       } else if (normalized.contains('password')) {
-        _passwordError = message;
+        _screen._passwordError = message;
       } else if (normalized.contains('first name')) {
-        _firstNameError = message;
+        _screen._firstNameError = message;
       } else if (normalized.contains('last name')) {
-        _lastNameError = message;
+        _screen._lastNameError = message;
       } else {
-        _generalError = message;
+        _screen._generalError = message;
       }
     });
   }
 
   void _clearFieldError(VoidCallback clearError) {
-    setState(() {
+    _screen.change(() {
       clearError();
-      _generalError = null;
+      _screen._generalError = null;
     });
   }
 
@@ -164,9 +169,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   Future<void> _handleTermsChanged(bool shouldAgree) async {
     if (!shouldAgree) {
-      setState(() {
-        _agreedToTerms = false;
-        _termsError = null;
+      _screen.change(() {
+        _screen._agreedToTerms = false;
+        _screen._termsError = null;
       });
       return;
     }
@@ -174,9 +179,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final accepted = await showCampusLegalDialog(context);
     if (!mounted) return;
 
-    setState(() {
-      _agreedToTerms = accepted;
-      if (accepted) _termsError = null;
+    _screen.change(() {
+      _screen._agreedToTerms = accepted;
+      if (accepted) _screen._termsError = null;
     });
   }
 
@@ -184,9 +189,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
     final accepted = await showCampusLegalDialog(context);
     if (!mounted || !accepted) return;
 
-    setState(() {
-      _agreedToTerms = true;
-      _termsError = null;
+    _screen.change(() {
+      _screen._agreedToTerms = true;
+      _screen._termsError = null;
     });
   }
 
@@ -222,8 +227,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
     textInputAction: textInputAction,
   );
 
-  @override
-  Widget build(BuildContext context) => AuthFormShell(
+  Widget _buildView(BuildContext context) => AuthFormShell(
     page: 'signup',
     onBack: () => Navigator.pop(context),
     child: Form(
@@ -246,10 +250,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     label: 'First Name',
                     hintText: 'First Name',
                     icon: null,
-                    serverError: _firstNameError,
+                    serverError: _screen._firstNameError,
                     onChanged: (_) {
-                      if (_firstNameError != null) {
-                        _clearFieldError(() => _firstNameError = null);
+                      if (_screen._firstNameError != null) {
+                        _clearFieldError(() => _screen._firstNameError = null);
                       }
                     },
                     textCapitalization: TextCapitalization.words,
@@ -265,10 +269,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
                     label: 'Last Name',
                     hintText: 'Last Name',
                     icon: null,
-                    serverError: _lastNameError,
+                    serverError: _screen._lastNameError,
                     onChanged: (_) {
-                      if (_lastNameError != null) {
-                        _clearFieldError(() => _lastNameError = null);
+                      if (_screen._lastNameError != null) {
+                        _clearFieldError(() => _screen._lastNameError = null);
                       }
                     },
                     textCapitalization: TextCapitalization.words,
@@ -285,10 +289,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
               controller: _studentIdController,
               label: 'Username',
               icon: Icons.badge_outlined,
-              serverError: _usernameError,
+              serverError: _screen._usernameError,
               onChanged: (_) {
-                if (_usernameError != null) {
-                  _clearFieldError(() => _usernameError = null);
+                if (_screen._usernameError != null) {
+                  _clearFieldError(() => _screen._usernameError = null);
                 }
               },
               validator: (v) {
@@ -308,10 +312,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
               controller: _emailController,
               label: 'Email',
               icon: Icons.email_outlined,
-              serverError: _emailError,
+              serverError: _screen._emailError,
               onChanged: (_) {
-                if (_emailError != null) {
-                  _clearFieldError(() => _emailError = null);
+                if (_screen._emailError != null) {
+                  _clearFieldError(() => _screen._emailError = null);
                 }
               },
               keyboardType: TextInputType.emailAddress,
@@ -331,17 +335,18 @@ class _SignUpScreenState extends State<SignUpScreen> {
               controller: _passwordController,
               label: 'Password',
               icon: Icons.lock_outline,
-              serverError: _passwordError,
+              serverError: _screen._passwordError,
               onChanged: (_) {
-                if (_passwordError != null) {
-                  _clearFieldError(() => _passwordError = null);
+                if (_screen._passwordError != null) {
+                  _clearFieldError(() => _screen._passwordError = null);
                 }
               },
-              obscure: _obscurePassword,
+              obscure: _screen._obscurePassword,
               keyboardType: TextInputType.visiblePassword,
               supporting: _PasswordChecklist(controller: _passwordController),
-              onToggleObscure: () =>
-                  setState(() => _obscurePassword = !_obscurePassword),
+              onToggleObscure: () => _screen.change(
+                () => _screen._obscurePassword = !_screen._obscurePassword,
+              ),
               validator: PasswordPolicy.validate,
             ),
 
@@ -351,16 +356,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
               label: 'Confirm Password',
               textInputAction: TextInputAction.done,
               icon: Icons.lock_outline,
-              serverError: _confirmPasswordError,
+              serverError: _screen._confirmPasswordError,
               onChanged: (_) {
-                if (_confirmPasswordError != null) {
-                  _clearFieldError(() => _confirmPasswordError = null);
+                if (_screen._confirmPasswordError != null) {
+                  _clearFieldError(() => _screen._confirmPasswordError = null);
                 }
               },
-              obscure: _obscureConfirm,
+              obscure: _screen._obscureConfirm,
               keyboardType: TextInputType.visiblePassword,
-              onToggleObscure: () =>
-                  setState(() => _obscureConfirm = !_obscureConfirm),
+              onToggleObscure: () => _screen.change(
+                () => _screen._obscureConfirm = !_screen._obscureConfirm,
+              ),
               validator: (v) {
                 if (v == null || v.isEmpty) {
                   return 'Please confirm your password';
@@ -381,8 +387,8 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   height: 48,
                   child: Checkbox(
                     key: const Key('signup-terms-checkbox'),
-                    value: _agreedToTerms,
-                    onChanged: _isSubmitting
+                    value: _screen._agreedToTerms,
+                    onChanged: _screen._isSubmitting
                         ? null
                         : (value) => _handleTermsChanged(value ?? false),
                     activeColor: Theme.of(formContext).colorScheme.primary,
@@ -393,7 +399,9 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 Expanded(
                   child: TextButton(
                     key: const Key('signup-terms-link'),
-                    onPressed: _isSubmitting ? null : _openTermsAndPrivacy,
+                    onPressed: _screen._isSubmitting
+                        ? null
+                        : _openTermsAndPrivacy,
                     style: AuthFormStyle.linkButton(formContext).copyWith(
                       alignment: Alignment.centerLeft,
                       padding: const WidgetStatePropertyAll(EdgeInsets.zero),
@@ -443,13 +451,17 @@ class _SignUpScreenState extends State<SignUpScreen> {
                 ),
               ],
             ),
-            if (_termsError != null) _buildInlineError(_termsError!),
-            if (_generalError != null) _buildInlineError(_generalError!),
+            if (_screen._termsError != null)
+              _buildInlineError(_screen._termsError!),
+            if (_screen._generalError != null)
+              _buildInlineError(_screen._generalError!),
             const SizedBox(height: 20),
             FilledButton(
-              onPressed: _isSubmitting ? null : () => _signUp(formContext),
+              onPressed: _screen._isSubmitting
+                  ? null
+                  : () => _signUp(formContext),
               style: AuthFormStyle.primaryButton,
-              child: _isSubmitting
+              child: _screen._isSubmitting
                   ? const SizedBox(
                       width: 22,
                       height: 22,
@@ -473,7 +485,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
                   ),
                 ),
                 TextButton(
-                  onPressed: _isSubmitting
+                  onPressed: _screen._isSubmitting
                       ? null
                       : () {
                           FocusManager.instance.primaryFocus?.unfocus();
@@ -635,14 +647,29 @@ class _AccountCreatedDialog extends StatefulWidget {
 }
 
 class _AccountCreatedDialogState extends State<_AccountCreatedDialog> {
-  bool _animate = false;
+  late final _AccountCreatedDialogController _screen =
+      _AccountCreatedDialogController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<_AccountCreatedDialogController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      setState(() => _animate = true);
+      _screen.change(() => _screen._animate = true);
     });
 
     Future<void>.delayed(const Duration(milliseconds: 1300), () {
@@ -651,8 +678,7 @@ class _AccountCreatedDialogState extends State<_AccountCreatedDialog> {
     });
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     return Dialog(
       insetPadding: const EdgeInsets.symmetric(horizontal: 36),
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
@@ -662,11 +688,11 @@ class _AccountCreatedDialogState extends State<_AccountCreatedDialog> {
           mainAxisSize: MainAxisSize.min,
           children: [
             AnimatedScale(
-              scale: _animate ? 1 : 0.2,
+              scale: _screen._animate ? 1 : 0.2,
               duration: const Duration(milliseconds: 420),
               curve: Curves.elasticOut,
               child: AnimatedOpacity(
-                opacity: _animate ? 1 : 0,
+                opacity: _screen._animate ? 1 : 0,
                 duration: const Duration(milliseconds: 220),
                 child: Container(
                   width: 82,

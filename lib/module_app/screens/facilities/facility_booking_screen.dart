@@ -1,9 +1,10 @@
+import '../../theme/refresh_indicator_colors.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import '../../models/facility_item.dart';
 import '../../services/facility_booking_service.dart';
-import '../../session/session_service.dart';
+import '../../controllers/session_controller.dart';
 import '../../widgets/facilities/booking_widgets.dart';
 import '../../widgets/facilities/booking_review_summary.dart';
 import '../../widgets/facilities/booking_time_dialog.dart';
@@ -14,6 +15,10 @@ import '../../widgets/seller/product_inventory_fields.dart'
     show ProductFieldLabel, ProductFormStyle;
 import 'facility_booking_status_screen.dart';
 import 'facility_booking_history_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/facility_booking_screen_controllers.dart';
 
 class FacilityBookingScreen extends StatefulWidget {
   const FacilityBookingScreen({
@@ -29,12 +34,25 @@ class FacilityBookingScreen extends StatefulWidget {
 
 class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     with WidgetsBindingObserver {
+  late final FacilityBookingScreenController _screen =
+      FacilityBookingScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<FacilityBookingScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   final _form = GlobalKey<FormState>();
   final _scroll = ScrollController();
   final _fields = {
     for (final key in [
       'full_name',
       'organization',
+      'address',
       'contact_number',
       'email',
       'event_name',
@@ -45,34 +63,17 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     ])
       key: TextEditingController(),
   };
-  final _requirements = <String>{};
+
   final _feeFields = <String, TextEditingController>{};
-  List<Map<String, dynamic>> _itemFees = [];
-  late List<String> _requirementOptions;
-  Map<String, dynamic>? _submittedPayload;
-  final _requestKey = FacilityBookingService.newRequestKey();
-  DateTime? _date;
-  late DateTime _month;
-  Map<DateTime, List<Map<String, dynamic>>> _days = {};
-  int _monthVersion = 0;
-  bool _calendarLoading = true;
-  String? _calendarError;
-  List<Map<String, dynamic>> _slots = [];
-  Map<String, dynamic>? _slot, _window, _quote, _booking;
-  String? _customStart, _customEnd;
-  bool _hasExplicitTimeSelection = false;
-  String? _error;
-  int _step = 0;
-  int _loadVersion = 0;
-  bool _loading = false, _busy = false;
-  bool _openingChairs = false;
+
   Timer? _refreshTimer;
-  bool _refreshing = false, _pickingTime = false, _wasCurrent = true;
 
   @override
   void initState() {
     super.initState();
-    _requirementOptions = _cleanRequirementOptions(widget.facility.amenities);
+    _screen._requirementOptions = _cleanRequirementOptions(
+      widget.facility.amenities,
+    );
     WidgetsBinding.instance.addObserver(this);
     _refreshTimer = Timer.periodic(const Duration(seconds: 30), (_) {
       if (WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
@@ -80,9 +81,9 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       }
     });
     final now = FacilityBookingService.manilaNow();
-    _date = DateTime(now.year, now.month, now.day);
-    _month = DateTime(now.year, now.month);
-    _loadMonth(initialDate: _date);
+    _screen._date = DateTime(now.year, now.month, now.day);
+    _screen._month = DateTime(now.year, now.month);
+    _loadMonth(initialDate: _screen._date);
     _prefill();
   }
 
@@ -90,12 +91,12 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   void didChangeDependencies() {
     super.didChangeDependencies();
     final current = ModalRoute.of(context)?.isCurrent ?? true;
-    if (current && !_wasCurrent) {
+    if (current && !_screen._wasCurrent) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_refreshAvailability());
       });
     }
-    _wasCurrent = current;
+    _screen._wasCurrent = current;
   }
 
   @override
@@ -106,44 +107,45 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   /// Refresh from Django without moving the month or losing requestor fields.
   Future<void> _refreshAvailability() async {
     if (!mounted ||
-        _busy ||
-        _submittedPayload != null ||
-        _pickingTime ||
-        _refreshing ||
-        _calendarLoading ||
-        _loading ||
-        _step == 3 ||
+        _screen._busy ||
+        _screen._submittedPayload != null ||
+        _screen._pickingTime ||
+        _screen._refreshing ||
+        _screen._calendarLoading ||
+        _screen._loading ||
+        _screen._step == 3 ||
         !(ModalRoute.of(context)?.isCurrent ?? true)) {
       return;
     }
-    _refreshing = true;
-    final version = _monthVersion, loadVersion = _loadVersion;
+    _screen._refreshing = true;
+    final version = _screen._monthVersion, loadVersion = _screen._loadVersion;
     try {
       final days = await widget.service.monthSlots(
         widget.facility.id,
-        _month,
-        isCurrent: () => mounted && version == _monthVersion,
+        _screen._month,
+        isCurrent: () => mounted && version == _screen._monthVersion,
       );
       if (!mounted ||
-          version != _monthVersion ||
-          loadVersion != _loadVersion ||
-          _busy ||
-          _pickingTime ||
-          _step == 3) {
+          version != _screen._monthVersion ||
+          loadVersion != _screen._loadVersion ||
+          _screen._busy ||
+          _screen._pickingTime ||
+          _screen._step == 3) {
         return;
       }
-      setState(() {
-        _days = days;
-        _calendarError = null;
-        if (_date != null) {
-          _slots = days[_date] ?? [];
-          final open = _slots
+      _screen.change(() {
+        _screen._days = days;
+        _screen._calendarError = null;
+        if (_screen._date != null) {
+          _screen._slots = days[_screen._date] ?? [];
+          final open = _screen._slots
               .where(FacilityBookingService.isAvailableSlot)
               .toList();
           Map<String, dynamic>? matching;
           for (final row in open) {
-            if (_slot == null) break;
-            final start = '${_slot!['start']}', end = '${_slot!['end']}';
+            if (_screen._slot == null) break;
+            final start = '${_screen._slot!['start']}',
+                end = '${_screen._slot!['end']}';
             final hours =
                 _clock(end).hour * 60 +
                 _clock(end).minute -
@@ -159,34 +161,35 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
               break;
             }
           }
-          final invalid = _slot != null && matching == null;
-          if (matching != null) _window = matching;
+          final invalid = _screen._slot != null && matching == null;
+          if (matching != null) _screen._window = matching;
           if (invalid || open.isEmpty) {
-            _slot = _window = _quote = null;
-            _customStart = _customEnd = null;
-            _hasExplicitTimeSelection = false;
+            _screen._slot = _screen._window = _screen._quote = null;
+            _screen._customStart = _screen._customEnd = null;
+            _screen._hasExplicitTimeSelection = false;
             if (open.isEmpty) {
-              _date = null;
-              _slots = [];
+              _screen._date = null;
+              _screen._slots = [];
             }
-            _step = 0;
-            _error =
+            _screen._step = 0;
+            _screen._error =
                 'Availability changed. Select an available date and time again.';
-          } else if (_slot == null) {
+          } else if (_screen._slot == null) {
             // A draft can have a window before any interval is confirmed.
             // Keep an explicitly chosen unchanged window; clear stale choices.
             final currentWindow = open
                 .where(
                   (row) =>
-                      row['start'] == _window?['start'] &&
-                      row['end'] == _window?['end'] &&
-                      row['time_selection'] == _window?['time_selection'] &&
+                      row['start'] == _screen._window?['start'] &&
+                      row['end'] == _screen._window?['end'] &&
+                      row['time_selection'] ==
+                          _screen._window?['time_selection'] &&
                       row['minimum_duration_minutes'] ==
-                          _window?['minimum_duration_minutes'],
+                          _screen._window?['minimum_duration_minutes'],
                 )
                 .firstOrNull;
             if (currentWindow != null) {
-              _window = currentWindow;
+              _screen._window = currentWindow;
             } else {
               _resetTimeSelection();
             }
@@ -195,28 +198,28 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       });
     } catch (error) {
       if (mounted &&
-          version == _monthVersion &&
-          loadVersion == _loadVersion &&
-          !_busy &&
-          !_pickingTime &&
-          _step != 3) {
-        setState(() {
-          _days = {};
-          _slots = [];
-          _slot = _window = _quote = null;
-          _customStart = _customEnd = null;
-          _hasExplicitTimeSelection = false;
-          _step = 0;
-          _calendarError = '$error';
+          version == _screen._monthVersion &&
+          loadVersion == _screen._loadVersion &&
+          !_screen._busy &&
+          !_screen._pickingTime &&
+          _screen._step != 3) {
+        _screen.change(() {
+          _screen._days = {};
+          _screen._slots = [];
+          _screen._slot = _screen._window = _screen._quote = null;
+          _screen._customStart = _screen._customEnd = null;
+          _screen._hasExplicitTimeSelection = false;
+          _screen._step = 0;
+          _screen._calendarError = '$error';
         });
       }
     } finally {
-      _refreshing = false;
+      _screen._refreshing = false;
     }
   }
 
   Future<void> _prefill() async {
-    final user = await SessionService.loadUser();
+    final user = await SessionController.instance.loadUser();
     if (!mounted || user == null) return;
     for (final item in {
       'full_name': user.fullName,
@@ -229,13 +232,14 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
 
   @override
   void dispose() {
+    _screen.onDelete();
     for (final controller in _feeFields.values) {
       controller.dispose();
     }
     WidgetsBinding.instance.removeObserver(this);
     _refreshTimer?.cancel();
-    _monthVersion++;
-    _loadVersion++;
+    _screen._monthVersion++;
+    _screen._loadVersion++;
     for (final controller in _fields.values) {
       controller.dispose();
     }
@@ -244,105 +248,111 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   }
 
   Future<void> _loadMonth({DateTime? initialDate}) async {
-    final version = ++_monthVersion;
-    _loadVersion++;
-    setState(() {
-      _calendarLoading = true;
-      _calendarError = null;
-      _loading = false;
-      _date = null;
-      _slot = null;
-      _window = null;
-      _customStart = null;
-      _customEnd = null;
-      _hasExplicitTimeSelection = false;
-      _quote = null;
-      _slots = [];
-      _days = {};
-      _error = null;
+    final version = ++_screen._monthVersion;
+    _screen._loadVersion++;
+    _screen.change(() {
+      _screen._calendarLoading = true;
+      _screen._calendarError = null;
+      _screen._loading = false;
+      _screen._date = null;
+      _screen._slot = null;
+      _screen._window = null;
+      _screen._customStart = null;
+      _screen._customEnd = null;
+      _screen._hasExplicitTimeSelection = false;
+      _screen._quote = null;
+      _screen._slots = [];
+      _screen._days = {};
+      _screen._error = null;
     });
     try {
       final days = await widget.service.monthSlots(
         widget.facility.id,
-        _month,
-        isCurrent: () => mounted && version == _monthVersion,
+        _screen._month,
+        isCurrent: () => mounted && version == _screen._monthVersion,
       );
-      if (!mounted || version != _monthVersion) return;
+      if (!mounted || version != _screen._monthVersion) return;
       final initialSelection = initialDate == null
           ? null
           : FacilityBookingService.firstAvailableDate(
               days,
               onOrAfter: initialDate,
             );
-      setState(() {
-        _days = days;
+      _screen.change(() {
+        _screen._days = days;
         if (initialSelection != null) {
-          _date = initialSelection;
-          _slots = days[initialSelection]!;
+          _screen._date = initialSelection;
+          _screen._slots = days[initialSelection]!;
           _resetTimeSelection();
         }
       });
     } catch (error) {
-      if (mounted && version == _monthVersion) {
-        setState(() => _calendarError = '$error');
+      if (mounted && version == _screen._monthVersion) {
+        _screen.change(() => _screen._calendarError = '$error');
       }
     } finally {
-      if (mounted && version == _monthVersion) {
-        setState(() => _calendarLoading = false);
+      if (mounted && version == _screen._monthVersion) {
+        _screen.change(() => _screen._calendarLoading = false);
       }
     }
   }
 
   void _changeMonth(int delta) {
-    if (_busy) return;
-    _month = DateTime(_month.year, _month.month + delta);
+    if (_screen._busy) return;
+    _screen._month = DateTime(
+      _screen._month.year,
+      _screen._month.month + delta,
+    );
     _loadMonth();
   }
 
   Future<void> _loadSlots({bool preserveError = false}) async {
-    final date = _date;
+    final date = _screen._date;
     if (date == null) return;
-    final version = ++_loadVersion;
-    setState(() {
-      _loading = true;
-      _slot = null;
-      _window = null;
-      _customStart = null;
-      _customEnd = null;
-      _hasExplicitTimeSelection = false;
-      _slots = [];
-      if (!preserveError) _error = null;
+    final version = ++_screen._loadVersion;
+    _screen.change(() {
+      _screen._loading = true;
+      _screen._slot = null;
+      _screen._window = null;
+      _screen._customStart = null;
+      _screen._customEnd = null;
+      _screen._hasExplicitTimeSelection = false;
+      _screen._slots = [];
+      if (!preserveError) _screen._error = null;
     });
     try {
       final slots = await widget.service.slots(widget.facility.id, date);
-      if (!mounted || version != _loadVersion) return;
-      setState(() {
-        _days[date] = slots;
-        _slots = slots;
+      if (!mounted || version != _screen._loadVersion) return;
+      _screen.change(() {
+        _screen._days[date] = slots;
+        _screen._slots = slots;
         if (!slots.any(FacilityBookingService.isAvailableSlot)) {
-          _date = null;
-          _slots = [];
-          _error = 'This date is no longer available. Select another date.';
+          _screen._date = null;
+          _screen._slots = [];
+          _screen._error =
+              'This date is no longer available. Select another date.';
         } else {
           _resetTimeSelection();
         }
       });
     } catch (error) {
-      if (mounted && version == _loadVersion) {
-        setState(() {
-          _days.remove(date);
-          _error = '$error';
+      if (mounted && version == _screen._loadVersion) {
+        _screen.change(() {
+          _screen._days.remove(date);
+          _screen._error = '$error';
         });
       }
     } finally {
-      if (mounted && version == _loadVersion) setState(() => _loading = false);
+      if (mounted && version == _screen._loadVersion) {
+        _screen.change(() => _screen._loading = false);
+      }
     }
   }
 
   Map<String, dynamic> get _schedule => {
-    'date': FacilityBookingService.dateKey(_date!),
-    'start': _slot!['start'],
-    'end': _slot!['end'],
+    'date': FacilityBookingService.dateKey(_screen._date!),
+    'start': _screen._slot!['start'],
+    'end': _screen._slot!['end'],
   };
 
   TimeOfDay _clock(dynamic value) {
@@ -355,8 +365,8 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       : '$minutes minutes';
 
   bool get _hasCustomHours =>
-      _slots.any((slot) => slot['time_selection'] == 'custom') ||
-      (_slots.isEmpty &&
+      _screen._slots.any((slot) => slot['time_selection'] == 'custom') ||
+      (_screen._slots.isEmpty &&
           widget.facility.workflowConfig['operating_hours'] is Map);
 
   int _minutesBetween(String start, String end) {
@@ -369,20 +379,20 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
 
   void _resetTimeSelection() {
     // Loading a date's availability never chooses a booking window for the user.
-    _window = null;
-    _customStart = null;
-    _customEnd = null;
-    _hasExplicitTimeSelection = false;
-    _slot = null;
+    _screen._window = null;
+    _screen._customStart = null;
+    _screen._customEnd = null;
+    _screen._hasExplicitTimeSelection = false;
+    _screen._slot = null;
   }
 
   Future<void> _pickTime(bool start) async {
-    final window = _window, date = _date;
-    if (_busy || window?['time_selection'] != 'custom') return;
+    final window = _screen._window, date = _screen._date;
+    if (_screen._busy || window?['time_selection'] != 'custom') return;
     final initialValue = start
-        ? (_customStart ?? '${window!['start']}')
-        : (_customEnd ?? '${window!['end']}');
-    _pickingTime = true;
+        ? (_screen._customStart ?? '${window!['start']}')
+        : (_screen._customEnd ?? '${window!['end']}');
+    _screen._pickingTime = true;
     final picked = await showModalBottomSheet<TimeOfDay>(
       isScrollControlled: true,
       useSafeArea: true,
@@ -393,11 +403,11 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
         initialTime: _clock(initialValue),
       ),
     );
-    _pickingTime = false;
+    _screen._pickingTime = false;
     if (!mounted ||
         picked == null ||
-        _date != date ||
-        !identical(_window, window)) {
+        _screen._date != date ||
+        !identical(_screen._window, window)) {
       return;
     }
     _applyTime(start, picked, window!);
@@ -406,43 +416,49 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   void _applyTime(bool start, TimeOfDay picked, Map<String, dynamic> window) {
     String key(TimeOfDay value) =>
         '${value.hour.toString().padLeft(2, '0')}:${value.minute.toString().padLeft(2, '0')}';
-    final first = start ? key(picked) : (_customStart ?? '${window['start']}');
-    final last = start ? (_customEnd ?? '${window['end']}') : key(picked);
+    final first = start
+        ? key(picked)
+        : (_screen._customStart ?? '${window['start']}');
+    final last = start
+        ? (_screen._customEnd ?? '${window['end']}')
+        : key(picked);
     final minimum = window['minimum_duration_minutes'];
     final minutes = _minutesBetween(first, last);
-    setState(() {
-      _customStart = first;
-      _customEnd = last;
-      _hasExplicitTimeSelection = true;
-      _quote = null;
+    _screen.change(() {
+      _screen._customStart = first;
+      _screen._customEnd = last;
+      _screen._hasExplicitTimeSelection = true;
+      _screen._quote = null;
       if (first.compareTo('${window['start']}') < 0 ||
           last.compareTo('${window['end']}') > 0 ||
           first.compareTo(last) >= 0) {
-        _slot = null;
-        _error = 'Choose a start before the end, within ${window['label']}.';
+        _screen._slot = null;
+        _screen._error =
+            'Choose a start before the end, within ${window['label']}.';
       } else if (minimum is num && minutes < minimum) {
-        _slot = null;
-        _error =
+        _screen._slot = null;
+        _screen._error =
             'Minimum booking duration is ${_durationLabel(minimum.toInt())}.';
       } else {
-        _slot = {
+        _screen._slot = {
           ...window,
           'start': first,
           'end': last,
           'label': '${bookingTime(first)} - ${bookingTime(last)}',
         };
-        _error = null;
+        _screen._error = null;
       }
     });
   }
 
   Widget _timeChoices() {
-    final startVal = _customStart ?? '${_window!['start']}';
-    final endVal = _customEnd ?? '${_window!['end']}';
-    final minutes = _hasExplicitTimeSelection
+    final startVal = _screen._customStart ?? '${_screen._window!['start']}';
+    final endVal = _screen._customEnd ?? '${_screen._window!['end']}';
+    final minutes = _screen._hasExplicitTimeSelection
         ? _minutesBetween(startVal, endVal)
         : 0;
-    final hasInvalidDuration = _hasExplicitTimeSelection && _error != null;
+    final hasInvalidDuration =
+        _screen._hasExplicitTimeSelection && _screen._error != null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -457,12 +473,12 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
             color: bookingNavy,
           ),
         ),
-        if (_window?['minimum_duration_minutes'] is num &&
-            (_window!['minimum_duration_minutes'] as num) > 0)
+        if (_screen._window?['minimum_duration_minutes'] is num &&
+            (_screen._window!['minimum_duration_minutes'] as num) > 0)
           Padding(
             padding: const EdgeInsets.only(top: 6),
             child: Text(
-              'Minimum booking duration: ${_durationLabel((_window!['minimum_duration_minutes'] as num).toInt())}.',
+              'Minimum booking duration: ${_durationLabel((_screen._window!['minimum_duration_minutes'] as num).toInt())}.',
               style: const TextStyle(
                 fontFamily: scheduleFont,
                 fontVariations: [FontVariation('wght', 400)],
@@ -506,7 +522,9 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                             key: ValueKey(
                               start ? 'booking-start-time' : 'booking-end-time',
                             ),
-                            onPressed: _busy ? null : () => _pickTime(start),
+                            onPressed: _screen._busy
+                                ? null
+                                : () => _pickTime(start),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: bookingNavy,
                               minimumSize: const Size(double.infinity, 48),
@@ -529,7 +547,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                                   child: Text(
                                     start
                                         ? bookingTime(startVal)
-                                        : (_hasExplicitTimeSelection
+                                        : (_screen._hasExplicitTimeSelection
                                               ? bookingTime(endVal)
                                               : 'Select time'),
                                     style: TextStyle(
@@ -540,7 +558,9 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                                       fontSize: 14,
                                       color: hasInvalidDuration
                                           ? bookingRed
-                                          : !start && !_hasExplicitTimeSelection
+                                          : !start &&
+                                                !_screen
+                                                    ._hasExplicitTimeSelection
                                           ? bookingMuted
                                           : bookingNavy,
                                     ),
@@ -581,7 +601,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
               ),
             ),
             Text(
-              !_hasExplicitTimeSelection
+              !_screen._hasExplicitTimeSelection
                   ? 'Select start and end time'
                   : (minutes > 0
                         ? _durationLabel(minutes)
@@ -591,7 +611,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                 fontVariations: const [FontVariation('wght', 600)],
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: !_hasExplicitTimeSelection
+                color: !_screen._hasExplicitTimeSelection
                     ? bookingMuted
                     : (hasInvalidDuration || minutes <= 0
                           ? bookingRed
@@ -620,11 +640,14 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
           for (final item in [
             (
               'Selected Date',
-              bookingDate(FacilityBookingService.dateKey(_date!)),
+              bookingDate(FacilityBookingService.dateKey(_screen._date!)),
             ),
-            ('Start Time', bookingTime(_slot!['start'])),
-            ('End Time', bookingTime(_slot!['end'])),
-            ('Total Duration', _durationLabel(_slotDurationMinutes(_slot!))),
+            ('Start Time', bookingTime(_screen._slot!['start'])),
+            ('End Time', bookingTime(_screen._slot!['end'])),
+            (
+              'Total Duration',
+              _durationLabel(_slotDurationMinutes(_screen._slot!)),
+            ),
           ])
             Padding(
               padding: const EdgeInsets.symmetric(vertical: 3),
@@ -664,85 +687,90 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   );
 
   void _go(int step) {
-    if (_submittedPayload != null && step != 3) return;
-    setState(() {
-      _step = step;
-      _error = null;
+    if (_screen._submittedPayload != null && step != 3) return;
+    _screen.change(() {
+      _screen._step = step;
+      _screen._error = null;
     });
     if (_scroll.hasClients) _scroll.jumpTo(0);
   }
 
   Future<void> _next() async {
-    if (_busy ||
-        _date == null ||
-        _slot == null ||
-        !FacilityBookingService.isAvailableSlot(_slot!)) {
+    if (_screen._busy ||
+        _screen._date == null ||
+        _screen._slot == null ||
+        !FacilityBookingService.isAvailableSlot(_screen._slot!)) {
       return;
     }
-    if (_step == 1 && !_form.currentState!.validate()) return;
-    setState(() {
-      _busy = true;
-      _error = null;
+    if (_screen._step == 1 && !_form.currentState!.validate()) return;
+    _screen.change(() {
+      _screen._busy = true;
+      _screen._error = null;
     });
     try {
-      if (_step < 2) {
+      if (_screen._step < 2) {
         final quote = await widget.service.request(
           'facilities/${widget.facility.id}/quote/',
           body: {
             ..._schedule,
-            if (_step == 0) 'availability_only': true,
-            if (_step == 1) ..._bookingInputs,
+            if (_screen._step == 0) 'availability_only': true,
+            if (_screen._step == 1) ..._bookingInputs,
           },
         );
         if (!mounted) return;
-        setState(() {
-          _quote = quote;
+        _screen.change(() {
+          _screen._quote = quote;
           _loadPricingOptions(quote);
         });
-        _go(_step + 1);
+        _go(_screen._step + 1);
       } else {
-        _submittedPayload ??= {
+        _screen._submittedPayload ??= {
           ..._schedule,
           'facility_id': widget.facility.id,
-          'request_key': _requestKey,
-          'quoted_amount': _quote!['total_amount'],
-          if (_quote!['quote_token'] != null)
-            'quote_token': _quote!['quote_token'],
+          'request_key': _screen._requestKey,
+          'quoted_amount': _screen._quote!['total_amount'],
+          if (_screen._quote!['quote_token'] != null)
+            'quote_token': _screen._quote!['quote_token'],
           ..._bookingInputs,
         };
         final response = await widget.service.request(
           'bookings/',
-          body: _submittedPayload,
+          body: _screen._submittedPayload,
         );
         if (!mounted) return;
-        setState(
-          () => _booking = Map<String, dynamic>.from(response['booking']),
+        _screen.change(
+          () =>
+              _screen._booking = Map<String, dynamic>.from(response['booking']),
         );
         _go(3);
       }
     } catch (error) {
       if (mounted) {
-        setState(() {
-          _error = '$error';
-          if (_step == 2 && error is BookingException && !error.uncertain) {
-            _submittedPayload = null;
-            _quote = null;
-            _step = 1;
+        _screen.change(() {
+          _screen._error = '$error';
+          if (_screen._step == 2 &&
+              error is BookingException &&
+              !error.uncertain) {
+            _screen._submittedPayload = null;
+            _screen._quote = null;
+            _screen._step = 1;
           }
         });
-        if (_step == 0) {
+        if (_screen._step == 0) {
           if (_scroll.hasClients) _scroll.jumpTo(0);
           await _loadSlots(preserveError: true);
         }
       }
     } finally {
-      if (mounted) setState(() => _busy = false);
+      if (mounted) _screen.change(() => _screen._busy = false);
     }
   }
 
   Map<String, dynamic> get _bookingInputs => {
     for (final item in _fields.entries) item.key: item.value.text.trim(),
-    'additional_requirements': _requirements.toList(),
+    if (widget.facility.facilityType == 'hostel')
+      'gender_preference': _screen._genderPreference,
+    'additional_requirements': _screen._requirements.toList(),
     'fee_quantities': {
       for (final item in _feeFields.entries)
         item.key: item.value.text.trim().isEmpty ? '0' : item.value.text.trim(),
@@ -760,13 +788,13 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     final options = response['pricing_options'];
     if (options is! Map) return;
     if (options['requirement_options'] is List) {
-      _requirementOptions = _cleanRequirementOptions(
+      _screen._requirementOptions = _cleanRequirementOptions(
         options['requirement_options'] as List,
       );
-      _requirements.removeWhere(
-        (label) => !_requirementOptions.contains(label),
+      _screen._requirements.removeWhere(
+        (label) => !_screen._requirementOptions.contains(label),
       );
-      if (!_requirementOptions.contains('Others')) {
+      if (!_screen._requirementOptions.contains('Others')) {
         _fields['other_requirements']!.clear();
       }
     }
@@ -780,15 +808,17 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     }
     for (final row in fees) {
       final id = '${row['index']}';
-      final previous = _itemFees.where((fee) => '${fee['index']}' == id);
+      final previous = _screen._itemFees.where(
+        (fee) => '${fee['index']}' == id,
+      );
       if (previous.isNotEmpty && previous.first['name'] != row['name']) {
         _feeFields[id]?.text = '0';
       }
       _feeFields.putIfAbsent(id, () => TextEditingController(text: '0'));
     }
-    _itemFees = fees;
-    if (!_requirementOptions.contains('Chairs')) {
-      for (final fee in _itemFees.where(_chairFee)) {
+    _screen._itemFees = fees;
+    if (!_screen._requirementOptions.contains('Chairs')) {
+      for (final fee in _screen._itemFees.where(_chairFee)) {
         _feeFields['${fee['index']}']?.text = '0';
       }
     }
@@ -802,8 +832,8 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
 
   // Ambiguous or unpriced configurations retain the existing quantity fields.
   Map<String, dynamic>? get _chairRentalFee {
-    if (!_requirementOptions.contains('Chairs')) return null;
-    final fees = _itemFees.where(_chairFee).toList();
+    if (!_screen._requirementOptions.contains('Chairs')) return null;
+    final fees = _screen._itemFees.where(_chairFee).toList();
     return fees.length == 1 &&
             chairUnitCentavos(fees.single['unit_amount']) != null
         ? fees.single
@@ -812,40 +842,40 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
 
   Future<void> _editChairs() async {
     final fee = _chairRentalFee;
-    if (_openingChairs || _busy || fee == null) return;
+    if (_screen._openingChairs || _screen._busy || fee == null) return;
     final id = '${fee['index']}';
     final controller = _feeFields[id];
     if (controller == null) return;
     final unit = chairUnitCentavos(fee['unit_amount'])!;
-    _openingChairs = true;
+    _screen._openingChairs = true;
     try {
       final quantity = await showChairsQuantitySheet(
         context: context,
         currentQuantity: int.tryParse(controller.text) ?? 0,
         unitCentavos: unit,
       );
-      if (!mounted || quantity == null || _step != 1) return;
+      if (!mounted || quantity == null || _screen._step != 1) return;
       final currentFee = _chairRentalFee;
       if (!identical(_feeFields[id], controller) ||
           currentFee == null ||
           '${currentFee['index']}' != id ||
           chairUnitCentavos(currentFee['unit_amount']) != unit) {
-        setState(
-          () => _error =
+        _screen.change(
+          () => _screen._error =
               'Chair pricing changed. Review the current requirements.',
         );
         return;
       }
-      setState(() {
+      _screen.change(() {
         controller.text = '$quantity';
         if (quantity > 0) {
-          _requirements.add('Chairs');
+          _screen._requirements.add('Chairs');
         } else {
-          _requirements.remove('Chairs');
+          _screen._requirements.remove('Chairs');
         }
       });
     } finally {
-      _openingChairs = false;
+      _screen._openingChairs = false;
     }
   }
 
@@ -875,14 +905,16 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
         if (count < 0 || count > chairQuantityLimit) {
           return 'Enter a whole number from 0 to 100000.';
         }
-        if (_chairFee(fee) && _requirements.contains('Chairs') && count == 0) {
+        if (_chairFee(fee) &&
+            _screen._requirements.contains('Chairs') &&
+            count == 0) {
           return 'Enter the number of chairs required.';
         }
         return null;
       },
       onChanged: (value) {
         if (_chairFee(fee) && (int.tryParse(value) ?? 0) > 0) {
-          setState(() => _requirements.add('Chairs'));
+          _screen.change(() => _screen._requirements.add('Chairs'));
         }
       },
     ),
@@ -903,6 +935,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       key: ValueKey('booking-field-$key'),
       controller: _fields[key],
       maxLines: lines,
+      maxLength: key == 'address' ? 255 : null,
       keyboardType: keyboard,
       style: productStyle
           ? AppTypography.input.copyWith(color: bookingNavy)
@@ -910,6 +943,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       decoration: productStyle
           ? InputDecoration(
               hintText: hintText ?? 'Enter ${label.toLowerCase()}',
+              counterText: key == 'address' ? '' : null,
               suffixText: suffix,
               suffixStyle: AppTypography.helper.copyWith(color: bookingMuted),
               hintStyle: AppTypography.placeholder.copyWith(
@@ -968,6 +1002,9 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       validator: (value) {
         final text = value?.trim() ?? '';
         if (required && text.isEmpty) return 'Enter ${label.toLowerCase()}.';
+        if (key == 'address' && text.length > 255) {
+          return 'Keep address within 255 characters.';
+        }
         if (key == 'email' &&
             !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
           return 'Enter a valid email address.';
@@ -982,7 +1019,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
           }
         }
         if (key == 'other_requirements' &&
-            _requirements.contains('Others') &&
+            _screen._requirements.contains('Others') &&
             text.isEmpty) {
           return 'Specify your requirements.';
         }
@@ -1034,6 +1071,67 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
         ),
       );
 
+  Widget _genderPreferenceField() => Padding(
+    padding: const EdgeInsets.only(bottom: 16),
+    child: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const ProductFieldLabel('Gender Preference'),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final choice in const ['Male', 'Female', 'Prefer not to say'])
+              Builder(
+                builder: (context) {
+                  final selected = _screen._genderPreference == choice;
+                  return Semantics(
+                    key: ValueKey('booking-gender-$choice'),
+                    button: true,
+                    selected: selected,
+                    label: choice,
+                    child: Material(
+                      color: Colors.white,
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(
+                          ProductFormStyle.radius,
+                        ),
+                        side: BorderSide(
+                          color: selected
+                              ? bookingNavy
+                              : ProductFormStyle.border,
+                          width: selected ? 1.5 : 1.0,
+                        ),
+                      ),
+                      clipBehavior: Clip.antiAlias,
+                      child: InkWell(
+                        onTap: () => _screen.change(() {
+                          _screen._genderPreference = selected ? '' : choice;
+                        }),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          child: Text(
+                            choice,
+                            style: AppTypography.fieldLabel.copyWith(
+                              color: selected ? bookingNavy : bookingMuted,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+          ],
+        ),
+      ],
+    ),
+  );
+
   Widget _requestorInformation() =>
       _informationCard('Requestor Information', Icons.person_outline, [
         _field('full_name', 'Full Name', productStyle: true),
@@ -1043,6 +1141,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
           required: false,
           productStyle: true,
         ),
+        _field('address', 'Address', required: false, productStyle: true),
         _field(
           'contact_number',
           'Contact Number',
@@ -1055,6 +1154,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
           keyboard: TextInputType.emailAddress,
           productStyle: true,
         ),
+        if (widget.facility.facilityType == 'hostel') _genderPreferenceField(),
       ]);
 
   Widget _eventInformation() =>
@@ -1070,21 +1170,21 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
         ),
       ]);
 
-  void _toggleRequirement(String label) => setState(() {
-    if (_requirements.contains(label)) {
-      _requirements.remove(label);
+  void _toggleRequirement(String label) => _screen.change(() {
+    if (_screen._requirements.contains(label)) {
+      _screen._requirements.remove(label);
       if (label == 'Chairs') {
-        for (final fee in _itemFees.where(_chairFee)) {
+        for (final fee in _screen._itemFees.where(_chairFee)) {
           _feeFields['${fee['index']}']?.text = '0';
         }
       }
     } else {
-      _requirements.add(label);
+      _screen._requirements.add(label);
     }
   });
 
   Widget _requirementCard(String label, IconData icon) {
-    final selected = _requirements.contains(label);
+    final selected = _screen._requirements.contains(label);
     final chairFee = label == 'Chairs' ? _chairRentalFee : null;
     final chairQuantity = chairFee == null
         ? 0
@@ -1203,7 +1303,8 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   Widget _requirementChoices() => LayoutBuilder(
     builder: (context, constraints) {
       final choices = [
-        for (final label in _requirementOptions) (label, iconForAmenity(label)),
+        for (final label in _screen._requirementOptions)
+          (label, iconForAmenity(label)),
       ];
       if (choices.isEmpty) {
         return const Text(
@@ -1243,22 +1344,21 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     },
   );
 
-  @override
-  Widget build(BuildContext context) => PopScope(
-    canPop: _step == 0 || _step == 3,
+  Widget _buildView(BuildContext context) => PopScope(
+    canPop: _screen._step == 0 || _screen._step == 3,
     onPopInvokedWithResult: (didPop, result) {
-      if (!didPop && !_busy) _go(_step - 1);
+      if (!didPop && !_screen._busy) _go(_screen._step - 1);
     },
     child: BookingScaffold(
-      schedulePresentation: _step == 0,
-      flatAppBar: _step == 1 || _step == 2,
+      schedulePresentation: _screen._step == 0,
+      flatAppBar: _screen._step == 1 || _screen._step == 2,
       title: [
         'Select Schedule',
         'Booking Details',
         'Review Booking',
         'Booking Submitted',
-      ][_step],
-      bottom: _step == 3
+      ][_screen._step],
+      bottom: _screen._step == 3
           ? Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -1268,7 +1368,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                     Navigator.of(context).pushReplacement(
                       MaterialPageRoute(
                         builder: (_) => FacilityBookingStatusScreen(
-                          booking: _booking!,
+                          booking: _screen._booking!,
                           service: widget.service,
                         ),
                       ),
@@ -1294,19 +1394,24 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                 'Next: Booking Details',
                 'Next: Review Booking',
                 'Submit Booking Request',
-              ][_step],
-              busy: _busy,
-              fontFamily: _step == 0 ? scheduleFont : AppTypography.family,
+              ][_screen._step],
+              busy: _screen._busy,
+              fontFamily: _screen._step == 0
+                  ? scheduleFont
+                  : AppTypography.family,
               onPressed:
                   !widget.facility.isOpenForBooking ||
-                      _loading ||
-                      _date == null ||
-                      _slot == null ||
-                      (_step == 0 && (_calendarLoading || _error != null))
+                      _screen._loading ||
+                      _screen._date == null ||
+                      _screen._slot == null ||
+                      (_screen._step == 0 &&
+                          (_screen._calendarLoading || _screen._error != null))
                   ? null
                   : _next,
             ),
       child: RefreshIndicator(
+        color: RefreshIndicatorColors.foreground,
+        backgroundColor: RefreshIndicatorColors.background,
         onRefresh: _refreshAvailability,
         child: ListView(
           controller: _scroll,
@@ -1319,11 +1424,13 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                 child: Text(widget.facility.bookingStatusExplanation),
               ),
             BookingSteps(
-              _step,
-              connected: _step != 0,
-              fontFamily: _step == 0 ? scheduleFont : AppTypography.family,
+              _screen._step,
+              connected: _screen._step != 0,
+              fontFamily: _screen._step == 0
+                  ? scheduleFont
+                  : AppTypography.family,
             ),
-            if (_error != null)
+            if (_screen._error != null)
               Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: Container(
@@ -1345,12 +1452,12 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
-                          _error!,
+                          _screen._error!,
                           style: TextStyle(
                             color: bookingRed,
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
-                            fontVariations: _step == 0
+                            fontVariations: _screen._step == 0
                                 ? const [FontVariation('wght', 600)]
                                 : null,
                           ),
@@ -1360,7 +1467,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   ),
                 ),
               ),
-            if (_submittedPayload != null && _step == 2)
+            if (_screen._submittedPayload != null && _screen._step == 2)
               TextButton(
                 onPressed: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -1370,7 +1477,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                 ),
                 child: const Text('Check My Bookings'),
               ),
-            if (_step == 0) ...[
+            if (_screen._step == 0) ...[
               const Text(
                 'Select Date',
                 style: TextStyle(
@@ -1392,7 +1499,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                 ),
               ),
               const SizedBox(height: 8),
-              if (_calendarLoading)
+              if (_screen._calendarLoading)
                 const Padding(
                   padding: EdgeInsets.symmetric(vertical: 8),
                   child: Row(
@@ -1418,25 +1525,25 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   ),
                 ),
               BookingScheduleCalendar(
-                month: _month,
-                selected: _date,
-                days: _days,
-                busy: _busy,
+                month: _screen._month,
+                selected: _screen._date,
+                days: _screen._days,
+                busy: _screen._busy,
                 onMonth: _changeMonth,
                 onDate: (date) {
-                  if (_busy ||
-                      FacilityBookingService.dayStatus(_days[date]) !=
+                  if (_screen._busy ||
+                      FacilityBookingService.dayStatus(_screen._days[date]) !=
                           'available') {
                     return;
                   }
-                  _date = date;
+                  _screen._date = date;
                   _loadSlots();
                 },
               ),
-              if (_calendarError != null) ...[
+              if (_screen._calendarError != null) ...[
                 const SizedBox(height: 12),
                 Text(
-                  _calendarError!,
+                  _screen._calendarError!,
                   style: const TextStyle(
                     fontFamily: scheduleFont,
                     fontVariations: [FontVariation('wght', 400)],
@@ -1459,9 +1566,9 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   ),
                 ),
               ],
-              if (!_calendarLoading &&
-                  _calendarError == null &&
-                  !_days.values.any(
+              if (!_screen._calendarLoading &&
+                  _screen._calendarError == null &&
+                  !_screen._days.values.any(
                     (slots) =>
                         slots.any(FacilityBookingService.isAvailableSlot),
                   ))
@@ -1490,10 +1597,10 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
               ),
               const SizedBox(height: 6),
               Text(
-                _date == null
+                _screen._date == null
                     ? 'Choose an available date.'
                     : bookingDate(
-                        FacilityBookingService.dateKey(_date!),
+                        FacilityBookingService.dateKey(_screen._date!),
                         withWeekday: true,
                       ),
                 key: const ValueKey('schedule-chosen-date'),
@@ -1504,10 +1611,12 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   color: bookingMuted,
                 ),
               ),
-              if (_date != null &&
-                  !_loading &&
-                  _slots.any(FacilityBookingService.isAvailableSlot) &&
-                  _slots.any((s) => !FacilityBookingService.isAvailableSlot(s)))
+              if (_screen._date != null &&
+                  !_screen._loading &&
+                  _screen._slots.any(FacilityBookingService.isAvailableSlot) &&
+                  _screen._slots.any(
+                    (s) => !FacilityBookingService.isAvailableSlot(s),
+                  ))
                 const Padding(
                   padding: EdgeInsets.only(top: 4),
                   child: Text(
@@ -1521,16 +1630,18 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   ),
                 ),
               const SizedBox(height: 14),
-              if (_loading)
+              if (_screen._loading)
                 const Center(child: CircularProgressIndicator())
-              else if (_error != null && _date != null && _slots.isEmpty)
+              else if (_screen._error != null &&
+                  _screen._date != null &&
+                  _screen._slots.isEmpty)
                 BookingButton(
                   label: 'Retry Schedule',
                   outlined: true,
                   fontFamily: scheduleFont,
                   onPressed: _loadSlots,
                 )
-              else if (_date != null && _slots.isEmpty)
+              else if (_screen._date != null && _screen._slots.isEmpty)
                 const Text(
                   'No time slots have been configured. Contact Facilities Admin.',
                   style: TextStyle(
@@ -1539,90 +1650,111 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                     color: bookingMuted,
                   ),
                 )
-              else if (_date != null)
-                ..._slots.where(FacilityBookingService.isAvailableSlot).map((
-                  slot,
-                ) {
-                  final isCustom = slot['time_selection'] == 'custom';
-                  final selected = _window == slot || _slot == slot;
-                  final available = FacilityBookingService.isAvailableSlot(
-                    slot,
-                  );
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 10),
-                    child: OutlinedButton(
-                      onPressed: available && !_busy
-                          ? () => setState(() {
-                              _window = slot;
-                              if (isCustom) {
-                                _customStart = '${slot['start']}';
-                                _customEnd = '${slot['end']}';
-                                _hasExplicitTimeSelection = false;
-                                _slot = null;
-                              } else {
-                                _slot = slot;
-                                _customStart = null;
-                                _customEnd = null;
-                                _hasExplicitTimeSelection = false;
-                              }
-                              _quote = null;
-                              _error = null;
-                            })
-                          : null,
-                      style: OutlinedButton.styleFrom(
-                        minimumSize: const Size(double.infinity, 56),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 12,
-                        ),
-                        backgroundColor: Colors.white,
-                        side: BorderSide(
-                          color: selected ? bookingNavy : bookingOutline,
-                          width: selected ? 1.5 : 1,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(10),
-                        ),
-                      ),
-                      child: Row(
-                        children: [
-                          if (isCustom) ...[
-                            const Icon(
-                              Icons.access_time_rounded,
-                              size: 18,
-                              color: bookingNavy,
+              else if (_screen._date != null)
+                ..._screen._slots
+                    .where(FacilityBookingService.isAvailableSlot)
+                    .map((slot) {
+                      final isCustom = slot['time_selection'] == 'custom';
+                      final selected =
+                          _screen._window == slot || _screen._slot == slot;
+                      final available = FacilityBookingService.isAvailableSlot(
+                        slot,
+                      );
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 10),
+                        child: OutlinedButton(
+                          onPressed: available && !_screen._busy
+                              ? () => _screen.change(() {
+                                  _screen._window = slot;
+                                  if (isCustom) {
+                                    _screen._customStart = '${slot['start']}';
+                                    _screen._customEnd = '${slot['end']}';
+                                    _screen._hasExplicitTimeSelection = false;
+                                    _screen._slot = null;
+                                  } else {
+                                    _screen._slot = slot;
+                                    _screen._customStart = null;
+                                    _screen._customEnd = null;
+                                    _screen._hasExplicitTimeSelection = false;
+                                  }
+                                  _screen._quote = null;
+                                  _screen._error = null;
+                                })
+                              : null,
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(double.infinity, 56),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 12,
                             ),
-                            const SizedBox(width: 10),
-                          ],
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '${slot['label']}',
-                                  style: TextStyle(
-                                    fontFamily: scheduleFont,
-                                    fontVariations: [
-                                      FontVariation(
-                                        'wght',
-                                        isCustom ? 600 : 500,
+                            backgroundColor: Colors.white,
+                            side: BorderSide(
+                              color: selected ? bookingNavy : bookingOutline,
+                              width: selected ? 1.5 : 1,
+                            ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(10),
+                            ),
+                          ),
+                          child: Row(
+                            children: [
+                              if (isCustom) ...[
+                                const Icon(
+                                  Icons.access_time_rounded,
+                                  size: 18,
+                                  color: bookingNavy,
+                                ),
+                                const SizedBox(width: 10),
+                              ],
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      '${slot['label']}',
+                                      style: TextStyle(
+                                        fontFamily: scheduleFont,
+                                        fontVariations: [
+                                          FontVariation(
+                                            'wght',
+                                            isCustom ? 600 : 500,
+                                          ),
+                                        ],
+                                        fontSize: 13,
+                                        fontWeight: isCustom
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                        color: available
+                                            ? bookingNavy
+                                            : bookingMuted,
+                                      ),
+                                    ),
+                                    if (isCustom) ...[
+                                      const SizedBox(height: 2),
+                                      const Text(
+                                        'Available booking window',
+                                        style: TextStyle(
+                                          fontFamily: scheduleFont,
+                                          fontVariations: [
+                                            FontVariation('wght', 400),
+                                          ],
+                                          fontSize: 11,
+                                          color: bookingMuted,
+                                        ),
                                       ),
                                     ],
-                                    fontSize: 13,
-                                    fontWeight: isCustom
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
-                                    color: available
-                                        ? bookingNavy
-                                        : bookingMuted,
-                                  ),
+                                  ],
                                 ),
-                                if (isCustom) ...[
-                                  const SizedBox(height: 2),
-                                  const Text(
-                                    'Available booking window',
-                                    style: TextStyle(
+                              ),
+                              const SizedBox(width: 10),
+                              if (!available)
+                                Flexible(
+                                  child: Text(
+                                    bookingStatus(
+                                      slot['status']?.toString() ?? '',
+                                    ),
+                                    style: const TextStyle(
                                       fontFamily: scheduleFont,
                                       fontVariations: [
                                         FontVariation('wght', 400),
@@ -1631,70 +1763,59 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                                       color: bookingMuted,
                                     ),
                                   ),
-                                ],
-                              ],
-                            ),
+                                ),
+                              const SizedBox(width: 8),
+                              if (!available)
+                                const Icon(
+                                  Icons.block,
+                                  size: 19,
+                                  color: bookingGreyDot,
+                                )
+                              else
+                                Container(
+                                  key: const ValueKey(
+                                    'available-hours-circle-dot',
+                                  ),
+                                  width: 20,
+                                  height: 20,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: selected
+                                          ? bookingNavy
+                                          : bookingGreyDot,
+                                      width: selected ? 2.0 : 1.5,
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: selected
+                                      ? Container(
+                                          key: const ValueKey(
+                                            'available-hours-inner-dot',
+                                          ),
+                                          width: 10,
+                                          height: 10,
+                                          decoration: const BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: bookingNavy,
+                                          ),
+                                        )
+                                      : null,
+                                ),
+                            ],
                           ),
-                          const SizedBox(width: 10),
-                          if (!available)
-                            Flexible(
-                              child: Text(
-                                bookingStatus(slot['status']?.toString() ?? ''),
-                                style: const TextStyle(
-                                  fontFamily: scheduleFont,
-                                  fontVariations: [FontVariation('wght', 400)],
-                                  fontSize: 11,
-                                  color: bookingMuted,
-                                ),
-                              ),
-                            ),
-                          const SizedBox(width: 8),
-                          if (!available)
-                            const Icon(
-                              Icons.block,
-                              size: 19,
-                              color: bookingGreyDot,
-                            )
-                          else
-                            Container(
-                              key: const ValueKey('available-hours-circle-dot'),
-                              width: 20,
-                              height: 20,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: selected
-                                      ? bookingNavy
-                                      : bookingGreyDot,
-                                  width: selected ? 2.0 : 1.5,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: selected
-                                  ? Container(
-                                      key: const ValueKey(
-                                        'available-hours-inner-dot',
-                                      ),
-                                      width: 10,
-                                      height: 10,
-                                      decoration: const BoxDecoration(
-                                        shape: BoxShape.circle,
-                                        color: bookingNavy,
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                        ],
-                      ),
-                    ),
-                  );
-                }),
-              if (_date != null && _window?['time_selection'] == 'custom')
+                        ),
+                      );
+                    }),
+              if (_screen._date != null &&
+                  _screen._window?['time_selection'] == 'custom')
                 _timeChoices(),
-              if (_date != null && _slot != null && _error == null)
+              if (_screen._date != null &&
+                  _screen._slot != null &&
+                  _screen._error == null)
                 _selectionSummary(),
             ],
-            if (_step == 1)
+            if (_screen._step == 1)
               Form(
                 key: _form,
                 child: Column(
@@ -1713,17 +1834,19 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                           ),
                           const SizedBox(height: 10),
                           _requirementChoices(),
-                          if (_requirements.contains('Others'))
+                          if (_screen._requirements.contains('Others'))
                             _field(
                               'other_requirements',
                               'Please specify',
                               required: false,
                               productStyle: true,
                             ),
-                          for (final fee in _itemFees)
+                          for (final fee in _screen._itemFees)
                             if (!identical(fee, _chairRentalFee) &&
                                 (!_chairFee(fee) ||
-                                    _requirementOptions.contains('Chairs')))
+                                    _screen._requirementOptions.contains(
+                                      'Chairs',
+                                    )))
                               _feeQuantity(fee),
                         ],
                       ),
@@ -1744,16 +1867,18 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   ],
                 ),
               ),
-            if (_step == 2)
+            if (_screen._step == 2)
               BookingReviewSummary(
-                date: _date!,
-                start: _slot!['start'],
-                end: _slot!['end'],
+                date: _screen._date!,
+                start: _screen._slot!['start'],
+                end: _screen._slot!['end'],
                 details: _bookingInputs,
-                quote: _quote!,
+                quote: _screen._quote!,
                 termsConditions: widget.facility.termsConditions,
+                generalRules: widget.facility.generalRules,
+                policyBasis: widget.facility.policyBasis,
               ),
-            if (_step == 3) ...[
+            if (_screen._step == 3) ...[
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 20),
                 child: Center(
@@ -1795,12 +1920,19 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
               BookingCard(
                 child: Column(
                   children: [
-                    BookingValue('Booking ID', _booking!['id'], bold: true),
+                    BookingValue(
+                      'Booking ID',
+                      _screen._booking!['id'],
+                      bold: true,
+                    ),
                     BookingValue('Facility', widget.facility.name),
-                    BookingValue('Date', bookingDate(_booking!['date'])),
+                    BookingValue(
+                      'Date',
+                      bookingDate(_screen._booking!['date']),
+                    ),
                     BookingValue(
                       'Time',
-                      '${bookingTime(_booking!['start'])} - ${bookingTime(_booking!['end'])}',
+                      '${bookingTime(_screen._booking!['start'])} - ${bookingTime(_screen._booking!['end'])}',
                     ),
                     Padding(
                       padding: const EdgeInsets.symmetric(vertical: 7),
@@ -1814,7 +1946,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                             'Status',
                             style: TextStyle(fontSize: 12, color: bookingMuted),
                           ),
-                          BookingStatusBadge(_booking!['status']),
+                          BookingStatusBadge(_screen._booking!['status']),
                         ],
                       ),
                     ),

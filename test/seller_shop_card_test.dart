@@ -283,7 +283,7 @@ void main() {
         findsOneWidget,
       );
       expect(
-        find.descendant(of: drawer, matching: find.text('MY SHOP')),
+        find.descendant(of: drawer, matching: find.text('My shop')),
         findsNothing,
       );
       expect(
@@ -331,13 +331,16 @@ void main() {
       );
       for (final label in [
         'Home',
+        'My Purchases',
+        'My Bookings',
+        'Messages',
         'Dashboard',
         'Products',
         'Inventory',
         'Orders',
         'Bundles',
-        'Sales & Statements',
-        'Messages',
+        'Bundle Suggestions',
+        'Sales',
       ]) {
         final target = find.descendant(
           of: find.byType(CampusHubDrawer),
@@ -357,17 +360,19 @@ void main() {
       }
 
       // Open Seller Dashboard from drawer.
+      await tester.ensureVisible(
+        find.byKey(const ValueKey('seller-menu-overview')),
+      );
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('seller-menu-overview')));
       await tester.pumpAndSettle();
       expect(find.byType(SellerDashboardPage), findsOneWidget);
       expect(find.text('Seller Dashboard'), findsOneWidget);
       expect(find.text('Sales Overview'), findsOneWidget);
 
-      // SellerDashboardPage has no menu icon; avatar opens drawer with overview selected and Home returns.
+      // The menu opens the seller drawer; the separate avatar opens Profile.
       expect(find.byTooltip('Open seller menu'), findsNothing);
-      await tester.tap(
-        find.byKey(const ValueKey('seller-header-profile-avatar')),
-      );
+      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
       expect(find.byType(SellerDrawer), findsOneWidget);
       expect(

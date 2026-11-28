@@ -6,6 +6,10 @@ import '../home/home_preview_cards.dart';
 import '../product_image.dart';
 import 'synthetic_demo_images.dart';
 import '../../services/demo_bundle_store.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/seller_bundle_carousel_controllers.dart';
 
 /// Live creation remains in Django; synthetic samples use isolated local storage.
 class SellerBundleCarousel extends StatefulWidget {
@@ -30,31 +34,43 @@ class SellerBundleCarousel extends StatefulWidget {
 }
 
 class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
+  late final SellerBundleCarouselController _screen =
+      SellerBundleCarouselController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<SellerBundleCarouselController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   static const gold = Color(0xFFFCB315);
   final _controller = PageController();
-  final _hidden = <String>{};
-  int _page = 0;
-  String? _busy;
+
   String identity(Map row) =>
       '${row['source'] ?? 'live'}:${row['revision'] ?? ''}:${row['id']}';
-  List<Map<String, dynamic>> get rows =>
-      widget.rows.where((row) => !_hidden.contains(identity(row))).toList();
+  List<Map<String, dynamic>> get rows => widget.rows
+      .where((row) => !_screen._hidden.contains(identity(row)))
+      .toList();
 
   @override
   void didUpdateWidget(covariant SellerBundleCarousel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _page = _page.clamp(0, math.max(0, rows.length - 1));
+    _screen._page = _screen._page.clamp(0, math.max(0, rows.length - 1));
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted &&
           _controller.hasClients &&
-          _controller.page?.round() != _page) {
-        _controller.jumpToPage(_page);
+          _controller.page?.round() != _screen._page) {
+        _controller.jumpToPage(_screen._page);
       }
     });
   }
 
   @override
   void dispose() {
+    _screen.onDelete();
     _controller.dispose();
     super.dispose();
   }
@@ -68,7 +84,7 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
       : row['can_create'] != false;
   String label(Map row) => switch (row['source']) {
     'admin' => 'Recommended by Marketplace Admin',
-    'synthetic' => 'Testing Only',
+    'synthetic' => 'Sample Dataset',
     _ => 'Live Data',
   };
   String status(Map row) => switch (row['status']) {
@@ -87,11 +103,11 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
       row['source'] == 'admin' && status(row) == 'Pending'
       ? 'Accept'
       : row['source'] == 'synthetic'
-      ? 'Create Demo Bundle'
+      ? 'Create Sample Bundle'
       : 'Create Bundle';
 
   Future<void> decline(Map<String, dynamic> row) async {
-    if (_busy != null || widget.onDecline == null) return;
+    if (_screen._busy != null || widget.onDecline == null) return;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (context) => AlertDialog(
@@ -111,8 +127,8 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
         ],
       ),
     );
-    if (confirmed != true || !mounted || _busy != null) return;
-    setState(() => _busy = identity(row));
+    if (confirmed != true || !mounted || _screen._busy != null) return;
+    _screen.change(() => _screen._busy = identity(row));
     try {
       await widget.onDecline!(row);
     } catch (_) {
@@ -124,7 +140,7 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) _screen.change(() => _screen._busy = null);
     }
   }
 
@@ -223,17 +239,19 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
   );
 
   Future<void> dismiss(Map<String, dynamic> row) async {
-    if (_busy != null || widget.onDismiss == null) return;
-    setState(() => _busy = identity(row));
+    if (_screen._busy != null || widget.onDismiss == null) return;
+    _screen.change(() => _screen._busy = identity(row));
     try {
       await widget.onDismiss!(row);
       if (!mounted) return;
-      setState(() {
-        _hidden.add(identity(row));
-        _page = _page.clamp(0, math.max(0, rows.length - 1));
+      _screen.change(() {
+        _screen._hidden.add(identity(row));
+        _screen._page = _screen._page.clamp(0, math.max(0, rows.length - 1));
       });
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted && _controller.hasClients) _controller.jumpToPage(_page);
+        if (mounted && _controller.hasClients) {
+          _controller.jumpToPage(_screen._page);
+        }
       });
     } catch (error) {
       if (mounted) {
@@ -246,13 +264,13 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) _screen.change(() => _screen._busy = null);
     }
   }
 
   Future<void> create(Map<String, dynamic> row) async {
-    if (_busy != null || !canCreate(row)) return;
-    setState(() => _busy = identity(row));
+    if (_screen._busy != null || !canCreate(row)) return;
+    _screen.change(() => _screen._busy = identity(row));
     try {
       await widget.onCreate(row);
     } catch (error) {
@@ -264,7 +282,7 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
         );
       }
     } finally {
-      if (mounted) setState(() => _busy = null);
+      if (mounted) _screen.change(() => _screen._busy = null);
     }
   }
 
@@ -300,7 +318,7 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
                     tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                   ),
                   tooltip: 'Suggestion options',
-                  enabled: _busy == null && widget.onDismiss != null,
+                  enabled: _screen._busy == null && widget.onDismiss != null,
                   icon: const Icon(
                     Icons.more_horiz,
                     color: HomeAppColors.navy,
@@ -404,11 +422,13 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
                     ),
                     textStyle: text(13, weight: 600),
                   ),
-                  onPressed: canCreate(row) && _busy == null
+                  onPressed: canCreate(row) && _screen._busy == null
                       ? () => create(row)
                       : null,
                   child: Text(
-                    _busy == identity(row) ? 'Please wait…' : actionLabel(row),
+                    _screen._busy == identity(row)
+                        ? 'Please wait…'
+                        : actionLabel(row),
                     textAlign: TextAlign.center,
                   ),
                 ),
@@ -430,7 +450,7 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
                         borderRadius: BorderRadius.circular(12),
                       ),
                     ),
-                    onPressed: _busy == null && widget.onDecline != null
+                    onPressed: _screen._busy == null && widget.onDecline != null
                         ? () => decline(row)
                         : null,
                     child: const Text('Decline', textAlign: TextAlign.center),
@@ -447,8 +467,7 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
     ),
   );
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     if (rows.isEmpty) return widget.emptyState;
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -470,7 +489,10 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
             ],
           );
         }
-        final first = (_page - 3).clamp(0, math.max(0, rows.length - 7));
+        final first = (_screen._page - 3).clamp(
+          0,
+          math.max(0, rows.length - 7),
+        );
         return Column(
           children: [
             SizedBox(
@@ -479,7 +501,8 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
                 key: const ValueKey('seller-bundle-carousel'),
                 controller: _controller,
                 itemCount: rows.length,
-                onPageChanged: (value) => setState(() => _page = value),
+                onPageChanged: (value) =>
+                    _screen.change(() => _screen._page = value),
                 itemBuilder: (_, index) => card(
                   context,
                   rows[index],
@@ -502,14 +525,16 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
                     )
                       Semantics(
                         label: 'Suggestion ${i + 1} of ${rows.length}',
-                        selected: i == _page,
+                        selected: i == _screen._page,
                         child: Container(
                           key: ValueKey('bundle-indicator-$i'),
                           margin: const EdgeInsets.symmetric(horizontal: 3),
-                          width: i == _page ? 18 : 6,
+                          width: i == _screen._page ? 18 : 6,
                           height: 6,
                           decoration: BoxDecoration(
-                            color: i == _page ? gold : HomeAppColors.border,
+                            color: i == _screen._page
+                                ? gold
+                                : HomeAppColors.border,
                             borderRadius: BorderRadius.circular(4),
                           ),
                         ),

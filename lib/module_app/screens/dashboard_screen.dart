@@ -1,43 +1,49 @@
+import '../theme/refresh_indicator_colors.dart';
+import '../widgets/marketplace/product_card.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
-import '../theme/marketplace_colors.dart';
 import 'package:flutter/services.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
+import 'package:lucide_icons/lucide_icons.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'products_screen.dart';
-import '../services/cart_service.dart';
 import 'facility_screen.dart';
 import 'services_screen.dart';
 import 'messages_screen.dart';
 import 'profile_page.dart';
 import 'profile_details_pages.dart';
+import 'help_support_page.dart';
 import 'facilities/facility_booking_history_screen.dart';
 import 'seller_dashboard_page.dart';
 import '../services/auth_service.dart';
+import '../services/profile_photo_service.dart';
 import '../services/seller_application_service.dart';
 import '../widgets/navigation/seller_drawer.dart';
+import '../widgets/navigation/drawer_page_scaffold.dart';
 import '../config/api_config.dart';
 import '../models/product_item.dart';
 import '../services/facility_service.dart';
-import '../services/chat_service.dart';
+import '../controllers/chat_controller.dart';
 import 'home_page.dart';
 import '../services/service_catalog.dart';
-import '../services/favorite_service.dart';
 import '../services/product_service.dart';
-import '../session/session_service.dart';
+import '../controllers/session_controller.dart';
 import '../widgets/home/home_preview_cards.dart';
 import '../widgets/seller/seller_shop_card.dart';
-import '../widgets/product_image.dart';
 import '../widgets/marketplace/marketplace_category_bar.dart';
 import '../widgets/marketplace/marketplace_filter_sheet.dart';
 import '../widgets/marketplace/marketplace_filter_state.dart';
 import '../widgets/navigation/floating_bottom_navbar.dart';
 import '../widgets/navigation/retained_tab.dart';
-import '../widgets/navigation/header_profile_button.dart';
+import '../widgets/navigation/campushub_header.dart';
 import '../widgets/navigation/header_search_button.dart';
 import '../widgets/notification_permission_sheet.dart';
-import 'product_details_screen.dart';
 import 'search_page.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/dashboard_screen_controllers.dart';
 
 class DashboardScreen extends StatefulWidget {
   const DashboardScreen({
@@ -54,7 +60,7 @@ class DashboardScreen extends StatefulWidget {
   final Future<FacilityServiceResult> Function() loadHomeFacilities;
   final SellerApplicationService sellerService;
 
-  static const Color primaryNavy = Color(0xFF142B47);
+  static const Color primaryNavy = Color(0xFF1A1851);
   static const Color primaryBlue = Color(0xFF1A56DB);
   static const Color webBrandBlue = Color(0xFF0175C2);
   static const Color campusGold = Color(0xFFFCB315);
@@ -71,26 +77,110 @@ class DashboardScreen extends StatefulWidget {
 
 class _DashboardScreenState extends State<DashboardScreen>
     with WidgetsBindingObserver {
+  late final DashboardScreenController _screen = DashboardScreenController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<DashboardScreenController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
   late final PageController _pageController;
   final _scaffoldKey = GlobalKey<ScaffoldState>();
   final _homeKey = GlobalKey<HomePageState>();
-  int _currentIndex = 0;
-  String _firstName = '';
-  AuthUser? _user;
-  bool _sellerApproved = false;
-  String? _accessError;
-  int _accessRequest = 0;
-  int _sellerRefreshRevision = 0;
-  final _sellerRecommendationSources = <String, String>{};
-  bool _openingProduct = false;
-  String? _preferredCategory;
-  int _categorySelectionRevision = 0;
+
+  final LayerLink _drawerMenuAnchor = LayerLink();
+  OverlayEntry? _drawerHint;
+
+  void _hideDrawerHint() {
+    _drawerHint?.remove();
+    _drawerHint?.dispose();
+    _drawerHint = null;
+  }
+
+  Future<void> _maybeShowDrawerHint(AuthUser user) async {
+    if (_screen._drawerHintCheckedForUser == user.id ||
+        _screen._currentIndex != 0) {
+      return;
+    }
+    _screen._drawerHintCheckedForUser = user.id;
+    final preferences = await SharedPreferences.getInstance();
+    final key = 'campushub_drawer_hint_seen_${user.id}';
+    if (preferences.getBool(key) == true || !mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted ||
+          _screen._currentIndex != 0 ||
+          _screen._user?.id != user.id) {
+        return;
+      }
+      _hideDrawerHint();
+      _drawerHint = OverlayEntry(
+        builder: (_) => Positioned(
+          left: 0,
+          top: 0,
+          child: CompositedTransformFollower(
+            link: _drawerMenuAnchor,
+            showWhenUnlinked: false,
+            offset: const Offset(0, 52),
+            child: Material(
+              color: HomeAppColors.navy,
+              elevation: 8,
+              borderRadius: BorderRadius.circular(10),
+              child: SizedBox(
+                width: 258,
+                child: Padding(
+                  padding: const EdgeInsets.all(12),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Tap here for your purchases, bookings, and shop.',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      Align(
+                        alignment: Alignment.centerRight,
+                        child: TextButton(
+                          onPressed: () async {
+                            _hideDrawerHint();
+                            await preferences.setBool(key, true);
+                          },
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white,
+                          ),
+                          child: const Text('Got It'),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      Overlay.of(context).insert(_drawerHint!);
+    });
+  }
+
+  void _openMenu() {
+    _hideDrawerHint();
+    _scaffoldKey.currentState?.openDrawer();
+  }
 
   @override
   void initState() {
     super.initState();
-    _currentIndex = widget.initialTab;
-    _pageController = PageController(initialPage: _currentIndex);
+    _screen._currentIndex = widget.initialTab;
+    _pageController = PageController(initialPage: _screen._currentIndex);
     WidgetsBinding.instance.addObserver(this);
     _loadUserName();
     unawaited(_initializeChat());
@@ -98,25 +188,50 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   Future<void> _initializeChat() async {
     try {
-      await ChatService.instance.initialize();
+      await ChatController.instance.initialize();
     } on ChatException catch (error) {
       // Chat is optional on Home. Messages keeps its own visible error/retry.
       debugPrint('CampusHub chat unavailable: ${error.message}');
     }
   }
 
+  Future<void> _refreshAvatarPhoto(AuthUser cached, int request) async {
+    try {
+      final token = await SessionController.instance.loadChatToken();
+      if (token == null || token.isEmpty) return;
+      final fresh = await const ProfilePhotoService().load(token);
+      if (!mounted ||
+          request != _screen._accessRequest ||
+          fresh.id != cached.id) {
+        return;
+      }
+      await SessionController.instance.updateUser(fresh, expectedToken: token);
+      if (mounted && request == _screen._accessRequest) {
+        _screen.change(() => _screen._user = fresh);
+      }
+    } catch (_) {
+      // Keep the cached user on failure.
+    }
+  }
+
   Future<void> _loadUserName({bool refreshWorkspace = false}) async {
-    final request = ++_accessRequest;
-    setState(() {
-      _accessError = null;
+    final request = ++_screen._accessRequest;
+    _screen.change(() {
+      _screen._accessError = null;
     });
     try {
-      final user = await SessionService.loadUser();
-      if (!mounted || request != _accessRequest) return;
-      setState(() {
-        _user = user;
-        _firstName = user?.firstName ?? '';
+      final user = await SessionController.instance.loadUser();
+      if (!mounted || request != _screen._accessRequest) return;
+      _screen.change(() {
+        _screen._user = user;
+        _screen._firstName = user?.firstName ?? '';
       });
+      if (user != null) {
+        unawaited(_maybeShowDrawerHint(user));
+        if (user.resolvedProfilePhotoUrl.isEmpty) {
+          unawaited(_refreshAvatarPhoto(user, request));
+        }
+      }
       final status = user != null && user.userType != 'admin'
           ? await widget.sellerService.status()
           : null;
@@ -125,20 +240,27 @@ class _DashboardScreenState extends State<DashboardScreen>
           'Unable to verify seller access. Retry.',
         );
       }
-      if (!mounted || request != _accessRequest) return;
+      if (!mounted || request != _screen._accessRequest) return;
       final approved = status?['is_approved_seller'] == true;
-      setState(() {
-        _user = user;
-        _firstName = user?.firstName ?? '';
-        _sellerApproved = approved;
+      _screen.change(() {
+        if (_screen._user?.id != user?.id ||
+            (_screen._user?.resolvedProfilePhotoUrl.isEmpty ?? true)) {
+          _screen._user = user;
+        }
+        _screen._firstName =
+            _screen._user?.firstName ?? user?.firstName ?? '';
+        _screen._sellerApproved = approved;
+        _screen._sellerStatus =
+            '${status?['status'] ?? (approved ? 'approved' : 'none')}';
         // Returning/resuming verifies access without reloading visible content.
-        if (approved && refreshWorkspace) _sellerRefreshRevision++;
+        if (approved && refreshWorkspace) _screen._sellerRefreshRevision++;
       });
     } catch (error) {
-      if (!mounted || request != _accessRequest) return;
-      setState(() {
-        _sellerApproved = false;
-        _accessError = error is SellerApplicationException
+      if (!mounted || request != _screen._accessRequest) return;
+      _screen.change(() {
+        _screen._sellerApproved = false;
+        _screen._sellerStatus = 'none';
+        _screen._accessError = error is SellerApplicationException
             ? error.message
             : 'Unable to verify seller access. Check your connection and retry.';
       });
@@ -152,21 +274,59 @@ class _DashboardScreenState extends State<DashboardScreen>
 
   @override
   void dispose() {
+    _screen.onDelete();
     WidgetsBinding.instance.removeObserver(this);
+    _hideDrawerHint();
     _pageController.dispose();
     super.dispose();
   }
 
   void _goToTab(int index) {
-    if (index == _currentIndex) return;
+    if (index == _screen._currentIndex) return;
+    _hideDrawerHint();
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() => _currentIndex = index);
+    _screen.change(() => _screen._currentIndex = index);
     _pageController.jumpToPage(index);
     if (index == 0) unawaited(_loadUserName());
   }
 
   Future<void> _refreshHome() async {
     await _loadUserName(refreshWorkspace: true);
+  }
+
+  void _openProfileDestination({
+    bool accountSecurity = false,
+    bool openSellerFlow = false,
+  }) {
+    _hideDrawerHint();
+    if (_screen._sellerApproved && _screen._user != null) {
+      Navigator.of(context).push(
+        MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            appBar: AppBar(title: const Text('Profile')),
+            body: ProfilePage(
+              initialSection: accountSecurity ? 'account-security' : null,
+              openSellerFlow: openSellerFlow,
+              sellerService: widget.sellerService,
+              onUserChanged: (user) {
+                if (mounted && user.id == _screen._user?.id) {
+                  _screen.change(() => _screen._user = user);
+                }
+              },
+            ),
+          ),
+        ),
+      );
+      return;
+    }
+    _screen.change(() {
+      _screen._profileInitialSection = accountSecurity
+          ? 'account-security'
+          : null;
+      _screen._profileOpenSellerFlow = openSellerFlow;
+      _screen._profileSectionRequest++;
+    });
+    _goToTab(4);
   }
 
   void _openSearch() {
@@ -188,8 +348,12 @@ class _DashboardScreenState extends State<DashboardScreen>
   }
 
   Future<void> _openAddProduct() async {
-    if (!_sellerApproved || _user == null || _openingProduct) return;
-    _openingProduct = true;
+    if (!_screen._sellerApproved ||
+        _screen._user == null ||
+        _screen._openingProduct) {
+      return;
+    }
+    _screen._openingProduct = true;
     try {
       final submitted = await ProductsScreen.showAddProductPage(
         context,
@@ -198,19 +362,19 @@ class _DashboardScreenState extends State<DashboardScreen>
       );
       if (submitted == true && mounted) await _refreshHome();
     } finally {
-      _openingProduct = false;
+      _screen._openingProduct = false;
     }
   }
 
   void _openSellerTool(SellerDestination destination) {
-    if (!_sellerApproved || _user == null) return;
+    if (!_screen._sellerApproved || _screen._user == null) return;
     if (destination == SellerDestination.home) {
       _goToTab(0);
       return;
     }
     final navigator = Navigator.of(context);
     final ownerRoute = ModalRoute.of(context);
-    final seller = _user!;
+    final seller = _screen._user!;
     navigator
         .push(
           MaterialPageRoute<void>(
@@ -219,21 +383,17 @@ class _DashboardScreenState extends State<DashboardScreen>
               service: widget.sellerService,
               initialDestination: destination,
               initialRecommendationSource:
-                  _sellerRecommendationSources['${seller.id}'] ?? 'live',
+                  _screen._sellerRecommendationSources['${seller.id}'] ??
+                  'live',
               onRecommendationSourceChanged: (source) =>
-                  _sellerRecommendationSources['${seller.id}'] = source,
+                  _screen._sellerRecommendationSources['${seller.id}'] = source,
               onBackToCampusHub: () {
                 navigator.popUntil(
                   (route) => route == ownerRoute || route.isFirst,
                 );
                 _goToTab(0);
               },
-              onProfile: () {
-                navigator.popUntil(
-                  (route) => route == ownerRoute || route.isFirst,
-                );
-                _goToTab(4);
-              },
+              onProfile: () => _openProfileDestination(),
               onMessages: _openMessages,
               onNotifications: _openNotifications,
               onSearch: _openSearch,
@@ -241,8 +401,8 @@ class _DashboardScreenState extends State<DashboardScreen>
           ),
         )
         .then((_) {
-          if (mounted && _user?.id == seller.id) {
-            setState(() => _sellerRefreshRevision++);
+          if (mounted && _screen._user?.id == seller.id) {
+            _screen.change(() => _screen._sellerRefreshRevision++);
           }
         });
   }
@@ -250,40 +410,34 @@ class _DashboardScreenState extends State<DashboardScreen>
   void _openMessages() {
     Navigator.of(context).push(
       MaterialPageRoute(
-        builder: (_) => Scaffold(
-          backgroundColor: Colors.white,
-          appBar: AppBar(
-            backgroundColor: Colors.white,
-            foregroundColor: const Color(0xFF1A1851),
-            elevation: 0,
-            leading: IconButton(
-              icon: const Icon(Iconsax.arrow_left_copy),
-              tooltip: 'Back',
-              onPressed: () => Navigator.of(context).pop(),
-            ),
-            title: HeaderProfileButton(
-              user: _user,
-              onPressed: () {
-                Navigator.of(context).pop();
-                _goToTab(4);
-              },
-            ),
-            toolbarHeight:
-                MediaQuery.textScalerOf(context).scale(14) * 3 + 8 >
-                    kToolbarHeight
-                ? MediaQuery.textScalerOf(context).scale(14) * 3 + 8
-                : kToolbarHeight,
-            actions: [
-              HeaderSearchButton(onPressed: _openSearch),
-              IconButton(
-                tooltip: 'Notifications',
-                icon: const Icon(Iconsax.notification_copy),
-                onPressed: _openNotifications,
+        builder: (_) => _screen._user != null
+            ? DrawerPageScaffold(
+                title: 'Messages',
+                user: _screen._user!,
+                drawer: _nestedDrawer(SellerDestination.messages),
+                onProfile: () {
+                  Navigator.pop(context);
+                  _openProfileDestination();
+                },
+                onSearch: _openSearch,
+                onNotifications: _openNotifications,
+                body: const MessagesPage(),
+              )
+            : Scaffold(
+                backgroundColor: Colors.white,
+                appBar: DrawerPageScaffold.appBar(
+                  context,
+                  title: 'Messages',
+                  user: _screen._user,
+                  onProfile: () {
+                    Navigator.of(context).pop();
+                    _goToTab(4);
+                  },
+                  onSearch: _openSearch,
+                  onNotifications: _openNotifications,
+                ),
+                body: const MessagesPage(),
               ),
-            ],
-          ),
-          body: const MessagesPage(),
-        ),
       ),
     );
   }
@@ -299,8 +453,28 @@ class _DashboardScreenState extends State<DashboardScreen>
     );
   }
 
-  void _openDrawerDestination(SellerDestination destination) {
-    Navigator.pop(context);
+  Widget _nestedDrawer(SellerDestination selected) => CampusHubDrawer(
+    user: _screen._user,
+    sellerApproved: _screen._sellerApproved && _screen._user != null,
+    sellerStatus: _screen._sellerStatus,
+    selected: selected,
+    onSelected: (destination) {
+      Navigator.of(context).pop(); // Close nested drawer.
+      Navigator.of(context).pop(); // Leave nested page.
+      _openDrawerDestination(destination, fromNested: true);
+    },
+    onProfile: () {
+      Navigator.of(context).pop();
+      Navigator.of(context).pop();
+      _openProfileDestination();
+    },
+  );
+
+  void _openDrawerDestination(
+    SellerDestination destination, {
+    bool fromNested = false,
+  }) {
+    if (!fromNested) Navigator.pop(context);
     if (destination == SellerDestination.home) {
       _goToTab(0);
     } else if (destination == SellerDestination.overview) {
@@ -309,14 +483,15 @@ class _DashboardScreenState extends State<DashboardScreen>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => ProfileOrdersPage(
-            fromDrawer: _user != null,
-            user: _user,
+            fromDrawer: _screen._user != null,
+            user: _screen._user,
             onProfile: () {
               Navigator.pop(context);
-              _goToTab(4);
+              _openProfileDestination();
             },
             onSearch: _openSearch,
             onNotifications: _openNotifications,
+            drawer: _nestedDrawer(SellerDestination.purchases),
           ),
         ),
       );
@@ -324,29 +499,38 @@ class _DashboardScreenState extends State<DashboardScreen>
       Navigator.of(context).push(
         MaterialPageRoute<void>(
           builder: (_) => FacilityBookingHistoryScreen(
-            fromDrawer: _user != null,
-            user: _user,
+            fromDrawer: _screen._user != null,
+            user: _screen._user,
             onProfile: () {
               Navigator.pop(context);
-              _goToTab(4);
+              _openProfileDestination();
             },
             onSearch: _openSearch,
             onNotifications: _openNotifications,
+            drawer: _nestedDrawer(SellerDestination.bookings),
           ),
         ),
       );
     } else if (destination == SellerDestination.messages) {
       _openMessages();
-    } else if (destination == SellerDestination.settings && !_sellerApproved) {
-      _goToTab(4);
+    } else if (destination == SellerDestination.applyToSell) {
+      _openProfileDestination(openSellerFlow: true);
+    } else if (destination == SellerDestination.help) {
+      Navigator.of(
+        context,
+      ).push(MaterialPageRoute<void>(builder: (_) => const HelpSupportPage()));
+    } else if (destination == SellerDestination.profile ||
+        destination == SellerDestination.settings) {
+      _openProfileDestination(
+        accountSecurity: destination == SellerDestination.settings,
+      );
     } else {
       _openSellerTool(destination);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final isSeller = _sellerApproved && _user != null;
+  Widget _buildView(BuildContext context) {
+    final isSeller = _screen._sellerApproved && _screen._user != null;
     final header = Container(
       key: const ValueKey('dashboard-brand-header'),
       color: Colors.transparent,
@@ -358,33 +542,15 @@ class _DashboardScreenState extends State<DashboardScreen>
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 4, 4, 8),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: HeaderProfileButton(
-                        user: _user,
-                        outlinedAvatar: true,
-                        onDarkSurface: true,
-                        onPressed: () =>
-                            _scaffoldKey.currentState?.openDrawer(),
-                        greeting: 'Welcome Back,',
-                        actionLabel: 'Open menu',
-                        avatarKey: const ValueKey('dashboard-profile-avatar'),
-                        nameKey: const ValueKey('dashboard-profile-name'),
-                      ),
-                    ),
-                    IconButton(
-                      tooltip: 'Notifications',
-                      color: Colors.white,
-                      onPressed: _openNotifications,
-                      icon: const Icon(
-                        Iconsax.notification_copy,
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(width: 4),
-                  ],
+                padding: const EdgeInsets.only(top: 4, bottom: 8),
+                child: CampusHubHeader(
+                  user: _screen._user,
+                  onNavy: true,
+                  onMenu: _openMenu,
+                  menuAnchor: _drawerMenuAnchor,
+                  onProfile: () => _openProfileDestination(),
+                  onNotifications: _openNotifications,
+                  avatarKey: const ValueKey('dashboard-profile-avatar'),
                 ),
               ),
               Padding(
@@ -414,18 +580,27 @@ class _DashboardScreenState extends State<DashboardScreen>
         key: _scaffoldKey,
         extendBody: true,
         backgroundColor: HomeAppColors.white,
+        onDrawerChanged: (opened) {
+          if (opened &&
+              !_screen._sellerApproved &&
+              _screen._user != null &&
+              _screen._user!.userType != 'admin') {
+            unawaited(_loadUserName());
+          }
+        },
         drawer: CampusHubDrawer(
-          user: _user,
-          sellerApproved: _sellerApproved && _user != null,
-          selected: switch (_currentIndex) {
+          user: _screen._user,
+          sellerApproved: _screen._sellerApproved && _screen._user != null,
+          sellerStatus: _screen._sellerStatus,
+          selected: switch (_screen._currentIndex) {
             0 => SellerDestination.home,
-            4 => SellerDestination.settings,
+            4 => SellerDestination.profile,
             _ => null,
           },
           onSelected: _openDrawerDestination,
           onProfile: () {
             Navigator.pop(context);
-            _goToTab(4);
+            _openProfileDestination();
           },
         ),
         body: Column(
@@ -437,41 +612,43 @@ class _DashboardScreenState extends State<DashboardScreen>
                 controller: _pageController,
                 onPageChanged: (index) {
                   FocusManager.instance.primaryFocus?.unfocus();
-                  setState(() => _currentIndex = index);
+                  _screen.change(() => _screen._currentIndex = index);
                 },
                 children:
                     [
                           HomePage(
                             key: _homeKey,
-                            active: _currentIndex == 0,
-                            firstName: _firstName,
+                            active: _screen._currentIndex == 0,
+                            firstName: _screen._firstName,
                             preferredCategories:
-                                _user?.preferredCategoryIds ?? const [],
+                                _screen._user?.preferredCategoryIds ?? const [],
                             onCategory: (category) {
-                              setState(() {
-                                _preferredCategory = category;
-                                _categorySelectionRevision++;
+                              _screen.change(() {
+                                _screen._preferredCategory = category;
+                                _screen._categorySelectionRevision++;
                               });
                               _goToTab(1);
                             },
                             showPromotionalBanners: true,
                             showWelcomeGreeting: false,
-                            sellerSections: _sellerApproved && _user != null
+                            sellerSections:
+                                _screen._sellerApproved && _screen._user != null
                                 ? SellerShopCard(
                                     key: ValueKey(
-                                      'home-seller-card-${_user!.id}',
+                                      'home-seller-card-${_screen._user!.id}',
                                     ),
-                                    user: _user!,
+                                    user: _screen._user!,
                                     service: widget.sellerService,
-                                    refreshRevision: _sellerRefreshRevision,
+                                    refreshRevision:
+                                        _screen._sellerRefreshRevision,
                                     onOpen: () => _openSellerTool(
                                       SellerDestination.overview,
                                     ),
                                   )
-                                : _accessError != null
+                                : _screen._accessError != null
                                 ? TextButton(
                                     onPressed: _loadUserName,
-                                    child: Text(_accessError!),
+                                    child: Text(_screen._accessError!),
                                   )
                                 : null,
                             onMarketplace: () => _goToTab(1),
@@ -480,43 +657,49 @@ class _DashboardScreenState extends State<DashboardScreen>
                             onRefresh: _refreshHome,
                             catalog: widget.serviceCatalog,
                             loadProducts: widget.loadHomeProducts,
-                            loadRecommended: _user == null
+                            loadRecommended: _screen._user == null
                                 ? null
                                 : () => ProductService.fetchRecommendedFeed(
-                                    userId: _user!.id,
+                                    userId: _screen._user!.id,
                                   ),
                             loadFacilities: widget.loadHomeFacilities,
                             // Same rule as Marketplace "Hide my products".
-                            viewerRef: _user == null
+                            viewerRef: _screen._user == null
                                 ? null
-                                : 'mobile:${_user!.id}',
+                                : 'mobile:${_screen._user!.id}',
                             productBuilder: (product) => MarketplacePreviewCard(
                               product: product,
-                              viewerRef: _user == null
+                              viewerRef: _screen._user == null
                                   ? null
-                                  : 'mobile:${_user!.id}',
+                                  : 'mobile:${_screen._user!.id}',
                             ),
                           ),
                           _MarketplacePage(
-                            viewerRef: _user == null
+                            active: _screen._currentIndex == 1,
+                            viewerRef: _screen._user == null
                                 ? null
-                                : 'mobile:${_user!.id}',
-                            initialCategory: _preferredCategory,
-                            selectionRevision: _categorySelectionRevision,
+                                : 'mobile:${_screen._user!.id}',
+                            initialCategory: _screen._preferredCategory,
+                            selectionRevision:
+                                _screen._categorySelectionRevision,
                           ),
                           ServicesPage(catalog: widget.serviceCatalog),
                           const FacilitiesPage(),
                           ProfilePage(
                             transparentBackground: true,
-                            active: _currentIndex == 4,
+                            active: _screen._currentIndex == 4,
+                            initialSection: _screen._profileInitialSection,
+                            openSellerFlow: _screen._profileOpenSellerFlow,
+                            sectionRequest: _screen._profileSectionRequest,
+                            sellerService: widget.sellerService,
                             onHome: () => _goToTab(0),
                             onMarketplace: () => _goToTab(1),
                             onMessages: _openMessages,
                             onNotifications: _openNotifications,
                             onSellerAccessChanged: _loadUserName,
                             onUserChanged: (user) {
-                              if (mounted && user.id == _user?.id) {
-                                setState(() => _user = user);
+                              if (mounted && user.id == _screen._user?.id) {
+                                _screen.change(() => _screen._user = user);
                               }
                             },
                           ),
@@ -535,8 +718,13 @@ class _DashboardScreenState extends State<DashboardScreen>
           ],
         ),
         bottomNavigationBar: FloatingBottomNavbar(
-          currentIndex: _currentIndex,
-          onTap: _goToTab,
+          currentIndex: _screen._currentIndex,
+          onTap: (index) {
+            if (index == 4 && _screen._profileOpenSellerFlow) {
+              _screen.change(() => _screen._profileOpenSellerFlow = false);
+            }
+            _goToTab(index);
+          },
           onCenterActionTap: isSeller ? _openAddProduct : null,
         ),
       ),
@@ -563,10 +751,12 @@ class _NavyHeaderBackground extends StatelessWidget {
 
 class _MarketplacePage extends StatefulWidget {
   const _MarketplacePage({
+    this.active = true,
     this.initialCategory,
     this.selectionRevision = 0,
     this.viewerRef,
   });
+  final bool active;
   final String? initialCategory;
   final int selectionRevision;
   final String? viewerRef;
@@ -575,49 +765,68 @@ class _MarketplacePage extends StatefulWidget {
   State<_MarketplacePage> createState() => _MarketplacePageState();
 }
 
-class _MarketplacePageState extends State<_MarketplacePage> {
+class _MarketplacePageState extends State<_MarketplacePage>
+    with WidgetsBindingObserver {
+  late final _MarketplacePageController _screen = _MarketplacePageController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<_MarketplacePageController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
+  Timer? _productPoll;
+  final ScrollController _scrollController = ScrollController();
+
   @override
   void didUpdateWidget(covariant _MarketplacePage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active) {
+      // Leaving Marketplace: next visit starts clean (category, price, sort, toggles).
+      _screen.change(() => _screen._filters = const MarketplaceFilterState());
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+    }
     if (widget.selectionRevision != oldWidget.selectionRevision &&
         widget.initialCategory != null) {
       // Home -> Marketplace category shortcut: keep sort, price and toggles,
       // replace only the category selection.
-      _filters = _filters.withSingleCategory(
+      _screen._filters = _screen._filters.withSingleCategory(
         ProductItem.canonicalCategory(widget.initialCategory!),
       );
     }
+    if (!oldWidget.active && widget.active) {
+      unawaited(_quietRefreshProducts());
+    }
   }
-
-  bool _isLoading = true;
-  String? _error;
-  List<ProductItem> _products = const [];
-  MarketplaceFilterState _filters = MarketplaceFilterState.defaults;
-
-  List<ProductCategory> _categoryEntries = ProductService.fallbackCategories;
 
   List<String> get _categories => [
     'All',
-    ..._categoryEntries.map((category) => category.name),
+    ..._screen._categoryEntries.map((category) => category.name),
   ];
 
   Future<void> _fetchCategories() async {
     final categories = await ProductService.fetchCategories();
-    if (mounted) setState(() => _categoryEntries = categories);
+    if (mounted) _screen.change(() => _screen._categoryEntries = categories);
   }
 
   Future<void> _openCategoryFilter() async {
     final applied = await showMarketplaceFilterSheet(
       context,
-      initial: _filters,
+      initial: _screen._filters,
       categories: _categories,
     );
     if (applied == null || !mounted) return;
-    setState(() => _filters = applied);
+    _screen.change(() => _screen._filters = applied);
   }
 
   List<ProductItem> get _filteredCategoryProducts =>
-      _filters.apply(_products, viewerRef: widget.viewerRef);
+      _screen._filters.apply(_screen._products, viewerRef: widget.viewerRef);
 
   IconData _getCategoryIcon(String category) {
     switch (category.toLowerCase()) {
@@ -637,8 +846,6 @@ class _MarketplacePageState extends State<_MarketplacePage> {
         return Icons.breakfast_dining_rounded;
       case 'school supplies':
         return Icons.backpack_outlined;
-      case 'gadgets':
-        return Icons.devices_rounded;
       case 'clothing and merch':
         return Icons.checkroom_rounded;
       case 'accessories':
@@ -663,61 +870,104 @@ class _MarketplacePageState extends State<_MarketplacePage> {
 
   Widget _buildCategoryCards() => MarketplaceCategoryBar(
     categories: _categories,
-    selected: {for (final c in _filters.categories) c.toLowerCase()},
+    selected: {for (final c in _screen._filters.categories) c.toLowerCase()},
     iconFor: _getCategoryIcon,
-    onSelected: (category) =>
-        setState(() => _filters = _filters.selectOrClearCategory(category)),
-    filterActive: !_filters.isDefault,
+    onSelected: (category) => _screen.change(
+      () => _screen._filters = _screen._filters.selectOrClearCategory(category),
+    ),
+    filterActive: !_screen._filters.isDefault,
     onFilter: _openCategoryFilter,
   );
 
   @override
   void initState() {
     super.initState();
-    _filters = MarketplaceFilterState.defaults.withSingleCategory(
+    _screen._filters = MarketplaceFilterState.defaults.withSingleCategory(
       ProductItem.canonicalCategory(widget.initialCategory ?? 'All'),
     );
     unawaited(_fetchCategories());
     _fetchApprovedProducts();
+    WidgetsBinding.instance.addObserver(this);
+    _productPoll = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _quietRefreshProducts(),
+    );
+  }
+
+  @override
+  void dispose() {
+    _screen.onDelete();
+    WidgetsBinding.instance.removeObserver(this);
+    _productPoll?.cancel();
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _quietRefreshProducts();
   }
 
   Future<void> _fetchApprovedProducts() async {
     if (!mounted) return;
-    setState(() {
-      _isLoading = true;
-      _error = null;
+    _screen.change(() {
+      _screen._isLoading = true;
+      _screen._error = null;
     });
     try {
-      final products = await ProductService.fetchApproved();
+      final products = await ProductService.fetchApproved(
+        includeOutOfStock: true,
+      );
       if (!mounted) return;
-      setState(() => _products = products);
+      _screen._productSignature = ProductItem.listSignature(products);
+      _screen.change(() => _screen._products = products);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _error = ProductService.connectionMessage);
+      _screen.change(() => _screen._error = ProductService.connectionMessage);
     } finally {
-      if (mounted) setState(() => _isLoading = false);
+      if (mounted) _screen.change(() => _screen._isLoading = false);
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Future<void> _quietRefreshProducts() async {
+    if (!mounted ||
+        _screen._quietLoading ||
+        _screen._isLoading ||
+        !widget.active) {
+      return;
+    }
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    _screen._quietLoading = true;
+    try {
+      final products = await ProductService.fetchApproved(
+        includeOutOfStock: true,
+      );
+      if (!mounted) return;
+      final signature = ProductItem.listSignature(products);
+      if (signature == _screen._productSignature) return;
+      _screen._productSignature = signature;
+      _screen.change(() => _screen._products = products);
+    } catch (_) {
+      // Offline or server busy: keep the current list.
+    } finally {
+      _screen._quietLoading = false;
+    }
+  }
+
+  Widget _buildView(BuildContext context) {
     final filteredCategoryProducts = _filteredCategoryProducts;
-    final selectedCategories = _filters.categories;
+    final selectedCategories = _screen._filters.categories;
     final heading = selectedCategories.isEmpty
         ? 'Products'
         : selectedCategories.join(', ');
-    final onlyCategoryFiltered = _filters
-        .copyWith(categories: const <String>{})
-        .isDefault;
-    final emptyMessage = !onlyCategoryFiltered
-        ? 'No products match your filters.'
-        : selectedCategories.isEmpty
-        ? 'No products found.'
-        : 'No products found in $heading.';
 
     return RefreshIndicator(
+      color: RefreshIndicatorColors.foreground,
+      backgroundColor: RefreshIndicatorColors.background,
       onRefresh: _fetchApprovedProducts,
       child: ListView(
+        controller: _scrollController,
         scrollCacheExtent: const ScrollCacheExtent.pixels(700),
         padding: EdgeInsets.fromLTRB(
           16,
@@ -746,41 +996,87 @@ class _MarketplacePageState extends State<_MarketplacePage> {
             ],
           ),
           const SizedBox(height: 12),
-          _buildProductsSection(
-            products: filteredCategoryProducts,
-            emptyMessage: emptyMessage,
-          ),
+          _buildProductsSection(products: filteredCategoryProducts),
         ],
       ),
     );
   }
 
-  Widget _buildProductsSection({
-    required List<ProductItem> products,
-    required String emptyMessage,
-  }) {
-    if (_isLoading) {
+  Widget _buildProductsSection({required List<ProductItem> products}) {
+    if (_screen._isLoading) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 28),
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (_error != null) {
+    if (_screen._error != null) {
       return _ProductsMessageCard(
         icon: Icons.cloud_off_outlined,
         title: 'Unable to load products',
-        message: _error!,
+        message: _screen._error!,
         actionLabel: 'Retry',
         onAction: _fetchApprovedProducts,
       );
     }
     if (products.isEmpty) {
+      final filters = _screen._filters;
+      final categories = filters.categories;
+      final onlyCategoryFiltered = filters
+          .copyWith(categories: const <String>{})
+          .isDefault;
+
+      // a) Other filters (price, sort, toggles) hide everything.
+      if (!onlyCategoryFiltered) {
+        return _ProductsMessageCard(
+          icon: LucideIcons.packageSearch,
+          title: 'No matches',
+          message:
+              'No products fit your filters. Try a wider price range or fewer filters.',
+          actionLabel: 'Clear Filters',
+          onAction: () => _screen.change(
+            () => _screen._filters = MarketplaceFilterState.defaults,
+          ),
+        );
+      }
+      // b) A category with nothing listed.
+      if (categories.isNotEmpty) {
+        final label = categories.length == 1
+            ? categories.first.toLowerCase()
+            : 'products in these categories';
+        return _ProductsMessageCard(
+          icon: LucideIcons.packageSearch,
+          title: categories.length == 1 ? 'No $label yet' : 'Nothing here yet',
+          message:
+              "Sellers haven't listed any $label. Check back soon or browse other categories.",
+          actionLabel: 'Browse All',
+          onAction: () => _screen.change(
+            () => _screen._filters = filters.copyWith(
+              categories: const <String>{},
+            ),
+          ),
+        );
+      }
+      // c) Whole marketplace empty (own products may be hidden).
+      final ownHidden =
+          filters.hideOwnProducts &&
+          widget.viewerRef != null &&
+          _screen._products.any((p) => p.sellerRef == widget.viewerRef);
       return _ProductsMessageCard(
-        icon: Iconsax.bag_2_copy,
+        icon: LucideIcons.packageSearch,
         title: 'No products yet',
-        message: emptyMessage,
+        message: ownHidden
+            ? 'The marketplace is still empty. Your own listings are hidden here.'
+            : 'The marketplace is still empty. New products will show up here.',
         actionLabel: 'Refresh',
         onAction: _fetchApprovedProducts,
+        secondaryLabel: ownHidden ? 'Show My Products' : null,
+        onSecondary: ownHidden
+            ? () => _screen.change(
+                () => _screen._filters = filters.copyWith(
+                  hideOwnProducts: false,
+                ),
+              )
+            : null,
       );
     }
     return _ProductGrid(products: products, viewerRef: widget.viewerRef);
@@ -794,6 +1090,8 @@ class _ProductsMessageCard extends StatelessWidget {
     required this.message,
     required this.actionLabel,
     required this.onAction,
+    this.secondaryLabel,
+    this.onSecondary,
   });
 
   final IconData icon;
@@ -801,41 +1099,93 @@ class _ProductsMessageCard extends StatelessWidget {
   final String message;
   final String actionLabel;
   final VoidCallback onAction;
+  final String? secondaryLabel;
+  final VoidCallback? onSecondary;
+
+  static const _navy = DashboardScreen.primaryNavy;
 
   @override
   Widget build(BuildContext context) {
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+    );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      key: const ValueKey('marketplace-empty-state'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 24, 18, 20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: DashboardScreen.borderBlue),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         children: [
-          Icon(icon, color: DashboardScreen.primaryNavy, size: 34),
-          const SizedBox(height: 10),
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF0F8),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(icon, color: _navy, size: 30),
+          ),
+          const SizedBox(height: 12),
           Text(
             title,
+            textAlign: TextAlign.center,
             style: const TextStyle(
-              color: DashboardScreen.primaryNavy,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
+              color: _navy,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.black54, fontSize: 12),
-          ),
-          const SizedBox(height: 12),
-          OutlinedButton(
-            onPressed: onAction,
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 260),
             child: Text(
-              actionLabel,
-              style: const TextStyle(fontWeight: FontWeight.w800),
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xFF17172A),
+                fontSize: 13,
+                height: 1.45,
+              ),
             ),
+          ),
+          const SizedBox(height: 14),
+          Wrap(
+            alignment: WrapAlignment.center,
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              if (secondaryLabel != null && onSecondary != null)
+                OutlinedButton(
+                  onPressed: onSecondary,
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: _navy,
+                    side: const BorderSide(color: _navy),
+                    shape: buttonShape,
+                    minimumSize: const Size(0, 40),
+                  ),
+                  child: Text(
+                    secondaryLabel!,
+                    style: const TextStyle(fontWeight: FontWeight.w600),
+                  ),
+                ),
+              FilledButton(
+                onPressed: onAction,
+                style: FilledButton.styleFrom(
+                  backgroundColor: _navy,
+                  foregroundColor: Colors.white,
+                  shape: buttonShape,
+                  minimumSize: const Size(0, 40),
+                ),
+                child: Text(
+                  actionLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
         ],
       ),
@@ -850,357 +1200,33 @@ class _ProductGrid extends StatelessWidget {
   final String? viewerRef;
 
   @override
-  Widget build(BuildContext context) {
-    return GridView.builder(
-      shrinkWrap: true,
-      physics: const NeverScrollableScrollPhysics(),
-      itemCount: products.length,
-      gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
-        crossAxisCount: 2,
-        mainAxisSpacing: 14,
-        crossAxisSpacing: 14,
-        childAspectRatio: 0.68,
-      ),
-      itemBuilder: (context, index) {
-        return _LargeProductCard(
-          product: products[index],
-          viewerRef: viewerRef,
-        );
-      },
-    );
-  }
-}
-
-class _LargeProductCard extends StatefulWidget {
-  const _LargeProductCard({required this.product, this.viewerRef});
-
-  final ProductItem product;
-  final String? viewerRef;
-
-  @override
-  State<_LargeProductCard> createState() => _LargeProductCardState();
-}
-
-class _LargeProductCardState extends State<_LargeProductCard> {
-  ProductItem get product => widget.product;
-
-  bool get _isOwn =>
-      widget.viewerRef != null && product.sellerRef == widget.viewerRef;
-
-  String get _favoriteKey =>
-      favoriteKeyForProduct(id: product.id, name: product.name);
-
-  @override
-  void initState() {
-    super.initState();
-    FavoriteService.instance.load();
-  }
-
-  Future<void> _toggleFavorite() =>
-      FavoriteService.instance.toggle(_favoriteKey);
-
-  Future<void> _openDetails(BuildContext context) async {
-    final user = await SessionService.loadUser();
-    if (product.id != null && user != null) {
-      await ProductService.trackInteraction(
-        userId: user.id,
-        productId: product.id!,
-        interactionType: 'view',
-      );
-    }
-
-    if (!context.mounted) return;
-    await Navigator.of(context).push(
-      MaterialPageRoute(
-        builder: (_) => ProductDetailsScreen(
-          id: product.id,
-          userId: user?.id,
-          sellerId: product.sellerId,
-          sellerRef: product.sellerRef,
-          name: product.name,
-          priceLabel: product.price,
-          imageUrl: product.imageUrl,
-          images: product.images,
-          category: product.category,
-          seller: product.seller,
-          sellerPhotoUrl: product.sellerPhotoUrl,
-          sellerContact: product.sellerContact,
-          stock: product.stock,
-          description: product.description,
-          expiryDate: product.expiryDate,
-          inventoryStatus: product.inventoryStatus,
-          inventoryStatusLabel: product.inventoryStatusLabel,
-          isPurchasable: product.isPurchasable,
-          soldCount: product.soldCount,
-          rating: product.rating,
-          reviewsCount: product.reviewsCount,
-          submittedAt: product.submittedAt,
-          customization: product.customization,
+  Widget build(BuildContext context) => LayoutBuilder(
+    builder: (context, constraints) {
+      final width = (constraints.maxWidth - 14) / 2;
+      final scaler = MediaQuery.textScalerOf(context);
+      final extent = products.fold<double>(0, (height, product) {
+        final next = ProductCard.gridExtent(width, scaler, product);
+        return next > height ? next : height;
+      });
+      return GridView.builder(
+        shrinkWrap: true,
+        physics: const NeverScrollableScrollPhysics(),
+        itemCount: products.length,
+        gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 14,
+          mainAxisExtent: extent,
         ),
-      ),
-    );
-  }
-
-  Future<void> _handleQuickAdd() async {
-    if (_isOwn) return;
-    if (!product.isPurchasable) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(
-          content: Text('This product is unavailable.'),
-          duration: Duration(seconds: 1),
+        itemBuilder: (context, index) => Align(
+          alignment: Alignment.topCenter,
+          child: ProductCard(
+            product: products[index],
+            viewerRef: viewerRef,
+            onOpen: () => openMarketplaceProduct(context, products[index]),
+          ),
         ),
       );
-      return;
-    }
-
-    await CartService.instance.quickAdd(context: context, product: product);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final isHot = product.soldCount > 0;
-    final badgeLabel = isHot ? 'Hot' : 'New';
-
-    return RepaintBoundary(
-      child: Container(
-        decoration: BoxDecoration(
-          color: MarketplaceColors.cardSurface,
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
-          boxShadow: [
-            BoxShadow(
-              color: const Color(0xFF1A1851).withValues(alpha: 0.05),
-              blurRadius: 14,
-              offset: const Offset(0, 4),
-            ),
-          ],
-        ),
-        foregroundDecoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(18),
-          border: Border.all(color: const Color(0xFFCBD5E1), width: 1.2),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: GestureDetector(
-                onTap: () => _openDetails(context),
-                behavior: HitTestBehavior.opaque,
-                child: ClipRRect(
-                  borderRadius: const BorderRadius.vertical(
-                    top: Radius.circular(17),
-                  ),
-                  child: Container(
-                    color: MarketplaceColors.imageSurface,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(12, 12, 12, 12),
-                          child: ProductImage(
-                            imageUrl: product.imageUrl,
-                            fallbackIcon: product.icon,
-                            fit: BoxFit.contain,
-                          ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          left: 8,
-                          child: Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 7,
-                              vertical: 3,
-                            ),
-                            decoration: BoxDecoration(
-                              color: isHot
-                                  ? const Color(0xFFFCB315)
-                                  : const Color(0xFF1A1851),
-                              borderRadius: BorderRadius.circular(8),
-                            ),
-                            child: Text(
-                              badgeLabel,
-                              style: TextStyle(
-                                color: isHot
-                                    ? const Color(0xFF1A1851)
-                                    : Colors.white,
-                                fontSize: 9,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: 0.2,
-                              ),
-                            ),
-                          ),
-                        ),
-                        Positioned(
-                          top: 8,
-                          right: 8,
-                          child: ListenableBuilder(
-                            listenable: FavoriteService.instance,
-                            builder: (context, _) {
-                              final isFav = FavoriteService.instance.isFavorite(
-                                _favoriteKey,
-                              );
-                              return Material(
-                                color: Colors.white.withValues(alpha: 0.9),
-                                shape: const CircleBorder(),
-                                elevation: 0.5,
-                                child: InkWell(
-                                  customBorder: const CircleBorder(),
-                                  onTap: _toggleFavorite,
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(6),
-                                    child: Icon(
-                                      isFav
-                                          ? Icons.favorite
-                                          : Icons.favorite_border,
-                                      size: 16,
-                                      color: const Color(0xFF1A1851),
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            GestureDetector(
-              onTap: () => _openDetails(context),
-              behavior: HitTestBehavior.opaque,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    // Own product: the chip replaces the seller name.
-                    if (_isOwn)
-                      OwnProductChip(key: ValueKey('product-own-${product.id}'))
-                    else
-                      Text(
-                        product.seller.trim().isNotEmpty
-                            ? product.seller.trim()
-                            : 'Campus Marketplace',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: HomeAppColors.ink,
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    const SizedBox(height: 2),
-                    Text(
-                      product.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF1A1851),
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    if (product.category.isNotEmpty) ...[
-                      const SizedBox(height: 2),
-                      Text(
-                        product.category,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF94A3B8),
-                          fontSize: 11,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ],
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(12, 4, 12, 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  Expanded(
-                    child: GestureDetector(
-                      onTap: () => _openDetails(context),
-                      behavior: HitTestBehavior.opaque,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            product.price,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF1A1851),
-                              fontSize: 15,
-                              fontWeight: FontWeight.w800,
-                            ),
-                          ),
-                          if (product.hasReviews) ...[
-                            const SizedBox(height: 3),
-                            Row(
-                              children: [
-                                for (int i = 1; i <= 5; i++)
-                                  Icon(
-                                    i <= (product.rating ?? 0).floor()
-                                        ? Icons.star
-                                        : (i - (product.rating ?? 0) < 1 &&
-                                                  (product.rating ?? 0) -
-                                                          (product.rating ?? 0)
-                                                              .floor() >=
-                                                      0.3
-                                              ? Icons.star_half
-                                              : Icons.star_border),
-                                    size: 12,
-                                    color: const Color(0xFFFCB315),
-                                  ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  '(${product.reviewsCount})',
-                                  style: const TextStyle(
-                                    fontSize: 10,
-                                    color: Color(0xFF94A3B8),
-                                    fontWeight: FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
-                  // Own products show the chip above instead of a cart button.
-                  if (!_isOwn)
-                    Material(
-                      color: const Color(0xFF1A1851),
-                      borderRadius: BorderRadius.circular(10),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: _handleQuickAdd,
-                        child: const Padding(
-                          padding: EdgeInsets.all(7),
-                          child: Icon(
-                            Iconsax.bag_2_copy,
-                            color: Colors.white,
-                            size: 17,
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
+    },
+  );
 }

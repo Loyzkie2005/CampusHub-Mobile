@@ -22,7 +22,8 @@ class ChatMessage {
   final String? clientKey;
 
   bool get isLocalPending =>
-      deliveryStatus == ChatDeliveryStatus.sending || (clientKey != null && id <= 0);
+      deliveryStatus == ChatDeliveryStatus.sending ||
+      (clientKey != null && id <= 0);
 
   factory ChatMessage.fromJson(Map<String, dynamic> json) {
     return ChatMessage(

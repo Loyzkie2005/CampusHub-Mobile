@@ -14,7 +14,7 @@ void main() {
 
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
-  test('public category API keeps the ten ordered names and expiry flags', () async {
+  test('public category API keeps the nine ordered names and expiry flags', () async {
     final rows = ProductService.fallbackCategories
         .map((c) => {'name': c.name, 'perishable': c.perishable})
         .toList();
@@ -29,7 +29,7 @@ void main() {
     expect(result.map((c) => c.name).toList(), [
       'Meals', 'Snacks', 'Desserts', 'Beverages', 'School Supplies',
       'Books and Reviewers', 'Clothing and Merch', 'Accessories',
-      'Gadgets', 'Others',
+      'Others',
     ]);
     for (final category in result) {
       expect(
@@ -46,11 +46,12 @@ void main() {
       client: client,
       baseUrls: ['https://categories.example'],
     );
-    expect(result.length, 10);
+    expect(result.length, 9);
     expect(ProductItem.isPerishableCategory('Rice Meals'), isTrue);
     expect(ProductItem.isPerishableCategory('Breakfast'), isTrue);
     expect(ProductItem.isPerishableCategory('Clothing'), isFalse);
-    expect(ProductItem.isPerishableCategory('Gadgets'), isFalse);
+    // Legacy "Electronics" maps to Others now that Gadgets is removed.
+    expect(ProductItem.canonicalCategory('Electronics'), 'Others');
     final product = ProductItem.fromJson({
       'name': 'Legacy rice', 'price': 40, 'category': 'Rice Meals', 'stock': 4,
     });
@@ -58,7 +59,7 @@ void main() {
     client.close();
   });
 
-  testWidgets('Add Product category menu offers all ten including unused names',
+  testWidgets('Add Product category menu offers all nine including unused names',
       (tester) async {
     tester.view.physicalSize = const Size(390, 844);
     tester.view.devicePixelRatio = 1;
@@ -71,9 +72,9 @@ void main() {
     await tester.ensureVisible(field);
     await tester.tap(field);
     await tester.pumpAndSettle();
-    expect(find.byType(MenuItemButton), findsNWidgets(10));
+    expect(find.byType(MenuItemButton), findsNWidgets(9));
     expect(find.text('Books and Reviewers'), findsWidgets);
-    expect(find.text('Gadgets'), findsWidgets);
+    expect(find.text('Gadgets'), findsNothing);
     expect(find.text('Others'), findsWidgets);
   });
 }

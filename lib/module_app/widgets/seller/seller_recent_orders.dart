@@ -3,6 +3,10 @@ import 'package:flutter/material.dart';
 import '../home/home_preview_cards.dart';
 import '../profile/profile_widgets.dart';
 import '../product_image.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/seller_recent_orders_controllers.dart';
 
 /// Renders up to five supplied owner-scoped order previews.
 class SellerRecentOrders extends StatefulWidget {
@@ -24,9 +28,21 @@ class SellerRecentOrders extends StatefulWidget {
 }
 
 class _SellerRecentOrdersState extends State<SellerRecentOrders> {
+  late final SellerRecentOrdersController _screen =
+      SellerRecentOrdersController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<SellerRecentOrdersController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   static const _indicatorGold = Color(0xFFFCB315);
   final _controller = PageController();
-  int _page = 0;
+
   List<Map<String, dynamic>> get _rows => widget.orders.take(5).toList();
 
   @override
@@ -35,12 +51,12 @@ class _SellerRecentOrdersState extends State<SellerRecentOrders> {
     // Keep the selected order when a refreshed snapshot changes the list.
     final old = oldWidget.orders.take(5).toList();
     final selectedId = old.isNotEmpty
-        ? old[_page.clamp(0, old.length - 1)]['id']
+        ? old[_screen._page.clamp(0, old.length - 1)]['id']
         : null;
     final index = _rows.indexWhere((row) => row['id'] == selectedId);
     final next = index >= 0 ? index : 0;
-    if (next != _page) {
-      _page = next;
+    if (next != _screen._page) {
+      _screen._page = next;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _controller.hasClients) _controller.jumpToPage(next);
       });
@@ -49,6 +65,7 @@ class _SellerRecentOrdersState extends State<SellerRecentOrders> {
 
   @override
   void dispose() {
+    _screen.onDelete();
     _controller.dispose();
     super.dispose();
   }
@@ -440,8 +457,7 @@ class _SellerRecentOrdersState extends State<SellerRecentOrders> {
     ],
   );
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final rows = _rows;
     if (rows.isEmpty) {
       return Padding(
@@ -488,7 +504,8 @@ class _SellerRecentOrdersState extends State<SellerRecentOrders> {
                   controller: _controller,
                   allowImplicitScrolling: true,
                   itemCount: rows.length,
-                  onPageChanged: (page) => setState(() => _page = page),
+                  onPageChanged: (page) =>
+                      _screen.change(() => _screen._page = page),
                   itemBuilder: (context, index) {
                     final row = rows[index];
                     return Semantics(
@@ -601,7 +618,7 @@ class _SellerRecentOrdersState extends State<SellerRecentOrders> {
                   children: [
                     for (var i = 0; i < rows.length; i++)
                       Semantics(
-                        selected: i == _page,
+                        selected: i == _screen._page,
                         button: true,
                         label: 'Show recent order ${i + 1} of ${rows.length}',
                         child: SizedBox(
@@ -619,14 +636,14 @@ class _SellerRecentOrdersState extends State<SellerRecentOrders> {
                             ),
                             icon: Container(
                               key: ValueKey('recent-order-dot-$i'),
-                              width: i == _page ? 9 : 7,
-                              height: i == _page ? 9 : 7,
+                              width: i == _screen._page ? 9 : 7,
+                              height: i == _screen._page ? 9 : 7,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: i == _page
+                                color: i == _screen._page
                                     ? _indicatorGold
                                     : HomeAppColors.border,
-                                border: i == _page
+                                border: i == _screen._page
                                     ? Border.all(color: HomeAppColors.navy)
                                     : null,
                               ),

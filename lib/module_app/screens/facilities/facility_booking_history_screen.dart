@@ -1,9 +1,14 @@
+import '../../theme/refresh_indicator_colors.dart';
 import 'package:flutter/material.dart';
 import '../../services/facility_booking_service.dart';
 import '../../services/auth_service.dart';
 import '../../widgets/facilities/booking_widgets.dart';
 import '../../widgets/navigation/drawer_page_scaffold.dart';
 import 'facility_booking_status_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/facility_booking_history_screen_controllers.dart';
 
 class FacilityBookingHistoryScreen extends StatefulWidget {
   const FacilityBookingHistoryScreen({
@@ -14,11 +19,13 @@ class FacilityBookingHistoryScreen extends StatefulWidget {
     this.onProfile,
     this.onSearch,
     this.onNotifications,
+    this.drawer,
   });
   final FacilityBookingService service;
   final bool fromDrawer;
   final AuthUser? user;
   final VoidCallback? onProfile, onSearch, onNotifications;
+  final Widget? drawer;
   @override
   State<FacilityBookingHistoryScreen> createState() =>
       _FacilityBookingHistoryScreenState();
@@ -27,16 +34,28 @@ class FacilityBookingHistoryScreen extends StatefulWidget {
 class _FacilityBookingHistoryScreenState
     extends State<FacilityBookingHistoryScreen>
     with WidgetsBindingObserver {
-  late Future<Map<String, dynamic>> _future;
+  late final FacilityBookingHistoryScreenController _screen =
+      FacilityBookingHistoryScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<FacilityBookingHistoryScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _future = widget.service.request('bookings/');
+    _screen._future = widget.service.request('bookings/');
   }
 
   @override
   void dispose() {
+    _screen.onDelete();
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -50,24 +69,23 @@ class _FacilityBookingHistoryScreenState
   }
 
   Future<void> _refresh() async {
-    setState(() {
-      _future = widget.service.request('bookings/');
+    _screen.change(() {
+      _screen._future = widget.service.request('bookings/');
     });
     try {
-      await _future;
+      await _screen._future;
     } catch (_) {
       // FutureBuilder presents the retry state.
     }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final fromDrawer = widget.fromDrawer && widget.user != null;
     final content = BookingScaffold(
       embedded: fromDrawer,
       title: 'My Bookings',
       child: FutureBuilder<Map<String, dynamic>>(
-        future: _future,
+        future: _screen._future,
         builder: (context, snapshot) {
           if (snapshot.connectionState != ConnectionState.done) {
             return const Center(child: CircularProgressIndicator());
@@ -93,6 +111,8 @@ class _FacilityBookingHistoryScreenState
           }
           final bookings = (snapshot.data?['bookings'] ?? []) as List;
           return RefreshIndicator(
+            color: RefreshIndicatorColors.foreground,
+            backgroundColor: RefreshIndicatorColors.background,
             onRefresh: _refresh,
             child: ListView(
               physics: const AlwaysScrollableScrollPhysics(),
@@ -191,6 +211,7 @@ class _FacilityBookingHistoryScreenState
       onProfile: widget.onProfile,
       onSearch: widget.onSearch,
       onNotifications: widget.onNotifications,
+      drawer: widget.drawer,
       body: content,
     );
   }

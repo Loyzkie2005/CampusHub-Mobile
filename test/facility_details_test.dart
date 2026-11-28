@@ -955,6 +955,36 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('terms section renders General Rules then Facility Terms and Policy basis', (tester) async {
+    await show(
+      tester,
+      data: {
+        ...detailFixture(),
+        'general_rules': [
+          'Follow campus safety rules at all times.',
+          'Start and end within approved schedule.',
+        ],
+        'terms_conditions': 'Non-marking court shoes required.',
+        'policy_basis': 'BOR Res. No. 172, s. 2025',
+      },
+    );
+    await tester.pumpAndSettle();
+    await scrollTo(tester, find.byKey(const ValueKey('facility-rules-card')));
+    expect(find.text('General Rules'), findsOneWidget);
+    expect(find.text('Facility Terms'), findsOneWidget);
+    expect(find.text('• Follow campus safety rules at all times.'), findsOneWidget);
+    expect(find.text('Non-marking court shoes required.'), findsOneWidget);
+    expect(find.text('Policy basis: BOR Res. No. 172, s. 2025'), findsOneWidget);
+    expect(
+      tester.getRect(find.text('General Rules')).top,
+      lessThan(tester.getRect(find.text('Facility Terms')).top),
+    );
+    expect(
+      tester.getRect(find.text('Facility Terms')).top,
+      lessThan(tester.getRect(find.text('Policy basis: BOR Res. No. 172, s. 2025')).top),
+    );
+  });
+
   testWidgets('slot requests start only in the existing booking workflow', (
     tester,
   ) async {

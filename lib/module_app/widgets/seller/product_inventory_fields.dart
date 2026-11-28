@@ -5,6 +5,10 @@ import '../../theme/app_typography.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import 'product_expiry_field.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/product_inventory_fields_controllers.dart';
 
 /// Scoped to Add Product; other CampusHub screens keep their current theme.
 abstract class ProductFormStyle {
@@ -12,7 +16,8 @@ abstract class ProductFormStyle {
   static const gold = Color(0xFFFCB315);
   static const border = Color(0xFFE8EAF0);
   static const selectedSurface = Color(0xFFF7F8FC);
-  static const muted = Color(0xFF17172A);
+  static const ink = Color(0xFF17172A);
+  static const muted = ink;
   static const placeholder = Color(0xFF5A5B6E);
   static const error = Color(0xFFB91C1C);
   static const radius = 12.0;
@@ -116,7 +121,7 @@ class ProductInventoryInfo extends StatefulWidget {
     super.key,
     this.id = 'batch-inventory-info',
     this.contentKey = 'batch-tooltip-content',
-    this.title = 'Batch Tracking',
+    this.title = 'Track by restock date',
     this.message = explanation,
     this.alignment = AlignmentDirectional.centerStart,
   });
@@ -125,7 +130,8 @@ class ProductInventoryInfo extends StatefulWidget {
   final AlignmentGeometry alignment;
 
   static const explanation =
-      'Keep track of your stock each time you add new items. Older stock is sold first.';
+      'Example: You fry 20 turon in the morning and 15 more in the afternoon. '
+      'CampusHub sells the morning batch first and reminds you before each batch expires.';
   static const standardExplanation =
       'Enter the total number of items you have available.';
   static const lowStockExplanation =
@@ -216,40 +222,84 @@ class _ProductInventoryInfoState extends State<ProductInventoryInfo> {
   );
 }
 
-class ProductInventorySelector extends StatelessWidget {
+class ProductInventorySelector extends StatefulWidget {
   const ProductInventorySelector({
     super.key,
     required this.value,
     required this.onChanged,
+    this.allowRestockTracking = true,
   });
 
   final String value;
   final ValueChanged<String>? onChanged;
 
+  /// Only food/drinks (perishable categories) can track stock by restock date.
+  final bool allowRestockTracking;
+
+  static const restockTitle = 'Track by restock date';
+  static const restockDescription =
+      'Do you restock the same food on different days? Each batch keeps its '
+      'own expiry date, and the oldest sells first.';
+  static const standardDescription =
+      'Enter the number of items available for sale.';
+
   @override
-  Widget build(BuildContext context) {
+  State<ProductInventorySelector> createState() =>
+      _ProductInventorySelectorState();
+}
+
+class _ProductInventorySelectorState extends State<ProductInventorySelector> {
+  late final ProductInventorySelectorController _screen =
+      ProductInventorySelectorController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<ProductInventorySelectorController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
+  @override
+  void didUpdateWidget(covariant ProductInventorySelector oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.value == 'fifo') _screen._showMore = true;
+  }
+
+  Widget _buildView(BuildContext context) {
+    final showRestock = widget.allowRestockTracking && _screen._showMore;
+    final methods = ['simple', if (showRestock) 'fifo'];
     return RadioGroup<String>(
-      groupValue: value,
+      groupValue: widget.value,
       onChanged: (value) {
-        if (value != null) onChanged?.call(value);
+        if (value != null) widget.onChanged?.call(value);
       },
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          for (final method in ['simple', 'fifo']) ...[
+          for (final method in methods) ...[
             Material(
               color: Colors.white,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(ProductFormStyle.radius),
                 side: BorderSide(
-                  color: value == method
+                  color: widget.value == method
                       ? ProductFormStyle.navy
                       : ProductFormStyle.border,
-                  width: value == method ? 1.5 : 1,
+                  width: widget.value == method ? 1.5 : 1,
                 ),
               ),
               child: InkWell(
                 key: ValueKey('inventory-$method'),
-                onTap: onChanged == null ? null : () => onChanged!(method),
+                onTap: widget.onChanged == null
+                    ? null
+                    : () => widget.onChanged!(method),
                 excludeFromSemantics: true,
                 borderRadius: BorderRadius.circular(ProductFormStyle.radius),
                 child: Padding(
@@ -259,14 +309,14 @@ class ProductInventorySelector extends StatelessWidget {
                     children: [
                       Semantics(
                         label: method == 'simple'
-                            ? 'Standard Stock. Enter the number of items available for sale.'
-                            : 'Batch Tracking. Organize your items based on when you restock them.',
+                            ? 'Standard Stock. ${ProductInventorySelector.standardDescription}'
+                            : '${ProductInventorySelector.restockTitle}. ${ProductInventorySelector.restockDescription}',
                         child: Radio<String>(
                           value: method,
                           activeColor: ProductFormStyle.navy,
                           materialTapTargetSize: MaterialTapTargetSize.padded,
                           visualDensity: VisualDensity.standard,
-                          enabled: onChanged != null,
+                          enabled: widget.onChanged != null,
                         ),
                       ),
                       const SizedBox(width: 8),
@@ -278,17 +328,19 @@ class ProductInventorySelector extends StatelessWidget {
                               child: Text(
                                 method == 'simple'
                                     ? 'Standard Stock'
-                                    : 'Batch Tracking',
+                                    : ProductInventorySelector.restockTitle,
                                 style: AppTypography.cardTitle,
                               ),
                             ),
                             ExcludeSemantics(
                               child: Text(
                                 method == 'simple'
-                                    ? 'Enter the number of items available for sale.'
-                                    : 'Organize your items based on when you restock them.',
+                                    ? ProductInventorySelector
+                                          .standardDescription
+                                    : ProductInventorySelector
+                                          .restockDescription,
                                 style: AppTypography.helper.copyWith(
-                                  color: ProductFormStyle.muted,
+                                  color: ProductFormStyle.ink,
                                 ),
                               ),
                             ),
@@ -314,6 +366,19 @@ class ProductInventorySelector extends StatelessWidget {
             ),
             const SizedBox(height: 12),
           ],
+          if (widget.allowRestockTracking && !_screen._showMore)
+            TextButton(
+              key: const ValueKey('more-stock-options'),
+              onPressed: widget.onChanged == null
+                  ? null
+                  : () => _screen.change(() => _screen._showMore = true),
+              style: TextButton.styleFrom(
+                foregroundColor: ProductFormStyle.navy,
+                padding: EdgeInsets.zero,
+                minimumSize: const Size(0, 44),
+              ),
+              child: const Text('More stock options ›'),
+            ),
         ],
       ),
     );

@@ -1,20 +1,27 @@
+import '../theme/refresh_indicator_colors.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import '../widgets/common/cart_plus_icon.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
 import '../config/api_config.dart';
 import '../theme/marketplace_colors.dart';
 import '../models/product_item.dart';
-import '../services/cart_service.dart';
-import '../services/favorite_service.dart';
+import '../controllers/cart_controller.dart';
+import '../controllers/favorites_controller.dart';
 import '../services/product_service.dart';
 import '../services/seller_application_service.dart';
-import '../session/session_service.dart';
+import '../controllers/session_controller.dart';
 import '../widgets/cart_icon_button.dart';
 import '../widgets/product_image.dart';
+import '../widgets/marketplace/favorite_like_burst.dart';
 import 'product_details_screen.dart';
 import 'seller_add_product_page.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/products_screen_controllers.dart';
 
 class ProductsScreen extends StatefulWidget {
   const ProductsScreen({super.key, this.favoritesOnly = false});
@@ -63,7 +70,10 @@ class ProductsScreen extends StatefulWidget {
     final result = await Navigator.of(context).push<Object>(
       MaterialPageRoute(
         settings: const RouteSettings(name: '/seller/add-product'),
-        builder: (_) => SellerAddProductPage(categories: categories),
+        builder: (_) => SellerAddProductPage(
+          categories: categories,
+          defaultPickupSpot: '${state['default_pickup_spot'] ?? ''}'.trim(),
+        ),
       ),
     );
     if (!context.mounted) {
@@ -81,11 +91,21 @@ class ProductsScreen extends StatefulWidget {
   State<ProductsScreen> createState() => _ProductsScreenState();
 }
 
-class _ProductsScreenState extends State<ProductsScreen> {
-  bool _isLoadingProducts = true;
-  String? _productsError;
-  List<ProductItem> _approvedProducts = const [];
-  int? _currentUserId;
+class _ProductsScreenState extends State<ProductsScreen>
+    with WidgetsBindingObserver {
+  late final ProductsScreenController _screen = ProductsScreenController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<ProductsScreenController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+
+  Timer? _productPoll;
 
   void _openDashboard(BuildContext context) {
     if (Navigator.canPop(context)) Navigator.pop(context);
@@ -96,60 +116,100 @@ class _ProductsScreenState extends State<ProductsScreen> {
     super.initState();
     _loadCurrentUser();
     _fetchApprovedProducts();
+    WidgetsBinding.instance.addObserver(this);
+    _productPoll = Timer.periodic(
+      const Duration(seconds: 15),
+      (_) => _quietRefreshProducts(),
+    );
   }
 
   @override
   void dispose() {
+    _screen.onDelete();
+    WidgetsBinding.instance.removeObserver(this);
+    _productPoll?.cancel();
     super.dispose();
   }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _quietRefreshProducts();
+  }
+
+  List<ProductItem> _filterProducts(List<ProductItem> products) =>
+      widget.favoritesOnly
+      ? products
+            .where(
+              (product) => FavoritesController.instance.isFavorite(
+                favoriteKeyForProduct(id: product.id, name: product.name),
+              ),
+            )
+            .toList()
+      : products;
 
   Future<void> _refreshPage() async {
     await _fetchApprovedProducts();
   }
 
   Future<void> _loadCurrentUser() async {
-    final user = await SessionService.loadUser();
+    final user = await SessionController.instance.loadUser();
     if (!mounted) return;
-    setState(() => _currentUserId = user?.id);
+    _screen.change(() => _screen._currentUserId = user?.id);
   }
 
   Future<void> _fetchApprovedProducts() async {
     if (!mounted) return;
-    setState(() {
-      _isLoadingProducts = true;
-      _productsError = null;
+    _screen.change(() {
+      _screen._isLoadingProducts = true;
+      _screen._productsError = null;
     });
     try {
       final products = await ProductService.fetchApproved();
       if (!mounted) return;
-      await FavoriteService.instance.load();
+      await FavoritesController.instance.load();
       if (!mounted) return;
-      setState(
-        () => _approvedProducts = widget.favoritesOnly
-            ? products
-                  .where(
-                    (product) => FavoriteService.instance.isFavorite(
-                      favoriteKeyForProduct(id: product.id, name: product.name),
-                    ),
-                  )
-                  .toList()
-            : products,
-      );
+      final filtered = _filterProducts(products);
+      _screen._productSignature = ProductItem.listSignature(filtered);
+      _screen.change(() => _screen._approvedProducts = filtered);
     } catch (_) {
       if (!mounted) return;
-      setState(() => _productsError = ProductService.connectionMessage);
+      _screen.change(
+        () => _screen._productsError = ProductService.connectionMessage,
+      );
     } finally {
-      if (mounted) setState(() => _isLoadingProducts = false);
+      if (mounted) _screen.change(() => _screen._isLoadingProducts = false);
     }
   }
 
-  List<ProductItem> get _visibleApprovedProducts => _approvedProducts;
+  Future<void> _quietRefreshProducts() async {
+    if (!mounted || _screen._quietLoading || _screen._isLoadingProducts) return;
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    if (lifecycle != null && lifecycle != AppLifecycleState.resumed) return;
+    _screen._quietLoading = true;
+    try {
+      final products = await ProductService.fetchApproved();
+      if (!mounted) return;
+      if (widget.favoritesOnly) await FavoritesController.instance.load();
+      if (!mounted) return;
+      final filtered = _filterProducts(products);
+      final signature = ProductItem.listSignature(filtered);
+      if (signature == _screen._productSignature) return;
+      _screen._productSignature = signature;
+      _screen.change(() => _screen._approvedProducts = filtered);
+    } catch (_) {
+      // Offline or server busy: keep the current list.
+    } finally {
+      _screen._quietLoading = false;
+    }
+  }
+
+  List<ProductItem> get _visibleApprovedProducts => _screen._approvedProducts;
 
   Future<void> _openProduct(ProductItem product) async {
-    if (product.id != null && _currentUserId != null) {
+    if (product.id != null && _screen._currentUserId != null) {
       unawaited(
         ProductService.trackInteraction(
-          userId: _currentUserId!,
+          userId: _screen._currentUserId!,
           productId: product.id!,
           interactionType: 'view',
         ),
@@ -160,7 +220,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
       MaterialPageRoute(
         builder: (_) => ProductDetailsScreen(
           id: product.id,
-          userId: _currentUserId,
+          userId: _screen._currentUserId,
           sellerId: product.sellerId,
           sellerRef: product.sellerRef,
           name: product.name,
@@ -171,6 +231,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
           seller: product.seller,
           sellerPhotoUrl: product.sellerPhotoUrl,
           sellerContact: product.sellerContact,
+          sellerProgram: product.program,
+          pickupSpot: product.pickupSpot,
           stock: product.stock,
           description: product.description,
           expiryDate: product.expiryDate,
@@ -182,6 +244,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
           reviewsCount: product.reviewsCount,
           submittedAt: product.submittedAt,
           customization: product.customization,
+          bundle: product.bundle,
         ),
       ),
     );
@@ -191,24 +254,24 @@ class _ProductsScreenState extends State<ProductsScreen> {
     required List<ProductItem> products,
     required String emptyMessage,
   }) {
-    if (_isLoadingProducts) {
+    if (_screen._isLoadingProducts) {
       return const Padding(
         padding: EdgeInsets.symmetric(vertical: 28),
         child: Center(child: CircularProgressIndicator()),
       );
     }
-    if (_productsError != null) {
+    if (_screen._productsError != null) {
       return _ProductsMessageCard(
         icon: Icons.cloud_off_outlined,
         title: 'Unable to load products',
-        message: _productsError!,
+        message: _screen._productsError!,
         actionLabel: 'Retry',
         onAction: _fetchApprovedProducts,
       );
     }
     if (products.isEmpty) {
       return _ProductsMessageCard(
-        icon: Icons.shopping_bag_outlined,
+        icon: LucideIcons.packageSearch,
         title: 'No products yet',
         message: emptyMessage,
         actionLabel: 'Refresh',
@@ -218,8 +281,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
     return _ProductGrid(products: products, onProductTap: _openProduct);
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     return Scaffold(
       backgroundColor: ProductsScreen.pageBackground,
       appBar: AppBar(
@@ -271,7 +333,7 @@ class _ProductsScreenState extends State<ProductsScreen> {
         actions: [
           CartIconButton(
             iconColor: ProductsScreen.primaryNavy,
-            badgeKey: CartService.cartIconKey,
+            badgeKey: CartController.cartIconKey,
           ),
           IconButton(
             onPressed: () {},
@@ -296,6 +358,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
       body: SafeArea(
         top: false,
         child: RefreshIndicator(
+          color: RefreshIndicatorColors.foreground,
+          backgroundColor: RefreshIndicatorColors.background,
           onRefresh: _refreshPage,
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
@@ -311,7 +375,8 @@ class _ProductsScreenState extends State<ProductsScreen> {
               const SizedBox(height: 14),
               _buildProductsSection(
                 products: _visibleApprovedProducts,
-                emptyMessage: 'Approved admin products will appear here.',
+                emptyMessage:
+                    'The marketplace is still empty. New products will show up here.',
               ),
             ],
           ),
@@ -397,39 +462,68 @@ class _ProductsMessageCard extends StatelessWidget {
   final String actionLabel;
   final VoidCallback onAction;
 
+  static const _navy = Color(0xFF1A1851);
+
   @override
   Widget build(BuildContext context) {
+    final buttonShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(10),
+    );
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 18, vertical: 24),
+      key: const ValueKey('marketplace-empty-state'),
+      width: double.infinity,
+      padding: const EdgeInsets.fromLTRB(18, 24, 18, 20),
       decoration: BoxDecoration(
         color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: ProductsScreen.borderBlue),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
       ),
       child: Column(
         children: [
-          Icon(icon, color: ProductsScreen.primaryNavy, size: 34),
-          const SizedBox(height: 10),
+          Container(
+            width: 64,
+            height: 64,
+            decoration: BoxDecoration(
+              color: const Color(0xFFEEF0F8),
+              borderRadius: BorderRadius.circular(18),
+            ),
+            child: Icon(icon, color: _navy, size: 30),
+          ),
+          const SizedBox(height: 12),
           Text(
             title,
+            textAlign: TextAlign.center,
             style: const TextStyle(
-              color: ProductsScreen.primaryNavy,
-              fontSize: 15,
-              fontWeight: FontWeight.w800,
+              color: _navy,
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
             ),
           ),
           const SizedBox(height: 6),
-          Text(
-            message,
-            textAlign: TextAlign.center,
-            style: const TextStyle(color: Colors.black54, fontSize: 12),
+          ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 260),
+            child: Text(
+              message,
+              textAlign: TextAlign.center,
+              style: const TextStyle(
+                color: Color(0xFF17172A),
+                fontSize: 13,
+                height: 1.45,
+              ),
+            ),
           ),
-          const SizedBox(height: 12),
-          OutlinedButton(
+          const SizedBox(height: 14),
+          FilledButton(
             onPressed: onAction,
+            style: FilledButton.styleFrom(
+              backgroundColor: _navy,
+              foregroundColor: Colors.white,
+              shape: buttonShape,
+              minimumSize: const Size(0, 40),
+            ),
             child: Text(
               actionLabel,
-              style: const TextStyle(fontWeight: FontWeight.w800),
+              style: const TextStyle(fontWeight: FontWeight.w600),
             ),
           ),
         ],
@@ -449,17 +543,34 @@ class _ProductCard extends StatefulWidget {
 }
 
 class _ProductCardState extends State<_ProductCard> {
+  late final _ProductCardController _screen = _ProductCardController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<_ProductCardController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   String get _favoriteKey =>
       favoriteKeyForProduct(id: widget.product.id, name: widget.product.name);
 
   @override
   void initState() {
     super.initState();
-    FavoriteService.instance.load();
+    FavoritesController.instance.load();
   }
 
   Future<void> _toggleFavorite() =>
-      FavoriteService.instance.toggle(_favoriteKey);
+      FavoritesController.instance.toggle(_favoriteKey);
 
   Future<void> _handleQuickAdd() async {
     if (!widget.product.isPurchasable) {
@@ -473,14 +584,19 @@ class _ProductCardState extends State<_ProductCard> {
       return;
     }
 
-    await CartService.instance.quickAdd(
-      context: context,
-      product: widget.product,
-    );
+    if (_screen._adding) return;
+    _screen.change(() => _screen._adding = true);
+    try {
+      await CartController.instance.quickAdd(
+        context: context,
+        product: widget.product,
+      );
+    } finally {
+      if (mounted) _screen.change(() => _screen._adding = false);
+    }
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final product = widget.product;
     final isHot = product.soldCount > 0;
     final badgeLabel = isHot ? 'Hot' : 'New';
@@ -556,27 +672,33 @@ class _ProductCardState extends State<_ProductCard> {
                       Positioned(
                         top: 8,
                         right: 8,
-                        child: ListenableBuilder(
-                          listenable: FavoriteService.instance,
-                          builder: (context, _) {
-                            final isFav = FavoriteService.instance.isFavorite(
-                              _favoriteKey,
-                            );
-                            return Material(
-                              color: Colors.white.withValues(alpha: 0.9),
-                              shape: const CircleBorder(),
-                              elevation: 0.5,
-                              child: InkWell(
-                                customBorder: const CircleBorder(),
-                                onTap: _toggleFavorite,
-                                child: Padding(
-                                  padding: const EdgeInsets.all(6),
-                                  child: Icon(
-                                    isFav
-                                        ? Icons.favorite
-                                        : Icons.favorite_border,
-                                    size: 16,
-                                    color: const Color(0xFF1A1851),
+                        child: GetBuilder<FavoritesController>(
+                          init: FavoritesController.instance,
+                          global: false,
+                          autoRemove: false,
+                          builder: (controller) {
+                            final isFav = FavoritesController.instance
+                                .isFavorite(_favoriteKey);
+                            return FavoriteLikeBurst(
+                              saved: isFav,
+                              child: Material(
+                                color: Colors.white.withValues(alpha: 0.9),
+                                shape: const CircleBorder(),
+                                elevation: 0.5,
+                                child: InkWell(
+                                  customBorder: const CircleBorder(),
+                                  onTap: _toggleFavorite,
+                                  child: Padding(
+                                    padding: const EdgeInsets.all(6),
+                                    child: Icon(
+                                      isFav
+                                          ? Icons.favorite
+                                          : Icons.favorite_border,
+                                      size: 16,
+                                      color: isFav
+                                          ? const Color(0xFFFCB315)
+                                          : const Color(0xFF1A1851),
+                                    ),
                                   ),
                                 ),
                               ),
@@ -701,13 +823,21 @@ class _ProductCardState extends State<_ProductCard> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(10),
                     onTap: _handleQuickAdd,
-                    child: const Padding(
-                      padding: EdgeInsets.all(7),
-                      child: Icon(
-                        LucideIcons.shoppingBag,
-                        color: Colors.white,
-                        size: 17,
-                      ),
+                    child: Padding(
+                      padding: const EdgeInsets.all(7),
+                      // Same 18px footprint as the icon, so nothing shifts.
+                      child: _screen._adding
+                          ? const SizedBox.square(
+                              dimension: 18,
+                              child: Padding(
+                                padding: EdgeInsets.all(1),
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              ),
+                            )
+                          : const CartPlusIcon(),
                     ),
                   ),
                 ),

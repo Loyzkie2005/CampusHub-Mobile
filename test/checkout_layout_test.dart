@@ -9,6 +9,7 @@ import 'package:campushub/module_app/services/cart_service.dart';
 import 'package:campushub/module_app/widgets/order_summary_widgets.dart';
 import 'package:campushub/module_app/widgets/product_image.dart';
 import 'package:flutter/material.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,21 +103,38 @@ void main() {
       expect(appbar.centerTitle, isTrue);
       expect(appbar.surfaceTintColor, Colors.transparent);
       expect(appbar.scrolledUnderElevation, 0);
+      expect(appbar.shape, isNull);
+      expect(appbar.bottom, isNull);
+      final backButton = find.byKey(const ValueKey('checkout-back'));
+      expect(backButton, findsOneWidget);
+      expect(tester.getSize(backButton).width, greaterThanOrEqualTo(44));
+      expect(tester.getSize(backButton).height, greaterThanOrEqualTo(44));
+      expect(find.byIcon(LucideIcons.chevronLeft), findsOneWidget);
+      final titleWidget = tester.widget<Text>(
+        find.byKey(const ValueKey('checkout-title')),
+      );
+      expect(titleWidget.data, 'Checkout');
+      expect(titleWidget.style?.color, OrderSummaryConstants.navy);
+      expect(find.text('2 items'), findsOneWidget);
       expect(
         tester.widget<Scaffold>(find.byType(Scaffold).last).backgroundColor,
         OrderSummaryConstants.checkoutBg,
       );
-      expect(find.text('Order Summary'), findsOneWidget);
+      expect(find.text('Order Summary'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('checkout-location-card')),
+        findsNothing,
+      );
       expect(
         find.descendant(
           of: find.byType(OrderSummaryCard),
-          matching: find.text('Order Summary'),
+          matching: find.text('Pickup or meet-up'),
         ),
         findsOneWidget,
       );
       expect(find.text('Lester Bulay'), findsOneWidget);
-      expect(find.text('ID: 2023304615'), findsOneWidget);
-      expect(find.text('(+63 9123456789)'), findsOneWidget);
+      expect(find.text('Your details'), findsNothing);
+      expect(find.text('ID 2023304615 · (+63 912 345 6789)'), findsOneWidget);
       expect(find.text('login-not-student-id'), findsNothing);
       expect(find.text('Name:'), findsNothing);
       expect(find.text('Buyer Information'), findsNothing);
@@ -136,15 +154,17 @@ void main() {
         lessThanOrEqualTo(tester.getRect(find.byType(OrderSummaryCard)).top),
       );
       final name = tester.getRect(find.text('Lester Bulay'));
-      final phone = tester.getRect(find.text('(+63 9123456789)'));
-      final id = tester.getRect(find.text('ID: 2023304615'));
-      final locIcon = tester.getRect(find.byIcon(Icons.person_outline_rounded));
-      expect(locIcon.left, lessThan(name.left));
-      expect(id.top, greaterThan(name.top));
-      expect(id.top, greaterThanOrEqualTo(phone.top));
+      final contactLine = tester.getRect(
+        find.text('ID 2023304615 · (+63 912 345 6789)'),
+      );
+      final userIcon = tester.getRect(
+        find.descendant(of: buyerCard, matching: find.byIcon(LucideIcons.user)),
+      );
+      expect(userIcon.left, lessThan(name.left));
+      expect(contactLine.top, greaterThan(name.top));
       final product = tester.getRect(find.text('Milk Tea'));
       final productImage = tester.getRect(find.byType(ProductImage));
-      final sellerName = tester.getRect(find.text('Campus Store'));
+      final sellerName = tester.getRect(find.text('Seller: Campus Store'));
       expect(productImage.right, lessThan(product.left));
       expect(sellerName.top, lessThan(product.top));
       expect(sellerName.top, lessThan(productImage.top));
@@ -152,19 +172,70 @@ void main() {
         find.byKey(const ValueKey('checkout-cash-pickup')),
         findsOneWidget,
       );
-      expect(tester.getRect(find.text('x2')).top, greaterThan(product.top));
+      expect(find.text('x2'), findsNothing);
       expect(
-        tester.getRect(find.byIcon(Icons.add_rounded)).left,
+        tester.getRect(find.text('2').first).top,
+        greaterThan(product.top),
+      );
+      expect(
+        tester.getRect(find.byIcon(LucideIcons.plus)).left,
         greaterThan(product.left),
       );
       expect(find.text('\u20b1100.00'), findsAtLeastNWidgets(2));
-      expect(find.text('Cash on Pickup'), findsOneWidget);
-      expect(find.text('Cash on Delivery'), findsOneWidget);
+      expect(find.text('Cash on pickup'), findsOneWidget);
+      expect(find.text('Campus meet-up'), findsOneWidget);
       expect(find.text('Delivery Fee'), findsNothing);
       expect(find.text('Platform Fee'), findsNothing);
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets('checkout header back button pops to previous route', (
+    tester,
+  ) async {
+    var popped = false;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () async {
+                await Navigator.of(context).push(
+                  MaterialPageRoute(
+                    builder: (_) => const CheckoutScreen(
+                      productId: 1,
+                      productName: 'Milk Tea',
+                      basePrice: 50,
+                      selection: BuySelection(
+                        quantity: 1,
+                        selections: [],
+                        summary: '',
+                        unitPrice: 50,
+                      ),
+                      imageUrl: '',
+                      category: 'Food & Drinks',
+                      sellerName: 'Campus Store',
+                      sellerContact: '',
+                    ),
+                  ),
+                );
+                popped = true;
+              },
+              child: const Text('Go'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.tap(find.text('Go'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('checkout-title')), findsOneWidget);
+    expect(find.text('1 item'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('checkout-back')));
+    await tester.pumpAndSettle();
+    expect(popped, isTrue);
+    expect(find.byKey(const ValueKey('checkout-title')), findsNothing);
+  });
 
   for (final dark in [false, true]) {
     for (final width in [320.0, 430.0]) {
@@ -254,6 +325,9 @@ void main() {
     await tester.tap(find.text('Checkout All'));
     await tester.pumpAndSettle();
     expect(tester.widget<AppBar>(find.byType(AppBar).last).centerTitle, isTrue);
+    expect(find.byKey(const ValueKey('checkout-title')), findsOneWidget);
+    expect(find.text('2 items'), findsOneWidget);
+    expect(find.byKey(const ValueKey('checkout-location-card')), findsNothing);
     expect(find.text('Lester Bulay'), findsOneWidget);
     expect(tester.getRect(find.byType(OrderSummaryCard)).left, 0);
     expect(
@@ -267,12 +341,12 @@ void main() {
     expect(
       find.descendant(
         of: find.byType(OrderSummaryCard),
-        matching: find.text('Campus Store'),
+        matching: find.text('Seller: Campus Store'),
       ),
       findsOneWidget,
     );
-    expect(find.text('Order Summary'), findsOneWidget);
-    expect(find.text('x2'), findsOneWidget);
+    expect(find.text('Order Summary'), findsNothing);
+    expect(find.text('x2'), findsNothing);
     expect(find.text('Delivery Fee'), findsNothing);
     expect(tester.takeException(), isNull);
   });

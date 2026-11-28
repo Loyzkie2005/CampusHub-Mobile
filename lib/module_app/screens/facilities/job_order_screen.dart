@@ -4,6 +4,10 @@ import 'package:webview_flutter/webview_flutter.dart';
 
 import '../../config/api_config.dart';
 import '../../services/facility_booking_service.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../../controllers/screen_controller.dart';
+
+part '../../controllers/screens/job_order_screen_controllers.dart';
 
 bool jobOrderNavigationAllowed(String target, Uri base, String prefix) {
   final destination = Uri.tryParse(target);
@@ -28,9 +32,24 @@ class JobOrderScreen extends StatefulWidget {
 }
 
 class _JobOrderScreenState extends State<JobOrderScreen> {
+  late final JobOrderScreenController _screen = JobOrderScreenController(
+    () => widget,
+  );
+
+  @override
+  Widget build(BuildContext context) => GetBuilder<JobOrderScreenController>(
+    init: _screen,
+    global: false,
+    autoRemove: false,
+    builder: (_) => _buildView(context),
+  );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
   WebViewController? _controller;
-  String? _error;
-  bool _loading = true;
 
   @override
   void initState() {
@@ -45,15 +64,15 @@ class _JobOrderScreenState extends State<JobOrderScreen> {
           TargetPlatform.iOS,
           TargetPlatform.macOS,
         ].contains(defaultTargetPlatform)) {
-      setState(() {
-        _loading = false;
-        _error = 'Open Job Order signing in the Android or iOS app.';
+      _screen.change(() {
+        _screen._loading = false;
+        _screen._error = 'Open Job Order signing in the Android or iOS app.';
       });
       return;
     }
-    setState(() {
-      _loading = true;
-      _error = null;
+    _screen.change(() {
+      _screen._loading = true;
+      _screen._error = null;
     });
     try {
       final result = await const FacilityBookingService().request(
@@ -77,22 +96,22 @@ class _JobOrderScreenState extends State<JobOrderScreen> {
                   : NavigationDecision.prevent;
             },
             onPageFinished: (_) {
-              if (mounted) setState(() => _loading = false);
+              if (mounted) _screen.change(() => _screen._loading = false);
             },
             onWebResourceError: (error) {
               if (error.isForMainFrame == true && mounted) {
-                setState(() {
-                  _loading = false;
-                  _error =
+                _screen.change(() {
+                  _screen._loading = false;
+                  _screen._error =
                       'Unable to open Job Order. Check your connection and retry.';
                 });
               }
             },
             onHttpError: (error) {
               if (error.request?.uri.path == uri.path && mounted) {
-                setState(() {
-                  _loading = false;
-                  _error =
+                _screen.change(() {
+                  _screen._loading = false;
+                  _screen._error =
                       'Your Job Order session may have expired. Please retry.';
                 });
               }
@@ -100,16 +119,16 @@ class _JobOrderScreenState extends State<JobOrderScreen> {
           ),
         );
       if (!mounted) return;
-      setState(() => _controller = controller);
+      _screen.change(() => _controller = controller);
       await controller.loadRequest(
         uri,
         headers: {'X-Job-Order-Handoff': result['handoff'] as String},
       );
     } catch (error) {
       if (mounted) {
-        setState(() {
-          _loading = false;
-          _error = error is BookingException
+        _screen.change(() {
+          _screen._loading = false;
+          _screen._error = error is BookingException
               ? error.message
               : 'Unable to open Job Order. Please retry.';
         });
@@ -117,17 +136,16 @@ class _JobOrderScreenState extends State<JobOrderScreen> {
     }
   }
 
-  @override
-  Widget build(BuildContext context) => Scaffold(
+  Widget _buildView(BuildContext context) => Scaffold(
     appBar: AppBar(title: const Text('Job Order Request')),
-    body: _error != null
+    body: _screen._error != null
         ? Center(
             child: Padding(
               padding: const EdgeInsets.all(20),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(_error!, textAlign: TextAlign.center),
+                  Text(_screen._error!, textAlign: TextAlign.center),
                   const SizedBox(height: 12),
                   TextButton(onPressed: _open, child: const Text('Retry')),
                 ],
@@ -137,7 +155,8 @@ class _JobOrderScreenState extends State<JobOrderScreen> {
         : Stack(
             children: [
               if (_controller != null) WebViewWidget(controller: _controller!),
-              if (_loading) const Center(child: CircularProgressIndicator()),
+              if (_screen._loading)
+                const Center(child: CircularProgressIndicator()),
             ],
           ),
   );

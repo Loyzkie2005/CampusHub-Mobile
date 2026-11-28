@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
@@ -413,4 +414,104 @@ void main() {
       );
     });
   }
+
+  testWidgets(
+    'Optional proof of enrollment can be uploaded, removed, and submitted as base64 data URL',
+    (tester) async {
+      final pngBytes = Uint8List.fromList([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+      ]);
+      Map<String, dynamic>? postedBody;
+
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: SellerApplicationForm(
+                user: AuthUser.fromJson(userData),
+                pickDocumentImage: (source) async => XFile.fromData(
+                  pngBytes,
+                  path: 'ustp_cor.png',
+                  name: 'ustp_cor.png',
+                  mimeType: 'image/png',
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          expect(
+            find.text('Proof of enrollment (School ID or COR)'),
+            findsOneWidget,
+          );
+          expect(
+            find.text('Optional. Helps the admin verify you are a USTP student.'),
+            findsOneWidget,
+          );
+
+          // Upload file via modal sheet -> Choose from Gallery
+          await tap(tester, 'Upload File');
+          await tap(tester, 'Choose from Gallery');
+          expect(find.text('ustp_cor.png'), findsOneWidget);
+
+          // Remove file clears it
+          final removeBtn = find.byKey(const ValueKey('seller-remove-document'));
+          await tester.ensureVisible(removeBtn);
+          await tester.tap(removeBtn);
+          await tester.pumpAndSettle();
+          expect(find.text('ustp_cor.png'), findsNothing);
+
+          // Re-upload and complete wizard to submit
+          await tap(tester, 'Upload File');
+          await tap(tester, 'Choose from Gallery');
+          expect(find.text('ustp_cor.png'), findsOneWidget);
+
+          await tap(tester, 'Continue');
+          final category = find.byType(DropdownButtonFormField<String>);
+          await tester.ensureVisible(category);
+          await tester.tap(category);
+          await tester.pumpAndSettle();
+          await tap(tester, 'Snacks');
+          await tester.enterText(
+            find.byKey(const ValueKey('seller-Products Intended to Sell *')),
+            'Baked snacks',
+          );
+          await tap(tester, 'Continue');
+          for (final key in ['accuracy', 'rules', 'approval']) {
+            final checkbox = find.byKey(ValueKey('seller-term-$key'));
+            await tester.ensureVisible(checkbox);
+            await tester.tap(checkbox);
+            await tester.pumpAndSettle();
+          }
+          await tap(tester, 'Review Application');
+          expect(find.text('Proof of enrollment: ustp_cor.png'), findsOneWidget);
+
+          await tap(tester, 'Submit Application');
+          expect(postedBody, isNotNull);
+          expect(
+            postedBody!['supporting_document'],
+            'data:image/png;base64,${base64Encode(pngBytes)}',
+          );
+          expect(find.text('Application Submitted'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((request) async {
+          if (request.method == 'GET') {
+            return http.Response(jsonEncode(state('none')), 200);
+          }
+          postedBody = jsonDecode(request.body) as Map<String, dynamic>;
+          return http.Response(
+            jsonEncode({
+              'seller_request': {
+                ...saved('pending'),
+                'has_supporting_document': true,
+              },
+            }),
+            201,
+          );
+        }),
+      );
+    },
+  );
 }

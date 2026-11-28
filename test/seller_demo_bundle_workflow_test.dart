@@ -276,14 +276,14 @@ void main() {
         '1234.50',
       );
       expect(await store.list(), isEmpty);
-      await tap(tester, 'Save Demo Bundle');
+      await tap(tester, 'Save Sample Bundle');
       expect(find.text('Bundle Created!'), findsOneWidget);
       expect(find.byType(LottieBuilder), findsOneWidget);
       expect(
         tester.widget<LottieBuilder>(find.byType(LottieBuilder)).repeat,
         false,
       );
-      expect(find.text('View Demo Bundle'), findsNothing);
+      expect(find.text('View Sample Bundle'), findsNothing);
       expect(find.text('Back to Suggestions'), findsNothing);
       expect(find.text('OK'), findsOneWidget);
       expect(tester.getSize(find.byType(FilledButton)), saveRect.size);
@@ -309,17 +309,17 @@ void main() {
       );
       await tester.enterText(find.byKey(const ValueKey('demo-price')), '60');
       expect(find.text('×1'), findsNWidgets(2));
-      await tap(tester, 'Save Demo Bundle');
-      expect(find.text('Demo Bundle'), findsOneWidget);
+      await tap(tester, 'Save Sample Bundle');
+      expect(find.text('Sample Bundle'), findsOneWidget);
       final record = (await store.list()).single;
       expect(record['name'], 'Updated Lunch');
       expect(record['price'], '60.00');
       expect(record['quantities'], [1, 1]);
-      await tap(tester, 'Delete Demo Bundle');
+      await tap(tester, 'Delete Sample Bundle');
       await tap(tester, 'Cancel');
       expect(await store.list(), hasLength(1));
-      await tap(tester, 'Delete Demo Bundle');
-      await tap(tester, 'Delete Demo Bundle');
+      await tap(tester, 'Delete Sample Bundle');
+      await tap(tester, 'Delete Sample Bundle');
       expect(await store.list(), isEmpty);
       expect(find.text('Suggestions'), findsOneWidget);
       expect(tester.takeException(), isNull);
@@ -332,8 +332,8 @@ void main() {
       final store = DelayedStore();
       await open(tester, store: store);
       await tester.enterText(find.byKey(const ValueKey('demo-price')), '25');
-      await tester.ensureVisible(find.text('Save Demo Bundle'));
-      await tester.tap(find.text('Save Demo Bundle'));
+      await tester.ensureVisible(find.text('Save Sample Bundle'));
+      await tester.tap(find.text('Save Sample Bundle'));
       await tester.pump();
       expect(
         tester.widget<FilledButton>(find.byType(FilledButton)).onPressed,
@@ -367,7 +367,7 @@ void main() {
         find.byKey(const ValueKey('demo-price')),
         '1234567.89',
       );
-      await tap(tester, 'Save Demo Bundle');
+      await tap(tester, 'Save Sample Bundle');
       final animation = tester.widget<LottieBuilder>(
         find.byType(LottieBuilder),
       );
@@ -375,7 +375,7 @@ void main() {
       expect(animation.repeat, false);
       expect(animation.controller!.value, 1);
       expect(find.text('₱1,234,567.89'), findsOneWidget);
-      expect(find.text('View Demo Bundle'), findsNothing);
+      expect(find.text('View Sample Bundle'), findsNothing);
       expect(find.text('Back to Suggestions'), findsNothing);
       expect(tester.takeException(), isNull);
     },
@@ -386,7 +386,7 @@ void main() {
   ) async {
     await open(tester, store: const FailingStore());
     await tester.enterText(find.byKey(const ValueKey('demo-name')), ' ');
-    await tap(tester, 'Save Demo Bundle');
+    await tap(tester, 'Save Sample Bundle');
     expect(find.text('Enter a bundle name.'), findsOneWidget);
     expect(find.textContaining('Enter a price greater'), findsOneWidget);
     await tester.enterText(
@@ -395,16 +395,16 @@ void main() {
     );
     for (final price in ['0', '-1', 'NaN', 'Infinity', '1.001']) {
       await tester.enterText(find.byKey(const ValueKey('demo-price')), price);
-      await tap(tester, 'Save Demo Bundle');
+      await tap(tester, 'Save Sample Bundle');
       expect(find.textContaining('Enter a price greater'), findsOneWidget);
       expect(find.text('Bundle Created!'), findsNothing);
     }
     await tester.enterText(find.byKey(const ValueKey('demo-price')), '20');
-    await tap(tester, 'Save Demo Bundle');
-    expect(find.textContaining('Unable to save this demo.'), findsOneWidget);
+    await tap(tester, 'Save Sample Bundle');
+    expect(find.textContaining('Unable to save this sample bundle.'), findsOneWidget);
     expect(find.text('Bundle Created!'), findsNothing);
     expect(find.byKey(const ValueKey('demo-created-check')), findsNothing);
-    expect(find.text('Create Demo Bundle'), findsOneWidget);
+    expect(find.text('Create Sample Bundle'), findsOneWidget);
   });
 
   testWidgets(
@@ -422,12 +422,12 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tap(tester, 'Persisted Lunch');
-      expect(find.text('Demo Bundle'), findsOneWidget);
+      expect(find.text('Sample Bundle'), findsOneWidget);
       expect(find.text('₱70.00'), findsOneWidget);
       expect(find.text('×1'), findsOneWidget);
       expect(find.text('×2'), findsOneWidget);
       await tap(tester, 'Back to Suggestions');
-      expect(find.text('Saved Demo Bundles'), findsOneWidget);
+      expect(find.text('Saved Sample Bundles'), findsOneWidget);
     },
   );
 
@@ -460,7 +460,7 @@ void main() {
         'Updated legacy',
       );
       await tester.enterText(find.byKey(const ValueKey('demo-price')), '45');
-      await tap(tester, 'Save Demo Bundle');
+      await tap(tester, 'Save Sample Bundle');
       final updated = (await store.list()).single;
       expect(updated['quantities'], [1, 1]);
       expect(updated['name'], 'Updated legacy');
@@ -495,7 +495,7 @@ void main() {
           tester.getRect(find.byType(FilledButton)).bottom,
           lessThanOrEqualTo(850 - 280),
         );
-        await tap(tester, 'Save Demo Bundle');
+        await tap(tester, 'Save Sample Bundle');
         expect(find.text('Bundle Created!'), findsOneWidget);
         expect(tester.takeException(), isNull);
         final output = Platform.environment['DEMO_BUNDLE_RENDER_DIR'];
@@ -532,7 +532,7 @@ void main() {
             find.byKey(const ValueKey('demo-price')),
             '1234.50',
           );
-          await tap(tester, 'Save Demo Bundle');
+          await tap(tester, 'Save Sample Bundle');
           await tester.runAsync(() async {
             final boundary =
                 boundaryKey.currentContext!.findRenderObject()

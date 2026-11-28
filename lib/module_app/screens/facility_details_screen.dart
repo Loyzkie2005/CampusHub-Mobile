@@ -1,3 +1,4 @@
+import '../theme/refresh_indicator_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -11,6 +12,10 @@ import '../widgets/facilities/facility_status_badge.dart';
 import '../widgets/product_image.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'facilities/facility_booking_screen.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/facility_details_screen_controllers.dart';
 
 // Saved-photo carousel and continuous facility information with the original
 // request action. Django remains the authority for all quotes.
@@ -38,27 +43,34 @@ class FacilityDetailsScreen extends StatefulWidget {
 }
 
 class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
-  bool _favorite = false;
-  int _currentImageIndex = 0;
-  bool _ratesExpanded = false;
+  late final FacilityDetailsScreenController _screen =
+      FacilityDetailsScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<FacilityDetailsScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   final PageController _pageController = PageController();
-  late FacilityItem _facility = widget.facility;
-  FacilityItem get facility => _facility;
-  bool _refreshing = false;
-  String? _refreshError;
+
+  FacilityItem get facility => _screen._facility;
 
   @override
   void didUpdateWidget(covariant FacilityDetailsScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (widget.facility != oldWidget.facility) {
-      _facility = widget.facility;
-      _refreshError = null;
+      _screen._facility = widget.facility;
+      _screen._refreshError = null;
     }
   }
 
   Future<void> _refreshFacility() async {
-    if (_refreshing) return;
-    setState(() => _refreshing = true);
+    if (_screen._refreshing) return;
+    _screen.change(() => _screen._refreshing = true);
     FacilityItem? updated;
     String? error;
     try {
@@ -81,10 +93,10 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
       error = 'Could not refresh facility status. Pull down to retry.';
     }
     if (!mounted) return;
-    setState(() {
-      if (updated != null) _facility = updated;
-      _refreshError = error;
-      _refreshing = false;
+    _screen.change(() {
+      if (updated != null) _screen._facility = updated;
+      _screen._refreshError = error;
+      _screen._refreshing = false;
     });
   }
 
@@ -96,6 +108,7 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
 
   @override
   void dispose() {
+    _screen.onDelete();
     _pageController.dispose();
     super.dispose();
   }
@@ -103,17 +116,20 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
   Future<void> _loadFavorite() async {
     final preferences = await SharedPreferences.getInstance();
     if (mounted) {
-      setState(
-        () => _favorite =
+      _screen.change(
+        () => _screen._favorite =
             preferences.getBool('facility_favorite_${facility.id}') ?? false,
       );
     }
   }
 
   Future<void> _toggleFavorite() async {
-    setState(() => _favorite = !_favorite);
+    _screen.change(() => _screen._favorite = !_screen._favorite);
     final preferences = await SharedPreferences.getInstance();
-    await preferences.setBool('facility_favorite_${facility.id}', _favorite);
+    await preferences.setBool(
+      'facility_favorite_${facility.id}',
+      _screen._favorite,
+    );
   }
 
   Future<void> _book() async {
@@ -126,14 +142,15 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
   }
 
   VoidCallback? get _requestAction =>
-      _refreshing || _refreshError != null || !facility.isOpenForBooking
+      _screen._refreshing ||
+          _screen._refreshError != null ||
+          !facility.isOpenForBooking
       ? null
       : facility.supportsSlotBooking
       ? _book
       : () => messageFacilitiesAdmin(context, facility.id);
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final information = FacilityDetailInformation(facility);
     final base = Theme.of(context);
     final images = facility.allImageUrls;
@@ -176,6 +193,8 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
         child: Scaffold(
           backgroundColor: Colors.white,
           body: RefreshIndicator(
+            color: RefreshIndicatorColors.foreground,
+            backgroundColor: RefreshIndicatorColors.background,
             onRefresh: _refreshFacility,
             child: ListView(
               key: const ValueKey('facility-details-scroll'),
@@ -184,13 +203,13 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
               children: [
                 _FacilityHeroGallery(
                   images: images,
-                  currentIndex: _currentImageIndex,
+                  currentIndex: _screen._currentImageIndex,
                   controller: _pageController,
                   fallbackIcon: facility.icon,
-                  favorite: _favorite,
+                  favorite: _screen._favorite,
                   onFavorite: _toggleFavorite,
                   onPageChanged: (index) =>
-                      setState(() => _currentImageIndex = index),
+                      _screen.change(() => _screen._currentImageIndex = index),
                 ),
                 _FacilityInformationSurface(
                   child: Align(
@@ -203,12 +222,12 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             _overview(information),
-                            if (_refreshError != null ||
+                            if (_screen._refreshError != null ||
                                 !facility.isOpenForBooking)
                               Padding(
                                 padding: const EdgeInsets.only(top: 12),
                                 child: Text(
-                                  _refreshError ??
+                                  _screen._refreshError ??
                                       facility.bookingStatusExplanation,
                                   key: const ValueKey(
                                     'facility-booking-status-explanation',
@@ -304,13 +323,85 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
                                   ],
                                 ),
                               ),
-                            if (facility.termsConditions.trim().isNotEmpty)
+                            if (facility.generalRules.isNotEmpty ||
+                                facility.termsConditions.trim().isNotEmpty ||
+                                facility.policyBasis.trim().isNotEmpty)
                               _DetailSection(
                                 key: const ValueKey('facility-rules-card'),
                                 title: 'Terms & Conditions',
-                                child: _ExpandableDetailText(
-                                  text: facility.termsConditions,
-                                  disclosureLabel: 'terms and conditions',
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (facility.generalRules.isNotEmpty) ...[
+                                      Text(
+                                        'General Rules',
+                                        style: _detailText(
+                                          13,
+                                          weight: FontWeight.w600,
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurface,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 6),
+                                      for (final rule in facility.generalRules)
+                                        Padding(
+                                          padding: const EdgeInsets.only(
+                                            bottom: 4,
+                                          ),
+                                          child: Text(
+                                            '• $rule',
+                                            style: _detailText(
+                                              14,
+                                              color: Theme.of(
+                                                context,
+                                              ).colorScheme.onSurfaceVariant,
+                                            ),
+                                          ),
+                                        ),
+                                    ],
+                                    if (facility.termsConditions
+                                        .trim()
+                                        .isNotEmpty) ...[
+                                      if (facility.generalRules.isNotEmpty) ...[
+                                        const SizedBox(height: 12),
+                                        Text(
+                                          'Facility Terms',
+                                          style: _detailText(
+                                            13,
+                                            weight: FontWeight.w600,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.onSurface,
+                                          ),
+                                        ),
+                                        const SizedBox(height: 6),
+                                      ],
+                                      _ExpandableDetailText(
+                                        text: facility.termsConditions,
+                                        disclosureLabel: 'terms and conditions',
+                                      ),
+                                    ],
+                                    if (facility.policyBasis
+                                        .trim()
+                                        .isNotEmpty) ...[
+                                      if (facility.generalRules.isNotEmpty ||
+                                          facility.termsConditions
+                                              .trim()
+                                              .isNotEmpty)
+                                        const SizedBox(height: 10),
+                                      Text(
+                                        'Policy basis: ${facility.policyBasis.trim()}',
+                                        style: _detailText(
+                                          13,
+                                          weight: FontWeight.w500,
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurface,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                             _DetailSection(
@@ -365,7 +456,7 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
     final duration = reduceMotion
         ? Duration.zero
         : const Duration(milliseconds: 200);
-    final details = _ratesExpanded
+    final details = _screen._ratesExpanded
         ? _rateDetails(information)
         : const SizedBox.shrink();
     return Padding(
@@ -383,10 +474,12 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
           children: [
             Semantics(
               label: 'Rental rates',
-              expanded: _ratesExpanded,
+              expanded: _screen._ratesExpanded,
               child: InkWell(
                 key: const ValueKey('facility-rates-toggle'),
-                onTap: () => setState(() => _ratesExpanded = !_ratesExpanded),
+                onTap: () => _screen.change(
+                  () => _screen._ratesExpanded = !_screen._ratesExpanded,
+                ),
                 child: Padding(
                   padding: const EdgeInsets.all(20),
                   child: Row(
@@ -399,7 +492,7 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
                       ),
                       const SizedBox(width: 16),
                       AnimatedRotation(
-                        turns: _ratesExpanded ? .5 : 0,
+                        turns: _screen._ratesExpanded ? .5 : 0,
                         duration: duration,
                         child: const Icon(
                           Icons.expand_more_rounded,
@@ -1020,9 +1113,24 @@ class _ExpandableDetailText extends StatefulWidget {
 }
 
 class _ExpandableDetailTextState extends State<_ExpandableDetailText> {
-  bool expanded = false;
+  late final _ExpandableDetailTextController _screen =
+      _ExpandableDetailTextController(() => widget);
+
   @override
-  Widget build(BuildContext context) => LayoutBuilder(
+  Widget build(BuildContext context) =>
+      GetBuilder<_ExpandableDetailTextController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+  @override
+  void dispose() {
+    _screen.onDelete();
+    super.dispose();
+  }
+
+  Widget _buildView(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final style = _detailText(
         14,
@@ -1042,20 +1150,21 @@ class _ExpandableDetailTextState extends State<_ExpandableDetailText> {
           Text(
             widget.text,
             style: style,
-            maxLines: expanded ? null : 4,
-            overflow: expanded ? null : TextOverflow.ellipsis,
+            maxLines: _screen.expanded ? null : 4,
+            overflow: _screen.expanded ? null : TextOverflow.ellipsis,
           ),
           if (overflows)
             Semantics(
-              expanded: expanded,
+              expanded: _screen.expanded,
               child: TextButton(
-                onPressed: () => setState(() => expanded = !expanded),
+                onPressed: () =>
+                    _screen.change(() => _screen.expanded = !_screen.expanded),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Flexible(
                       child: Text(
-                        expanded
+                        _screen.expanded
                             ? 'Read Less'
                             : widget.disclosureLabel != null
                             ? 'Read Full Terms'
@@ -1066,7 +1175,7 @@ class _ExpandableDetailTextState extends State<_ExpandableDetailText> {
                       const SizedBox(width: 8),
                       ExcludeSemantics(
                         child: Icon(
-                          expanded
+                          _screen.expanded
                               ? Icons.keyboard_arrow_up_rounded
                               : Icons.arrow_forward_rounded,
                           size: 16,
@@ -1181,7 +1290,10 @@ class _FacilityBookingBar extends StatelessWidget {
                               horizontal: 12,
                               vertical: 12,
                             ),
-                            side: const BorderSide(color: bookingNavy, width: 1.2),
+                            side: const BorderSide(
+                              color: bookingNavy,
+                              width: 1.2,
+                            ),
                             shape: const StadiumBorder(),
                             textStyle: _detailText(14, weight: FontWeight.w600),
                           ),

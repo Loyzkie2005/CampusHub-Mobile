@@ -3,8 +3,12 @@ import 'package:flutter/services.dart';
 
 import '../routes/app_routes.dart';
 import '../services/auth_service.dart';
-import '../session/session_service.dart';
+import '../controllers/session_controller.dart';
 import '../theme/app_typography.dart';
+import 'package:get/get.dart' show GetBuilder;
+import '../controllers/screen_controller.dart';
+
+part '../controllers/screens/profile_setup_screen_controllers.dart';
 
 class ProfileSetupScreen extends StatefulWidget {
   const ProfileSetupScreen({super.key, this.editingUser});
@@ -15,6 +19,18 @@ class ProfileSetupScreen extends StatefulWidget {
 }
 
 class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
+  late final ProfileSetupScreenController _screen =
+      ProfileSetupScreenController(() => widget);
+
+  @override
+  Widget build(BuildContext context) =>
+      GetBuilder<ProfileSetupScreenController>(
+        init: _screen,
+        global: false,
+        autoRemove: false,
+        builder: (_) => _buildView(context),
+      );
+
   static const _navy = Color(0xFF1A1851);
 
   final _institutionalIdFormKey = GlobalKey<FormState>();
@@ -23,29 +39,20 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   final _contactController = TextEditingController();
   final _yearSectionController = TextEditingController();
 
-  int _section = 0;
-  String? _userType;
-  String? _error;
-  bool _submitting = false;
-  bool _academicLoading = false;
-  String? _academicError;
-  List<Map<String, dynamic>> _programs = [], _majors = [];
-  int? _programId, _majorId;
-
   @override
   void initState() {
     super.initState();
     final user = widget.editingUser;
     if (user != null) {
-      _userType = user.userType;
-      _programId = user.programId;
-      _majorId = user.majorId;
+      _screen._userType = user.userType;
+      _screen._programId = user.programId;
+      _screen._majorId = user.majorId;
       _institutionalIdController.text = user.userType == 'student'
           ? user.profileStudentId
           : user.institutionalId;
       _contactController.text = user.contactNumber;
       _yearSectionController.text = user.yearSection;
-      _section = 1;
+      _screen._section = 1;
     }
     for (final controller in [
       _institutionalIdController,
@@ -58,40 +65,44 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   void _clearError() {
-    if (_error != null) setState(() => _error = null);
+    if (_screen._error != null) _screen.change(() => _screen._error = null);
   }
 
   Future<void> _loadAcademic() async {
-    setState(() {
-      _academicLoading = true;
-      _academicError = null;
+    _screen.change(() {
+      _screen._academicLoading = true;
+      _screen._academicError = null;
     });
     try {
       final data = await AuthService.academicOptions();
       if (!mounted) return;
-      setState(() {
-        _programs = (data['programs'] as List).cast<Map<String, dynamic>>();
-        _majors = (data['majors'] as List).cast<Map<String, dynamic>>();
-        _academicLoading = false;
-        if (_programs.isEmpty) {
-          _academicError = 'No programs configured. Contact the administrator.';
+      _screen.change(() {
+        _screen._programs = (data['programs'] as List)
+            .cast<Map<String, dynamic>>();
+        _screen._majors = (data['majors'] as List).cast<Map<String, dynamic>>();
+        _screen._academicLoading = false;
+        if (_screen._programs.isEmpty) {
+          _screen._academicError =
+              'No programs configured. Contact the administrator.';
         }
       });
     } catch (_) {
       if (!mounted) return;
-      setState(() {
-        _academicLoading = false;
-        _academicError =
+      _screen.change(() {
+        _screen._academicLoading = false;
+        _screen._academicError =
             'Unable to load programs. Check your connection and retry.';
       });
     }
   }
 
-  List<Map<String, dynamic>> get _selectedMajors =>
-      _majors.where((major) => major['program_id'] == _programId).toList();
+  List<Map<String, dynamic>> get _selectedMajors => _screen._majors
+      .where((major) => major['program_id'] == _screen._programId)
+      .toList();
 
   @override
   void dispose() {
+    _screen.onDelete();
     _institutionalIdController.dispose();
     _contactController.dispose();
     _yearSectionController.dispose();
@@ -99,22 +110,22 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   bool get _requiresInstitutionalId =>
-      _userType == 'student' || _userType == 'faculty';
+      _screen._userType == 'student' || _screen._userType == 'faculty';
 
   Future<void> _handleBack() async {
-    if (_submitting) return;
-    if (widget.editingUser != null && _section <= 1) {
+    if (_screen._submitting) return;
+    if (widget.editingUser != null && _screen._section <= 1) {
       Navigator.of(context).pop();
       return;
     }
-    if (_section > 0) {
-      setState(() {
-        _section -= 1;
-        _error = null;
+    if (_screen._section > 0) {
+      _screen.change(() {
+        _screen._section -= 1;
+        _screen._error = null;
       });
       return;
     }
-    await SessionService.clearUser();
+    await SessionController.instance.clearUser();
     if (!mounted) return;
     Navigator.of(
       context,
@@ -122,14 +133,16 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   void _next() {
-    if (_userType == null) {
-      setState(() => _error = 'Select an account type to continue.');
+    if (_screen._userType == null) {
+      _screen.change(
+        () => _screen._error = 'Select an account type to continue.',
+      );
       return;
     }
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _section = 1;
-      _error = null;
+    _screen.change(() {
+      _screen._section = 1;
+      _screen._error = null;
       if (!_requiresInstitutionalId) {
         _institutionalIdController.clear();
       }
@@ -137,67 +150,75 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
   }
 
   void _nextToContact() {
-    if (_userType == 'student' &&
-        (_academicLoading || _academicError != null)) {
-      setState(() => _error = _academicError ?? 'Wait for programs to load.');
+    if (_screen._userType == 'student' &&
+        (_screen._academicLoading || _screen._academicError != null)) {
+      _screen.change(
+        () => _screen._error =
+            _screen._academicError ?? 'Wait for programs to load.',
+      );
       return;
     }
     if (!(_institutionalIdFormKey.currentState?.validate() ?? false)) return;
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _section = 2;
-      _error = null;
+    _screen.change(() {
+      _screen._section = 2;
+      _screen._error = null;
     });
   }
 
   Future<void> _finish() async {
-    if (_submitting || !(_contactFormKey.currentState?.validate() ?? false)) {
+    if (_screen._submitting ||
+        !(_contactFormKey.currentState?.validate() ?? false)) {
       return;
     }
 
-    final token = await SessionService.loadChatToken();
+    final token = await SessionController.instance.loadChatToken();
     if (!mounted) return;
     if (token == null || token.isEmpty) {
-      setState(() => _error = 'Your login expired. Please log in again.');
+      _screen.change(
+        () => _screen._error = 'Your login expired. Please log in again.',
+      );
       return;
     }
 
     FocusManager.instance.primaryFocus?.unfocus();
-    setState(() {
-      _submitting = true;
-      _error = null;
+    _screen.change(() {
+      _screen._submitting = true;
+      _screen._error = null;
     });
 
     final result = await AuthService.completeProfile(
       token: token,
-      userType: _userType!,
+      userType: _screen._userType!,
       institutionalId: _institutionalIdController.text,
       contactNumber: _contactController.text,
-      programId: _userType == 'student' ? _programId : null,
-      majorId: _userType == 'student' ? _majorId : null,
-      yearSection: _userType == 'student' ? _yearSectionController.text : null,
+      programId: _screen._userType == 'student' ? _screen._programId : null,
+      majorId: _screen._userType == 'student' ? _screen._majorId : null,
+      yearSection: _screen._userType == 'student'
+          ? _yearSectionController.text
+          : null,
     );
     if (!mounted) return;
 
     final user = result.user;
     if (!result.success || user == null) {
-      setState(() {
-        _submitting = false;
-        _error = result.message ?? 'Unable to save your profile.';
+      _screen.change(() {
+        _screen._submitting = false;
+        _screen._error = result.message ?? 'Unable to save your profile.';
       });
       return;
     }
 
-    final saved = await SessionService.updateUser(
+    final saved = await SessionController.instance.updateUser(
       user,
       chatToken: result.chatToken,
       expectedToken: token,
     );
     if (!mounted) return;
     if (!saved) {
-      setState(() {
-        _submitting = false;
-        _error = 'Your session changed. Please log in again.';
+      _screen.change(() {
+        _screen._submitting = false;
+        _screen._error = 'Your session changed. Please log in again.';
       });
       return;
     }
@@ -210,8 +231,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     ).pushNamedAndRemoveUntil(AppRoutes.forUser(user), (_) => false);
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Widget _buildView(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final surface = isDark ? const Color(0xFF24215F) : Colors.white;
     final foreground = isDark ? Colors.white : _navy;
@@ -231,7 +251,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           backgroundColor: surface,
           surfaceTintColor: Colors.transparent,
           leading: IconButton(
-            onPressed: _submitting ? null : _handleBack,
+            onPressed: _screen._submitting ? null : _handleBack,
             icon: Icon(Icons.arrow_back, color: foreground),
             tooltip: 'Back',
           ),
@@ -281,9 +301,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     duration: MediaQuery.disableAnimationsOf(context)
                         ? Duration.zero
                         : const Duration(milliseconds: 180),
-                    child: _section == 0
+                    child: _screen._section == 0
                         ? _buildTypeSection(foreground, muted, isDark)
-                        : _requiresInstitutionalId && _section == 1
+                        : _requiresInstitutionalId && _screen._section == 1
                         ? _buildInstitutionalIdSection(
                             foreground,
                             muted,
@@ -302,7 +322,8 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
 
   Widget _primaryAction() {
     final finishing =
-        _section != 0 && !(_requiresInstitutionalId && _section == 1);
+        _screen._section != 0 &&
+        !(_requiresInstitutionalId && _screen._section == 1);
     final style = FilledButton.styleFrom(
       backgroundColor: _navy,
       foregroundColor: Colors.white,
@@ -314,9 +335,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     if (!finishing) {
       return FilledButton(
         key: const ValueKey('profile-setup-primary-action'),
-        onPressed: _submitting
+        onPressed: _screen._submitting
             ? null
-            : _section == 0
+            : _screen._section == 0
             ? _next
             : _nextToContact,
         style: style,
@@ -325,9 +346,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
     }
     return FilledButton.icon(
       key: const ValueKey('profile-setup-primary-action'),
-      onPressed: _submitting ? null : _finish,
+      onPressed: _screen._submitting ? null : _finish,
       style: style,
-      icon: _submitting
+      icon: _screen._submitting
           ? const SizedBox(
               width: 18,
               height: 18,
@@ -338,7 +359,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             )
           : const Icon(Icons.check, size: 19),
       label: Text(
-        _submitting
+        _screen._submitting
             ? 'Saving...'
             : widget.editingUser == null
             ? 'Finish'
@@ -369,7 +390,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           const SizedBox(height: 24),
           DropdownButtonFormField<String>(
             isExpanded: true,
-            initialValue: _userType,
+            initialValue: _screen._userType,
             decoration: _inputDecoration(
               hint: 'Select account type',
               icon: Icons.person_outline,
@@ -380,12 +401,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               DropdownMenuItem(value: 'faculty', child: Text('Faculty')),
               DropdownMenuItem(value: 'guest', child: Text('Guest / Visitor')),
             ],
-            onChanged: (value) => setState(() {
-              _userType = value;
-              _error = null;
+            onChanged: (value) => _screen.change(() {
+              _screen._userType = value;
+              _screen._error = null;
             }),
           ),
-          if (_error != null) _InlineError(message: _error!),
+          if (_screen._error != null) _InlineError(message: _screen._error!),
           if (widget.editingUser != null) ...[
             const SizedBox(height: 34),
             _primaryAction(),
@@ -409,7 +430,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Text(
-              _userType == 'faculty'
+              _screen._userType == 'faculty'
                   ? 'Enter your faculty ID'
                   : 'Enter your student ID',
               style: TextStyle(
@@ -420,7 +441,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
             ),
             const SizedBox(height: 6),
             Text(
-              _userType == 'faculty'
+              _screen._userType == 'faculty'
                   ? 'Provide your current faculty ID.'
                   : 'Provide your current student ID.',
               style: TextStyle(color: muted, fontSize: 14),
@@ -430,7 +451,9 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               controller: _institutionalIdController,
               textInputAction: TextInputAction.done,
               decoration: _inputDecoration(
-                hint: _userType == 'faculty' ? 'Faculty ID' : 'Student ID',
+                hint: _screen._userType == 'faculty'
+                    ? 'Faculty ID'
+                    : 'Student ID',
                 icon: Icons.badge_outlined,
                 isDark: isDark,
               ),
@@ -442,11 +465,15 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 return null;
               },
             ),
-            if (_userType == 'student') ...[
+            if (_screen._userType == 'student') ...[
               const SizedBox(height: 18),
-              if (_academicLoading) const LinearProgressIndicator(color: _navy),
-              if (_academicError != null) ...[
-                Text(_academicError!, style: TextStyle(color: foreground)),
+              if (_screen._academicLoading)
+                const LinearProgressIndicator(color: _navy),
+              if (_screen._academicError != null) ...[
+                Text(
+                  _screen._academicError!,
+                  style: TextStyle(color: foreground),
+                ),
                 TextButton(
                   onPressed: _loadAcademic,
                   child: const Text('Retry'),
@@ -454,9 +481,14 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
               ],
               DropdownButtonFormField<int>(
                 isExpanded: true,
-                key: ValueKey('program-$_programId-${_programs.length}'),
-                initialValue: _programs.any((item) => item['id'] == _programId)
-                    ? _programId
+                key: ValueKey(
+                  'program-${_screen._programId}-${_screen._programs.length}',
+                ),
+                initialValue:
+                    _screen._programs.any(
+                      (item) => item['id'] == _screen._programId,
+                    )
+                    ? _screen._programId
                     : null,
                 decoration:
                     _inputDecoration(
@@ -467,7 +499,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                       labelText: 'Program *',
                       floatingLabelBehavior: FloatingLabelBehavior.auto,
                     ),
-                items: _programs
+                items: _screen._programs
                     .map(
                       (program) => DropdownMenuItem<int>(
                         value: program['id'] as int,
@@ -475,12 +507,12 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                       ),
                     )
                     .toList(),
-                onChanged: _academicLoading
+                onChanged: _screen._academicLoading
                     ? null
-                    : (value) => setState(() {
-                        _programId = value;
-                        _majorId = null;
-                        _error = null;
+                    : (value) => _screen.change(() {
+                        _screen._programId = value;
+                        _screen._majorId = null;
+                        _screen._error = null;
                       }),
                 validator: (value) =>
                     value == null ? 'Select your program.' : null,
@@ -489,11 +521,13 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 const SizedBox(height: 18),
                 DropdownButtonFormField<int>(
                   key: ValueKey(
-                    'major-$_programId-$_majorId-${_selectedMajors.length}',
+                    'major-${_screen._programId}-${_screen._majorId}-${_selectedMajors.length}',
                   ),
                   initialValue:
-                      _selectedMajors.any((item) => item['id'] == _majorId)
-                      ? _majorId
+                      _selectedMajors.any(
+                        (item) => item['id'] == _screen._majorId,
+                      )
+                      ? _screen._majorId
                       : null,
                   isExpanded: true,
                   decoration:
@@ -516,16 +550,16 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                         ),
                       )
                       .toList(),
-                  onChanged: (value) => setState(() {
-                    _majorId = value;
-                    _error = null;
+                  onChanged: (value) => _screen.change(() {
+                    _screen._majorId = value;
+                    _screen._error = null;
                   }),
                   validator: (value) =>
                       value == null ? 'Select your BTLED major.' : null,
                 ),
               ],
             ],
-            if (_error != null) _InlineError(message: _error!),
+            if (_screen._error != null) _InlineError(message: _screen._error!),
             if (widget.editingUser != null) ...[
               const SizedBox(height: 34),
               _primaryAction(),
@@ -581,7 +615,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                 return null;
               },
             ),
-            if (_userType == 'student') ...[
+            if (_screen._userType == 'student') ...[
               const SizedBox(height: 20),
               TextFormField(
                 controller: _yearSectionController,
@@ -600,7 +634,7 @@ class _ProfileSetupScreenState extends State<ProfileSetupScreen> {
                     ),
               ),
             ],
-            if (_error != null) _InlineError(message: _error!),
+            if (_screen._error != null) _InlineError(message: _screen._error!),
             if (widget.editingUser != null) ...[
               const SizedBox(height: 34),
               _primaryAction(),
