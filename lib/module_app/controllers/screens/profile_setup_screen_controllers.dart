@@ -13,4 +13,10 @@ class ProfileSetupScreenController extends CampusScreenController {
   String? _academicError;
   List<Map<String, dynamic>> _programs = [], _majors = [];
   int? _programId, _majorId;
+  bool _idTouched = false;
+  bool _programTouched = false;
+  bool _majorTouched = false;
+  bool _contactTouched = false;
+  bool _detailsSubmitted = false;
+  bool _contactSubmitted = false;
 }

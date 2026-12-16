@@ -69,7 +69,7 @@ class _NotificationPermissionSheetState
         _service.authorizationStatus == AuthorizationStatus.provisional) {
       return 'Notification permission is already allowed. Tap Retry connection to register this device.';
     }
-    return 'Allow CampusHub to notify you when your products are approved.';
+    return 'Allow CampusHub to send order, booking and seller updates to this device.';
   }
 
   Future<void> _enable() async {
@@ -95,75 +95,120 @@ class _NotificationPermissionSheetState
     }
   }
 
-  Widget _buildView(BuildContext context) => SafeArea(
-    child: SingleChildScrollView(
-      padding: const EdgeInsets.all(24),
-      child: ValueListenableBuilder<int>(
-        valueListenable: _service.stateChanges,
-        builder: (context, _, child) => Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            const Text(
-              'Notifications',
-              style: TextStyle(
-                color: navy,
-                fontSize: 20,
-                fontWeight: FontWeight.w700,
+  Widget _buildView(BuildContext context) => SizedBox(
+    width: double.infinity,
+    child: SafeArea(
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 24),
+        child: ValueListenableBuilder<int>(
+          valueListenable: _service.stateChanges,
+          builder: (context, _, child) => Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFF1F1F8),
+                      borderRadius: BorderRadius.circular(10),
+                    ),
+                    child: const Icon(
+                      Icons.notifications_none_rounded,
+                      color: navy,
+                      size: 22,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  const Expanded(
+                    child: Text(
+                      'Notifications',
+                      style: TextStyle(
+                        color: navy,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: _service.isRegistered
+                          ? const Color(0xFFFCB315).withValues(alpha: 0.18)
+                          : const Color(0xFFF1F5F9),
+                      borderRadius: BorderRadius.circular(999),
+                    ),
+                    child: Text(
+                      _service.isRegistered ? 'Enabled' : 'Off',
+                      style: TextStyle(
+                        color: _service.isRegistered
+                            ? navy
+                            : const Color(0xFF64748B),
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              _message,
-              style: const TextStyle(color: navy, fontSize: 14, height: 1.5),
-            ),
-            const SizedBox(height: 20),
-            if (!_service.isRegistered)
-              FilledButton(
-                onPressed:
-                    _screen._busy ||
-                        !_service.hasSession ||
-                        !_service.isSupported
-                    ? null
-                    : _permanentlyDenied
-                    ? _openSettings
-                    : _enable,
-                style: FilledButton.styleFrom(
-                  backgroundColor: navy,
-                  foregroundColor: Colors.white,
-                  minimumSize: const Size.fromHeight(48),
-                ),
-                child: Text(
-                  _screen._busy
-                      ? 'Connecting…'
+              const SizedBox(height: 12),
+              Text(
+                _message,
+                style: const TextStyle(color: navy, fontSize: 14, height: 1.5),
+              ),
+              const SizedBox(height: 18),
+              if (!_service.isRegistered)
+                FilledButton(
+                  onPressed:
+                      _screen._busy ||
+                          !_service.hasSession ||
+                          !_service.isSupported
+                      ? null
                       : _permanentlyDenied
-                      ? 'Open notification settings'
-                      : _service.authorizationStatus ==
-                                AuthorizationStatus.authorized ||
-                            _service.authorizationStatus ==
-                                AuthorizationStatus.provisional
-                      ? 'Retry connection'
-                      : 'Enable notifications',
+                      ? _openSettings
+                      : _enable,
+                  style: FilledButton.styleFrom(
+                    backgroundColor: navy,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size.fromHeight(48),
+                  ),
+                  child: Text(
+                    _screen._busy
+                        ? 'Connecting…'
+                        : _permanentlyDenied
+                        ? 'Open notification settings'
+                        : _service.authorizationStatus ==
+                                  AuthorizationStatus.authorized ||
+                              _service.authorizationStatus ==
+                                  AuthorizationStatus.provisional
+                        ? 'Retry connection'
+                        : 'Enable notifications',
+                  ),
+                ),
+              if (!_service.isRegistered &&
+                  !_permanentlyDenied &&
+                  _service.isSupported &&
+                  _service.hasSession)
+                TextButton(
+                  onPressed: _screen._busy ? null : _openSettings,
+                  style: TextButton.styleFrom(foregroundColor: navy),
+                  child: const Text('Open notification settings'),
+                ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  style: TextButton.styleFrom(foregroundColor: navy),
+                  child: const Text('Close'),
                 ),
               ),
-            if (!_service.isRegistered &&
-                !_permanentlyDenied &&
-                _service.isSupported &&
-                _service.hasSession)
-              TextButton(
-                onPressed: _screen._busy ? null : _openSettings,
-                style: TextButton.styleFrom(foregroundColor: navy),
-                child: const Text('Open notification settings'),
-              ),
-            Align(
-              alignment: Alignment.centerRight,
-              child: TextButton(
-                onPressed: () => Navigator.pop(context),
-                style: TextButton.styleFrom(foregroundColor: navy),
-                child: const Text('Close'),
-              ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     ),

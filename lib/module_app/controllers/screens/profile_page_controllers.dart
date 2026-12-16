@@ -9,7 +9,7 @@ class ProfilePageController extends CampusScreenController {
   bool _loading = true;
   Map<String, dynamic>? _sellerState;
   String? _sellerError;
-  bool _changingPhoto = false;
+  ProfilePhotoKind? _changingPhoto;
   int _profileVersion = 0;
   bool _handledSellerFlow = false;
 }

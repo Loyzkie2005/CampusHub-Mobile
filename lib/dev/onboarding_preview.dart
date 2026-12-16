@@ -1,6 +1,4 @@
 import 'package:campushub/module_app/theme/app_typography.dart';
-// Standalone visual QA only; never imported by the normal app entry point.
-// HTTP and preferences are memory-only: no real login, account writes or APIs.
 import 'dart:convert';
 import 'package:campushub/module_app/routes/app_routes.dart';
 import 'package:campushub/module_app/screens/food_preferences_screen.dart';

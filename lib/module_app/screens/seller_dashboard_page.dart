@@ -1,28 +1,25 @@
 import '../theme/refresh_indicator_colors.dart';
 import '../widgets/navigation/campushub_header.dart';
-import 'dart:math' as math;
 import 'dart:async';
 
-import 'package:iconsax_flutter/iconsax_flutter.dart';
 import 'package:flutter/material.dart';
 import '../routes/app_routes.dart';
 import '../services/auth_service.dart';
 import '../services/seller_application_service.dart';
 import '../widgets/home/home_preview_cards.dart';
 import '../widgets/navigation/seller_drawer.dart';
+import '../widgets/navigation/drawer_route.dart';
 import '../widgets/profile/profile_widgets.dart';
 import 'products_screen.dart';
 import 'messages_screen.dart';
 import 'profile_page.dart';
-import 'search_page.dart';
 import '../widgets/navigation/drawer_page_scaffold.dart';
 import 'profile_details_pages.dart';
+import 'settings_page.dart';
 import 'help_support_page.dart';
 import 'facilities/facility_booking_history_screen.dart';
 import 'seller_workspace_content.dart';
 import 'seller_bundle_form.dart';
-import 'seller_demo_bundle_page.dart';
-import '../services/demo_bundle_store.dart';
 import 'package:get/get.dart' show GetBuilder;
 import '../controllers/screen_controller.dart';
 
@@ -170,7 +167,6 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
           };
         });
         unawaited(_refreshRecommendations('admin'));
-        unawaited(_refreshRecommendations('synthetic'));
       }
     } catch (error) {
       if (error is SellerApplicationException &&
@@ -298,9 +294,8 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     Navigator.push(
       context,
       MaterialPageRoute<void>(
-        builder: (_) => Scaffold(
-          appBar: AppBar(title: const Text('Profile')),
-          body: ProfilePage(
+        builder: (_) => ProfileScaffold(
+          child: ProfilePage(
             initialSection: accountSecurity ? 'account-security' : null,
             onUserChanged: (user) {
               if (mounted && user.id == widget.user.id) {
@@ -313,15 +308,165 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     );
   }
 
-  void _openSearch() {
-    if (widget.onSearch != null) {
-      widget.onSearch!();
-      return;
-    }
-    Navigator.of(
-      context,
-    ).push(MaterialPageRoute<void>(builder: (_) => const SearchPage()));
+  Widget _peerDrawer(SellerDestination selected) {
+    final resolvedUser = _screen._profileUser ?? widget.user;
+    final service = widget.service;
+    final onBack = widget.onBackToCampusHub;
+    final onProfile = widget.onProfile;
+    final onMessages = widget.onMessages;
+    final onNotifications = widget.onNotifications;
+    final onSearch = widget.onSearch;
+    final initialRecommendationSource = widget.initialRecommendationSource;
+    final onRecommendationSourceChanged = widget.onRecommendationSourceChanged;
+    return Builder(
+      builder: (drawerContext) => CampusHubDrawer(
+        user: resolvedUser,
+        sellerApproved: true,
+        selected: selected,
+        onSelected: (destination) {
+          final navigator = Navigator.of(drawerContext);
+          navigator.pop();
+          if (destination == selected) return;
+          if (destination == SellerDestination.home) {
+            if (onBack != null) {
+              onBack();
+            } else {
+              navigator.pushNamedAndRemoveUntil(
+                AppRoutes.dashboard,
+                (_) => false,
+              );
+            }
+            return;
+          }
+          if (destination == SellerDestination.profile) {
+            if (onProfile != null) {
+              navigator.popUntil((route) => route.isFirst);
+              onProfile();
+            } else {
+              navigator.push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ProfileScaffold(child: ProfilePage()),
+                ),
+              );
+            }
+            return;
+          }
+          if (destination == SellerDestination.settings) {
+            navigator.push(
+              drawerRoute<void>(
+                SettingsPage(user: resolvedUser, sellerApproved: true),
+              ),
+            );
+            return;
+          }
+          if (destination == SellerDestination.help) {
+            navigator.push(drawerRoute<void>(const HelpSupportPage()));
+            return;
+          }
+          if (destination == SellerDestination.purchases) {
+            navigator.pushReplacement(
+              drawerRoute<void>(
+                _buildPurchasesPage(
+                  resolvedUser,
+                  onBack,
+                  onProfile,
+                  onNotifications,
+                ),
+              ),
+            );
+            return;
+          }
+          if (destination == SellerDestination.bookings) {
+            navigator.pushReplacement(
+              drawerRoute<void>(
+                _buildBookingsPage(
+                  resolvedUser,
+                  onBack,
+                  onProfile,
+                  onNotifications,
+                ),
+              ),
+            );
+            return;
+          }
+          navigator.pushReplacement(
+            drawerRoute<void>(
+              SellerDashboardPage(
+                user: resolvedUser,
+                service: service,
+                initialDestination: destination,
+                onBackToCampusHub: onBack,
+                onProfile: onProfile,
+                onMessages: onMessages,
+                onNotifications: onNotifications,
+                onSearch: onSearch,
+                initialRecommendationSource: initialRecommendationSource,
+                onRecommendationSourceChanged: onRecommendationSourceChanged,
+              ),
+            ),
+          );
+        },
+        onProfile: () {
+          final navigator = Navigator.of(drawerContext);
+          navigator.pop();
+          if (onProfile != null) {
+            navigator.popUntil((route) => route.isFirst);
+            onProfile();
+          } else {
+            navigator.push(
+              MaterialPageRoute<void>(
+                builder: (_) => const ProfileScaffold(child: ProfilePage()),
+              ),
+            );
+          }
+        },
+      ),
+    );
   }
+
+  Widget _buildPurchasesPage(
+    AuthUser resolvedUser,
+    VoidCallback? onBack,
+    VoidCallback? onProfile,
+    VoidCallback? onNotifications,
+  ) => Builder(
+    builder: (pageContext) => ProfileOrdersPage(
+      fromDrawer: true,
+      user: resolvedUser,
+      drawer: _peerDrawer(SellerDestination.purchases),
+      onProfile: onProfile,
+      onNotifications: onNotifications,
+      onBrowseProducts: () {
+        if (onBack != null) {
+          onBack();
+        } else {
+          Navigator.of(pageContext).pop();
+        }
+      },
+    ),
+  );
+
+  Widget _buildBookingsPage(
+    AuthUser resolvedUser,
+    VoidCallback? onBack,
+    VoidCallback? onProfile,
+    VoidCallback? onNotifications,
+  ) => Builder(
+    builder: (pageContext) => FacilityBookingHistoryScreen(
+      fromDrawer: true,
+      user: resolvedUser,
+      drawer: _peerDrawer(SellerDestination.bookings),
+      onProfile: onProfile,
+      onNotifications: onNotifications,
+      onBookFacility: () {
+        if (onBack != null) {
+          onBack();
+        } else {
+          Navigator.of(pageContext).pop();
+        }
+      },
+    ),
+  );
 
   Future<void> _select(SellerDestination destination) async {
     if (widget.homeSection && widget.onOpenDestination != null) {
@@ -330,35 +475,47 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     }
     if (_scaffold.currentState?.isDrawerOpen == true) Navigator.pop(context);
     if (!_screen._approved) return;
-    if (destination == SellerDestination.profile ||
-        destination == SellerDestination.settings) {
-      _openProfile(accountSecurity: destination == SellerDestination.settings);
+    if (destination == _screen._selected) return;
+    if (destination == SellerDestination.profile) {
+      _openProfile();
+      return;
+    }
+    if (destination == SellerDestination.settings) {
+      final seller = _screen._data['seller'];
+      Navigator.of(context).push(
+        drawerRoute<void>(
+          SettingsPage(
+            user: _screen._profileUser ?? widget.user,
+            sellerApproved: _screen._approved,
+            sellerDeliveryEnabled:
+                seller is Map && seller['seller_delivery_enabled'] == true,
+            onSellerDeliveryChanged: (_) => _load(),
+          ),
+        ),
+      );
       return;
     }
     if (destination == SellerDestination.help) {
-      Navigator.of(
-        context,
-      ).push(MaterialPageRoute<void>(builder: (_) => const HelpSupportPage()));
+      Navigator.of(context).push(drawerRoute<void>(const HelpSupportPage()));
       return;
     }
     if (destination == SellerDestination.purchases ||
         destination == SellerDestination.bookings) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => destination == SellerDestination.purchases
-              ? ProfileOrdersPage(
-                  fromDrawer: true,
-                  user: _screen._profileUser ?? widget.user,
-                  onProfile: _openProfile,
-                  onSearch: _openSearch,
-                  onNotifications: widget.onNotifications,
+      final resolvedUser = _screen._profileUser ?? widget.user;
+      Navigator.of(context).pushReplacement(
+        drawerRoute<void>(
+          destination == SellerDestination.purchases
+              ? _buildPurchasesPage(
+                  resolvedUser,
+                  widget.onBackToCampusHub,
+                  widget.onProfile,
+                  widget.onNotifications,
                 )
-              : FacilityBookingHistoryScreen(
-                  fromDrawer: true,
-                  user: _screen._profileUser ?? widget.user,
-                  onProfile: _openProfile,
-                  onSearch: _openSearch,
-                  onNotifications: widget.onNotifications,
+              : _buildBookingsPage(
+                  resolvedUser,
+                  widget.onBackToCampusHub,
+                  widget.onProfile,
+                  widget.onNotifications,
                 ),
         ),
       );
@@ -384,40 +541,7 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
     final actor = widget.user.id;
     final workspaceRequest = _screen._request;
     final recommendationRequest = _screen._recommendationRequest;
-    if (pair['source'] == 'synthetic') {
-      if (!_screen._approved || !DemoBundleStore.validPair(pair)) return;
-      final store = DemoBundleStore(actor);
-      try {
-        final saved = await store.find(pair);
-        if (!mounted ||
-            actor != widget.user.id ||
-            workspaceRequest != _screen._request ||
-            recommendationRequest != _screen._recommendationRequest) {
-          return;
-        }
-        await Navigator.push(
-          context,
-          MaterialPageRoute(
-            builder: (_) => SellerDemoBundlePage(
-              pair: saved == null
-                  ? pair
-                  : Map<String, dynamic>.from(saved['recommendation']),
-              store: store,
-              saved: saved,
-            ),
-          ),
-        );
-      } catch (_) {
-        if (mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-              content: Text('Unable to read demo storage. Please retry.'),
-            ),
-          );
-        }
-      }
-      return;
-    }
+    if (!{'live', 'admin'}.contains(pair['source'])) return;
     Map<String, dynamic> verified;
     try {
       verified = await widget.service.recommendationAction(
@@ -503,7 +627,7 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
   }
 
   Future<void> _refreshRecommendations(String source) async {
-    if (!{'admin', 'live', 'synthetic'}.contains(source)) return;
+    if (!{'admin', 'live'}.contains(source)) return;
     final generation = (_screen._sectionRequests[source] ?? 0) + 1;
     _screen._sectionRequests[source] = generation;
     final workspaceRequest = _screen._request;
@@ -600,6 +724,7 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
         'recommendation_sections': sections,
       },
     );
+    if (source == 'live') unawaited(_refreshRecommendations('admin'));
   }
 
   void _updateAdminDecision(
@@ -696,6 +821,7 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
                   recommendationsLoading: _screen._recommendationsLoading,
                   onAddProduct: () {},
                   onReload: _load,
+                  service: widget.service,
                   onOrderProgress: widget.service.orderProgress,
                   onPeriod: _changePeriod,
                   salesRefreshing: _screen._salesLoading,
@@ -709,14 +835,66 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
         ),
       );
     }
+    if (_screen._approved && _screen._selected == SellerDestination.messages) {
+      return ProfileTheme(
+        child: MessagesPage(
+          fromDrawer: true,
+          user: _screen._profileUser ?? widget.user,
+          drawer: SellerDrawer(
+            user: widget.user,
+            selected: _screen._selected,
+            pendingOrders:
+                (_screen._data['overview']?['pending_orders'] as int?) ?? 0,
+            onSelected: _select,
+            onBackToCampusHub: _backHome,
+            onProfile: _openProfile,
+          ),
+          onNotifications: widget.onNotifications,
+          onProfile: _openProfile,
+        ),
+      );
+    }
     return ProfileTheme(
       child: Scaffold(
         key: _scaffold,
         backgroundColor: Colors.white,
+        floatingActionButton:
+            _screen._approved &&
+                _screen._selected == SellerDestination.products &&
+                !_screen._loading &&
+                _screen._error == null
+            ? FloatingActionButton.extended(
+                key: const ValueKey('seller-add-product'),
+                tooltip: 'Add Product',
+                elevation: 2,
+                focusElevation: 3,
+                hoverElevation: 3,
+                highlightElevation: 4,
+                backgroundColor: HomeAppColors.navy,
+                foregroundColor: Colors.white,
+                shape: const StadiumBorder(),
+                // Bundles are created only from Bundle Suggestions (Apriori or admin), never manually here.
+                onPressed: () async {
+                  await ProductsScreen.showAddProductPage(
+                    context,
+                    onViewProducts: () => _select(SellerDestination.products),
+                    onBackHome: _backHome,
+                  );
+                  if (mounted) await _load();
+                },
+                icon: const Icon(Icons.add),
+                label: const Text(
+                  'Add Product',
+                  style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                ),
+              )
+            : null,
         drawer: _screen._approved
             ? SellerDrawer(
                 user: widget.user,
                 selected: _screen._selected,
+                pendingOrders:
+                    (_screen._data['overview']?['pending_orders'] as int?) ?? 0,
                 onSelected: _select,
                 onBackToCampusHub: _backHome,
                 onProfile: _openProfile,
@@ -733,130 +911,88 @@ class _SellerDashboardPageState extends State<SellerDashboardPage>
               ? () => _scaffold.currentState?.openDrawer()
               : null,
           onProfile: _openProfile,
-          onSearch:
-              _screen._selected == SellerDestination.products &&
-                  _screen._approved
-              ? null
-              : _openSearch,
           onNotifications: widget.onNotifications,
           avatarKey: const ValueKey('seller-header-profile-avatar'),
           leading: _screen._approved
               ? null
               : HeaderBackButton(onPressed: _backHome),
-          extraActions: [
-            if (_screen._selected == SellerDestination.products &&
-                _screen._approved)
-              IconButton(
-                tooltip: _screen._productSearchOpen
-                    ? 'Close search'
-                    : 'Search my products',
-                icon: _screen._productSearchOpen
-                    ? Transform.rotate(
-                        angle: math.pi / 4,
-                        child: const Icon(
-                          Iconsax.add_copy,
-                          color: HomeAppColors.navy,
-                        ),
-                      )
-                    : const Icon(
-                        Iconsax.search_normal_1_copy,
-                        color: HomeAppColors.navy,
-                      ),
-
-                onPressed: () {
-                  if (_screen._productSearchOpen) {
-                    FocusScope.of(context).unfocus();
-                  }
-                  _screen.change(
-                    () => _screen._productSearchOpen =
-                        !_screen._productSearchOpen,
-                  );
-                },
-              ),
-          ],
         ),
         body: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Expanded(
-              child:
-                  _screen._approved &&
-                      _screen._selected == SellerDestination.messages
-                  ? const MessagesPage()
-                  : RefreshIndicator(
-                      color: RefreshIndicatorColors.foreground,
-                      backgroundColor: RefreshIndicatorColors.background,
-                      onRefresh: _load,
-                      child:
-                          _screen._loading ||
-                              _screen._error != null ||
-                              !_screen._approved
-                          ? ListView(
-                              physics: const AlwaysScrollableScrollPhysics(),
-                              padding: const EdgeInsets.all(24),
-                              children: [
-                                if (_screen._loading)
-                                  const Center(
-                                    child: CircularProgressIndicator(
-                                      color: HomeAppColors.navy,
-                                    ),
-                                  )
-                                else ...[
-                                  Text(
-                                    _screen._error ??
-                                        'Approved active seller access is required.',
-                                  ),
-                                  TextButton(
-                                    onPressed: _load,
-                                    child: const Text('Retry'),
-                                  ),
-                                  TextButton(
-                                    onPressed: _backHome,
-                                    child: const Text('Back to CampusHub'),
-                                  ),
-                                ],
-                              ],
+              child: RefreshIndicator(
+                color: RefreshIndicatorColors.foreground,
+                backgroundColor: RefreshIndicatorColors.background,
+                onRefresh: _load,
+                child:
+                    _screen._loading ||
+                        _screen._error != null ||
+                        !_screen._approved
+                    ? ListView(
+                        physics: const AlwaysScrollableScrollPhysics(),
+                        padding: const EdgeInsets.all(24),
+                        children: [
+                          if (_screen._loading)
+                            const Center(
+                              child: CircularProgressIndicator(
+                                color: HomeAppColors.navy,
+                              ),
                             )
-                          : SellerWorkspaceContent(
-                              destination: _screen._selected,
-                              productSearchOpen: _screen._productSearchOpen,
-                              data: _screen._data,
-                              sellerFirstName: widget.user.firstName,
-                              onNavigate: _select,
-                              onCreateBundle: _createBundle,
-                              onDismissRecommendation: _dismissRecommendation,
-                              onDeclineRecommendation: _declineRecommendation,
-                              onAcceptRecommendation: _acceptRecommendation,
-                              recommendationLoadingSources:
-                                  _screen._sectionLoading,
-                              onRecommendationSource: _refreshRecommendations,
-                              recommendationsLoading:
-                                  _screen._recommendationsLoading,
-                              onAddProduct: () async {
-                                await ProductsScreen.showAddProductPage(
-                                  context,
-                                  onViewProducts: () =>
-                                      _select(SellerDestination.products),
-                                  onBackHome: _backHome,
-                                );
-                                if (mounted) await _load();
-                              },
-                              onReload: _load,
-                              onOrderProgress: widget.service.orderProgress,
-                              onPeriod: _changePeriod,
-                              salesRefreshing: _screen._salesLoading,
-                              salesError: _screen._salesError,
-                              onSalesRetry: () =>
-                                  _refreshSales(_screen._period),
-                              onOrdersPage: (value) {
-                                _screen._ordersPage = value;
-                                _load();
-                              },
-                              afterSalesTrend:
-                                  widget.afterSalesTrend ??
-                                  widget.afterInventoryAlerts,
+                          else ...[
+                            Text(
+                              _screen._error ??
+                                  'Approved active seller access is required.',
                             ),
-                    ),
+                            TextButton(
+                              onPressed: _load,
+                              child: const Text('Retry'),
+                            ),
+                            TextButton(
+                              onPressed: _backHome,
+                              child: const Text('Back to CampusHub'),
+                            ),
+                          ],
+                        ],
+                      )
+                    : SellerWorkspaceContent(
+                        destination: _screen._selected,
+                        productSearchOpen: _screen._productSearchOpen,
+                        data: _screen._data,
+                        sellerFirstName: widget.user.firstName,
+                        onNavigate: _select,
+                        onCreateBundle: _createBundle,
+                        onDismissRecommendation: _dismissRecommendation,
+                        onDeclineRecommendation: _declineRecommendation,
+                        onAcceptRecommendation: _acceptRecommendation,
+                        recommendationLoadingSources: _screen._sectionLoading,
+                        onRecommendationSource: _refreshRecommendations,
+                        recommendationsLoading: _screen._recommendationsLoading,
+                        onAddProduct: () async {
+                          await ProductsScreen.showAddProductPage(
+                            context,
+                            onViewProducts: () =>
+                                _select(SellerDestination.products),
+                            onBackHome: _backHome,
+                          );
+                          if (mounted) await _load();
+                        },
+                        onReload: _load,
+                        service: widget.service,
+                        onOrderProgress: widget.service.orderProgress,
+                        onPeriod: _changePeriod,
+                        salesRefreshing: _screen._salesLoading,
+                        salesError: _screen._salesError,
+                        onSalesRetry: () => _refreshSales(_screen._period),
+                        onOrdersPage: (value) {
+                          _screen._ordersPage = value;
+                          _load();
+                        },
+                        afterSalesTrend:
+                            widget.afterSalesTrend ??
+                            widget.afterInventoryAlerts,
+                      ),
+              ),
             ),
           ],
         ),

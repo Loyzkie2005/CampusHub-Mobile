@@ -1233,10 +1233,15 @@ void main() {
       expect(tester.getCenter(legend).dx, closeTo(width / 2, 1.0));
       final availableDy = tester
           .getCenter(
-            find.descendant(of: legend, matching: find.text('Available')),
+            find.descendant(of: legend, matching: find.text('Reservation')),
           )
           .dy;
-      for (final text in ['Available', 'Closed', 'Unavailable', 'Reserved']) {
+      for (final text in [
+        'Reservation',
+        'Pending',
+        'Class',
+        'Unavailable',
+      ]) {
         final itemFinder = find.descendant(
           of: legend,
           matching: find.text(text),
@@ -1305,12 +1310,16 @@ void main() {
         matching: find.byType(Text),
       );
       expect(tester.widget<Text>(restrictedNumber).style!.color, bookingMuted);
-      for (final (n, color) in [
-        (1, bookingGreen),
-        (3, bookingBlueDot),
-        (4, scheduleMaintenance),
-        (5, bookingGoldText),
-      ]) {
+      // Reserved = solid navy, class = solid teal (maintenance shows the no-sign).
+      expect(
+        find.byKey(
+          ValueKey(
+            'schedule-prohibited-${FacilityBookingService.dateKey(DateTime(month.year, month.month, 4))}',
+          ),
+        ),
+        findsOneWidget,
+      );
+      for (final (n, color) in [(3, bookingNavy), (5, scheduleClass)]) {
         expect(
           find.descendant(
             of: day(DateTime(month.year, month.month, n)),
@@ -1335,7 +1344,21 @@ void main() {
       final selectedNumber = tester.widget<Text>(
         find.descendant(of: day(chosen), matching: find.text('28')),
       );
-      expect(selectedNumber.style!.color, Colors.white);
+      // Selected = white circle with a navy outline and a navy number.
+      expect(selectedNumber.style!.color, bookingNavy);
+      expect(
+        find.descendant(
+          of: day(chosen),
+          matching: find.byWidgetPredicate(
+            (widget) =>
+                widget is DecoratedBox &&
+                widget.decoration is BoxDecoration &&
+                (widget.decoration as BoxDecoration).color == Colors.white &&
+                (widget.decoration as BoxDecoration).border != null,
+          ),
+        ),
+        findsOneWidget,
+      );
       expect(
         find.descendant(
           of: day(chosen),

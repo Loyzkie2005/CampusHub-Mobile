@@ -27,6 +27,36 @@ class AddToCartFeedback {
   static OverlayEntry? _entry;
   static final GlobalKey<_AddToCartOverlayState> _overlayKey = GlobalKey();
 
+  static void alreadyInCart(BuildContext context, String productName) {
+    _dismiss();
+    showNotice(context, '$productName is already in your cart.');
+  }
+
+  static void showNotice(
+    BuildContext context,
+    String message, {
+    VoidCallback? onUndo,
+  }) {
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          backgroundColor: HomeAppColors.navy,
+          duration: const Duration(seconds: 3),
+          // Flutter otherwise keeps snack bars with an action open.
+          persist: false,
+          content: Text(message, style: const TextStyle(color: Colors.white)),
+          action: onUndo == null
+              ? null
+              : SnackBarAction(
+                  label: 'Undo',
+                  textColor: HomeAppColors.gold,
+                  onPressed: onUndo,
+                ),
+        ),
+      );
+  }
+
   /// Shows the success overlay, or the alert overlay when [success] is false.
   static void show(BuildContext context, {bool success = true}) {
     final message = success ? successMessage : failureMessage;

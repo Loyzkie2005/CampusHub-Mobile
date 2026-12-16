@@ -1,6 +1,6 @@
 /// Shared API configuration for local development and online builds.
 /// Set CAMPUSHUB_API_BASE_URL to an HTTPS origin for an online APK.
-/// Without it, existing PC/LAN development addresses remain available.
+/// Default builds use localhost. A LAN or emulator host must be selected explicitly.
 class ApiConfig {
   ApiConfig._();
 
@@ -28,31 +28,12 @@ class ApiConfig {
     return uri.origin;
   }
 
-  /// Default PC address for the current LAN connection.
+  /// Local development through the PC loopback or Android USB forwarding.
   /// Override it at launch with `--dart-define=CAMPUSHUB_HOST_IP=<IP>`.
   static const String hostIp = String.fromEnvironment(
     'CAMPUSHUB_HOST_IP',
-    defaultValue: '192.168.1.11',
+    defaultValue: '127.0.0.1',
   );
-
-  /// Previous laptop addresses, mobile hotspot, and ADB reverse loopback.
-  /// 127.0.0.1 = ADB reverse tethering (adb reverse tcp:8000 tcp:8000)
-  /// 192.168.137.1 = Windows Mobile Hotspot default gateway (PC-to-phone tethering).
-  static const List<String> fallbackHostIps = [
-    '127.0.0.1', // ADB reverse loopback
-    '192.168.1.11', // PC Ethernet address verified November 11, 2026
-    '192.168.0.116', // Previous PC Wi-Fi address
-    '192.168.0.122', // Previous PC Wi-Fi address
-    '192.168.137.1', // Windows Mobile Hotspot
-    '192.168.0.159', // Previous Wi-Fi address
-    '192.168.1.187', // Previous PC Wi-Fi address
-    '192.168.137.100', // Current PC address on the hotspot network
-    '10.0.2.2',
-    '10.214.157.171',
-    '10.219.142.170',
-    '192.168.0.154',
-    '192.168.1.103',
-  ];
 
   static const int port = 8000;
   static const int chatPort = 8001;
@@ -67,7 +48,7 @@ class ApiConfig {
       if (trimmed == ApiConfig.baseUrl) _activeBaseUrl = ApiConfig.baseUrl;
       return;
     }
-    if (trimmed.isNotEmpty) {
+    if (Uri.tryParse(trimmed)?.scheme == 'http') {
       _activeBaseUrl = trimmed;
     }
   }
@@ -109,14 +90,9 @@ class ApiConfig {
     return 'ws://$hostIp:$chatPort/ws';
   }
 
-  /// Orders URLs by the platform most likely to reach Django first.
+  /// Do not probe old Wi-Fi addresses when the local server is down.
   static List<String> get serverBaseUrls {
-    if (usesPublicServer) return [baseUrl];
-    final hosts = [hostIp, ...fallbackHostIps];
-    return <String>{
-      ?_activeBaseUrl,
-      ...hosts.map((host) => 'http://$host:$port'),
-    }.toList(growable: false);
+    return <String>{?_activeBaseUrl, baseUrl}.toList(growable: false);
   }
 
   static List<String> get mobileApiUrls => serverBaseUrls

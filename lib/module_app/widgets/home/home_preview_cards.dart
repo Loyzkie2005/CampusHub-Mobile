@@ -241,7 +241,8 @@ class FacilityPreviewCard extends StatelessWidget {
     child: ResourceCatalogCard(
       resource: facility,
       category: facility.facilityTypeLabel,
-      showFacilityStatus: true,
+      statusLabel: facilityCardStatus(facility).$1,
+      statusOpen: facilityCardStatus(facility).$2,
       information: facilityCardInformation(facility),
       price: facility.cardPriceLabel,
       onDetails:
@@ -275,6 +276,8 @@ class ServicePreviewCard extends StatelessWidget {
     child: ResourceCatalogCard(
       resource: service.facility,
       category: service.category,
+      statusLabel: serviceCardStatus(service).$1,
+      statusOpen: serviceCardStatus(service).$2,
       information: service.facility.description,
       price: serviceCardPrice(service),
       onDetails:

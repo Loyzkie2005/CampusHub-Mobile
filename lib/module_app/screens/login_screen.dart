@@ -35,6 +35,32 @@ class _LoginScreenState extends State<LoginScreen> {
   final _passwordController = TextEditingController();
 
   static const Color primaryNavy = AuthFormStyle.navy;
+  bool _loginOptionsEdited = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _restoreRememberedLogin();
+  }
+
+  Future<void> _restoreRememberedLogin() async {
+    final saved = await SessionController.instance.rememberedLogin();
+    if (!mounted || _loginOptionsEdited || _screen._isNavigating) return;
+    _screen.change(() {
+      _screen._rememberMe = saved.enabled;
+      _screen._studentIdOrEmail = saved.identifier;
+      _studentIdOrEmailController.text = saved.identifier;
+    });
+  }
+
+  void _setRememberMe(bool value) {
+    if (_screen._isNavigating) return;
+    _loginOptionsEdited = true;
+    _screen.change(() => _screen._rememberMe = value);
+    if (!value) {
+      SessionController.instance.forgetRememberedLogin();
+    }
+  }
 
   @override
   void dispose() {
@@ -54,8 +80,10 @@ class _LoginScreenState extends State<LoginScreen> {
       _screen._loginError = null;
     });
 
+    final identifier = _studentIdOrEmailController.text.trim();
+    final remember = _screen._rememberMe;
     final result = await AuthService.login(
-      studentIdOrEmail: _studentIdOrEmailController.text.trim(),
+      studentIdOrEmail: identifier,
       password: _passwordController.text,
     );
 
@@ -73,7 +101,8 @@ class _LoginScreenState extends State<LoginScreen> {
     await SessionController.instance.saveUser(
       user,
       chatToken: result.chatToken,
-      remember: _screen._rememberMe,
+      remember: remember,
+      loginIdentifier: identifier,
     );
     if (!mounted) return;
 
@@ -83,6 +112,7 @@ class _LoginScreenState extends State<LoginScreen> {
   Future<void> _showAccountRecoveryDialog() async {
     final success = await showDialog<bool>(
       context: context,
+      barrierDismissible: false,
       builder: (_) =>
           AccountRecoveryDialog(initialEmail: _screen._studentIdOrEmail),
     );
@@ -109,6 +139,7 @@ class _LoginScreenState extends State<LoginScreen> {
       return;
     }
 
+    _loginOptionsEdited = true;
     _screen.change(() {
       _screen._studentIdOrEmail = createdIdentifier;
       _studentIdOrEmailController.text = createdIdentifier;
@@ -194,8 +225,9 @@ class _LoginScreenState extends State<LoginScreen> {
         child: InkWell(
           key: const Key('login-remember-control'),
           borderRadius: BorderRadius.circular(8),
-          onTap: () =>
-              _screen.change(() => _screen._rememberMe = !_screen._rememberMe),
+          onTap: _screen._isNavigating
+              ? null
+              : () => _setRememberMe(!_screen._rememberMe),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -206,8 +238,9 @@ class _LoginScreenState extends State<LoginScreen> {
                   value: _screen._rememberMe,
                   activeColor: colors.primary,
                   checkColor: colors.onPrimary,
-                  onChanged: (v) =>
-                      _screen.change(() => _screen._rememberMe = v ?? false),
+                  onChanged: _screen._isNavigating
+                      ? null
+                      : (v) => _setRememberMe(v ?? false),
                 ),
               ),
               Flexible(child: Text('Remember me', style: rememberStyle)),
@@ -256,6 +289,28 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Widget _buildView(BuildContext context) => AuthFormShell(
     page: 'login',
+    headerPhoto: DecoratedBox(
+      position: DecorationPosition.foreground,
+      decoration: BoxDecoration(
+        // Shade the bright sky behind the light system status bar icons.
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            primaryNavy.withValues(alpha: 0.58),
+            primaryNavy.withValues(alpha: 0.46),
+            primaryNavy.withValues(alpha: 0),
+          ],
+          stops: const [0, 0.15, 0.42],
+        ),
+      ),
+      child: const Image(
+        image: AssetImage('assets/img/ustp_oroquieta_login.jpg'),
+        fit: BoxFit.cover,
+        alignment: Alignment.centerLeft,
+        excludeFromSemantics: true,
+      ),
+    ),
     child: Form(
       child: Builder(
         builder: (formContext) => Column(
@@ -264,7 +319,7 @@ class _LoginScreenState extends State<LoginScreen> {
           children: [
             const AuthFormHeading(
               title: 'Login',
-              subtitle: 'Sign in to your account to continue.',
+              subtitle: 'Sign in to your CampusHub account to continue.',
             ),
             _buildField(
               controller: _studentIdOrEmailController,
@@ -272,6 +327,7 @@ class _LoginScreenState extends State<LoginScreen> {
               hintText: 'Enter your username or email',
               icon: Icons.person_outline,
               onChanged: (value) {
+                _loginOptionsEdited = true;
                 _screen._studentIdOrEmail = value.trim();
                 if (_screen._loginError != null) {
                   _screen.change(() => _screen._loginError = null);

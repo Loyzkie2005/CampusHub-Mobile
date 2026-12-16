@@ -13,6 +13,7 @@ ProductItem item(
   String category,
   String price, {
   int stock = 10,
+  int soldCount = 0,
   String? sellerRef = 'mobile:99',
   DateTime? submittedAt,
 }) => ProductItem(
@@ -23,6 +24,7 @@ ProductItem item(
   id: id,
   category: category,
   stock: stock,
+  soldCount: soldCount,
   sellerRef: sellerRef,
   submittedAt: submittedAt,
 );
@@ -126,8 +128,8 @@ void main() {
           .toggleCategory('Desserts')
           .copyWith(sort: MarketplaceSort.priceLowToHigh);
       final result = state.apply(products, viewerRef: 'mobile:7');
-      // Meals excluded, out-of-stock #5 and own #6 hidden by default toggles.
-      expect(result.map((p) => p.id), [2, 4, 1]);
+      // Meals excluded, out-of-stock #5 excluded; own #6 shown by default.
+      expect(result.map((p) => p.id), [6, 2, 4, 1]);
     });
 
     test('toggles off show stock-out and own products; price bounds apply', () {
@@ -147,8 +149,46 @@ void main() {
       ]);
     });
 
+    test(
+      'default Most Popular ranks paid units first, then newest, ignoring category preference',
+      () {
+        final state = MarketplaceFilterState.defaults;
+        expect(state.sort, MarketplaceSort.popular);
+        final items = [
+          item(
+            1,
+            'Meals',
+            '10',
+            soldCount: 1,
+            submittedAt: DateTime(2026, 12, 1),
+          ),
+          item(
+            2,
+            'Snacks',
+            '10',
+            soldCount: 5,
+            submittedAt: DateTime(2026, 11, 1),
+          ),
+          item(
+            3,
+            'Meals',
+            '10',
+            soldCount: 5,
+            submittedAt: DateTime(2026, 11, 2),
+          ),
+          item(4, 'Meals', '10', soldCount: 99, stock: 0),
+        ];
+        expect(
+          state.apply(items, preferredCategories: ['Meals']).map((p) => p.id),
+          [3, 2, 1],
+        );
+      },
+    );
+
     test('newest sorts by submittedAt descending', () {
-      final state = MarketplaceFilterState.defaults;
+      final state = MarketplaceFilterState.defaults.copyWith(
+        sort: MarketplaceSort.newest,
+      );
       final dated = [
         item(1, 'Meals', 'â‚±1', submittedAt: DateTime(2026, 1, 1)),
         item(2, 'Meals', 'â‚±1', submittedAt: DateTime(2026, 3, 1)),
@@ -182,6 +222,32 @@ void main() {
         MarketplaceSort.priceLowToHigh,
       );
     });
+
+    test(
+      'preferredCategories place matching products first in newest sort while keeping price sort pure',
+      () {
+        final dated = [
+          item(
+            1,
+            'School Supplies',
+            '₱10.00',
+            submittedAt: DateTime(2026, 11, 5),
+          ),
+          item(2, 'Meals', '₱80.00', submittedAt: DateTime(2026, 11, 1)),
+          item(3, 'Beverages', '₱30.00', submittedAt: DateTime(2026, 11, 4)),
+          item(4, 'Others', '₱50.00', submittedAt: DateTime(2026, 11, 6)),
+        ];
+        final newestWithPrefs = MarketplaceFilterState.defaults
+            .copyWith(sort: MarketplaceSort.newest)
+            .apply(dated, preferredCategories: const ['Meals', 'Beverages']);
+        expect(newestWithPrefs.map((e) => e.id).toList(), [3, 2, 4, 1]);
+
+        final priceSorted = MarketplaceFilterState.defaults
+            .copyWith(sort: MarketplaceSort.priceLowToHigh)
+            .apply(dated, preferredCategories: const ['Meals', 'Beverages']);
+        expect(priceSorted.map((e) => e.id).toList(), [1, 3, 4, 2]);
+      },
+    );
   });
 
   testWidgets(
@@ -258,7 +324,7 @@ void main() {
           find.descendant(of: sheet, matching: find.byType(Icon)),
         )
         .where((icon) => icon.color == gold);
-    // Two selected chips: Snacks and the default "Newest" sort.
+    // Two selected chips: Snacks and the default "Most Popular" sort.
     expect(goldIcons.map((icon) => icon.icon), [
       Icons.check_rounded,
       Icons.check_rounded,
@@ -349,7 +415,7 @@ void main() {
     expect(resetStyle.fontSize, 14);
     await tester.tap(find.text('Apply Filters'));
     await tester.pumpAndSettle();
-    expect(host.state.hideOwnProducts, isFalse);
+    expect(host.state.hideOwnProducts, isTrue);
     expect(buttonFill(tester), HomeAppColors.navy);
     expect(
       iconColor(tester, find.byKey(const ValueKey('open'))),

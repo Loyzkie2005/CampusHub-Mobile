@@ -141,6 +141,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         oldWidget.sellerRef != widget.sellerRef ||
         oldWidget.sellerId != widget.sellerId) {
       _screen._ownsProduct = null;
+      _screen._relatedProducts = [];
+      _screen._relatedMode = "none";
       unawaited(_resolveOwnership());
     }
   }
@@ -268,15 +270,15 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   }
 
   Future<void> _loadRelatedProducts() async {
-    final rows = await ProductService.fetchRecommended(
+    final version = _screen._ownershipVersion;
+    final feed = await ProductService.fetchRecommendedFeed(
       userId: _screen._viewerId,
       seedProductId: widget.id,
       limit: 8,
     );
-    if (!mounted) return;
+    if (!mounted || version != _screen._ownershipVersion) return;
     // Leave out the product being viewed and the viewer's own listings.
-    final items = rows
-        .map((row) => ProductItem.fromJson(row))
+    final items = feed.products
         .where((p) => p.id == null || p.id != widget.id)
         .where(
           (p) =>
@@ -288,7 +290,10 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
               true,
         )
         .toList();
-    _screen.change(() => _screen._relatedProducts = items);
+    _screen.change(() {
+      _screen._relatedProducts = items;
+      _screen._relatedMode = feed.mode;
+    });
   }
 
   Future<void> _openProductDetails(
@@ -571,7 +576,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     });
 
     try {
-      await Future.wait<void>([
+      final (added, _) = await (
         CartController.instance.addFromProduct(
           productId: widget.id,
           productName: widget.name,
@@ -587,12 +592,16 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           selection: selection,
         ),
         Future<void>.delayed(const Duration(milliseconds: 450)),
-      ]);
+      ).wait;
       if (!mounted) return;
       _screen.change(() {
         _screen._isAddingToCart = false;
-        _screen._addedToCart = true;
+        _screen._addedToCart = added;
       });
+      if (!added) {
+        AddToCartFeedback.alreadyInCart(context, widget.name);
+        return;
+      }
       AddToCartFeedback.show(context);
       await Future<void>.delayed(const Duration(milliseconds: 1200));
       if (mounted) _screen.change(() => _screen._addedToCart = false);
@@ -620,16 +629,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
 
   void _openCheckout(BuySelection selection) {
     if (!_canInteract) return;
-    if (widget.id != null && _screen._viewerId != null) {
-      unawaited(
-        ProductService.trackInteraction(
-          userId: _screen._viewerId!,
-          productId: widget.id!,
-          interactionType: 'purchase',
-        ),
-      );
-    }
-
+    // Opening checkout is not a completed purchase.
     Navigator.of(context).push(
       MaterialPageRoute(
         builder: (_) => CheckoutScreen(
@@ -784,7 +784,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                   child: _ProductHeaderButton(
                     tooltip: 'Back',
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(LucideIcons.chevronLeft, size: 22),
+                    icon: const Icon(Icons.arrow_back, size: 22),
                   ),
                 ),
               ),
@@ -908,6 +908,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                 onSellerTap: _openSellerChat,
                 expiryDate: widget.expiryDate,
                 relatedProducts: _screen._relatedProducts,
+                relatedMode: _screen._relatedMode,
                 viewerRef: _screen._viewerId == null
                     ? null
                     : 'mobile:${_screen._viewerId}',
@@ -1046,7 +1047,9 @@ class _ProductHeaderSpace extends StatelessWidget {
                           alignment: Alignment.centerLeft,
                           child: Container(
                             key: ValueKey('gallery-option-label-$currentIndex'),
-                            constraints: BoxConstraints(maxWidth: maxLabelWidth),
+                            constraints: BoxConstraints(
+                              maxWidth: maxLabelWidth,
+                            ),
                             padding: const EdgeInsets.symmetric(
                               horizontal: 10,
                               vertical: 2,
@@ -1494,6 +1497,7 @@ class _ProductInfoContainer extends StatelessWidget {
     required this.onSellerTap,
     required this.expiryDate,
     required this.relatedProducts,
+    required this.relatedMode,
     required this.onRelatedTap,
     required this.soldCount,
     required this.stock,
@@ -1524,6 +1528,7 @@ class _ProductInfoContainer extends StatelessWidget {
   final VoidCallback onSellerTap;
   final DateTime? expiryDate;
   final List<ProductItem> relatedProducts;
+  final String relatedMode;
   final ValueChanged<ProductItem> onRelatedTap;
   final int soldCount;
   final int? stock;
@@ -1714,6 +1719,9 @@ class _ProductInfoContainer extends StatelessWidget {
                 const SizedBox(height: 12),
                 _YouMayAlsoLikeSection(
                   products: relatedProducts,
+                  title: relatedMode == "cross_sell"
+                      ? "Frequently Bought Together"
+                      : "You May Also Like",
                   onTap: onRelatedTap,
                   viewerRef: viewerRef,
                 ),
@@ -2937,11 +2945,13 @@ class _SectionBand extends StatelessWidget {
 
 class _YouMayAlsoLikeSection extends StatelessWidget {
   const _YouMayAlsoLikeSection({
+    required this.title,
     required this.products,
     required this.onTap,
     this.viewerRef,
   });
 
+  final String title;
   final List<ProductItem> products;
   final ValueChanged<ProductItem> onTap;
   final String? viewerRef;
@@ -2959,7 +2969,7 @@ class _YouMayAlsoLikeSection extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Text(
-          'You May Also Like',
+          title,
           style: AppTypography.text(
             fontWeight: FontWeight.w600,
             fontSize: 16,

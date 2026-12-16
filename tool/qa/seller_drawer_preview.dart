@@ -68,6 +68,7 @@ class _SellerDrawerPreviewState extends State<SellerDrawerPreview> {
                             user: user,
                             // Preview only: never open a picker or upload.
                             onChangePhoto: () {},
+                            onChangeCover: () {},
                           ),
                           ProfileSection(
                             title: 'ACCOUNT',

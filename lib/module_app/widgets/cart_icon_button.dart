@@ -5,7 +5,7 @@ import 'package:lucide_icons/lucide_icons.dart';
 import '../screens/cart_screen.dart';
 import '../controllers/cart_controller.dart';
 
-class CartIconButton extends StatelessWidget {
+class CartIconButton extends StatefulWidget {
   const CartIconButton({
     super.key,
     this.iconColor = const Color(0xFF142B47),
@@ -19,9 +19,24 @@ class CartIconButton extends StatelessWidget {
   final VoidCallback? onPressed;
   final IconData icon;
 
+  @override
+  State<CartIconButton> createState() => _CartIconButtonState();
+}
+
+class _CartIconButtonState extends State<CartIconButton> {
+  final _focus = FocusNode(debugLabel: 'Cart');
+
+  @override
+  void dispose() {
+    _focus.dispose();
+    super.dispose();
+  }
+
   void _openCart(BuildContext context) {
-    if (onPressed != null) {
-      onPressed!();
+    // Prevent the previous route from restoring focus to this button on Back.
+    _focus.unfocus();
+    if (widget.onPressed != null) {
+      widget.onPressed!();
       return;
     }
     Navigator.of(
@@ -41,10 +56,16 @@ class CartIconButton extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             IconButton(
-              key: badgeKey ?? CartController.cartIconKey,
-              tooltip: 'Cart',
+              key: widget.badgeKey ?? CartController.cartIconKey,
+              focusNode: _focus,
+              // Keep the name for screen readers without a floating tooltip.
+              hoverColor: Colors.transparent,
               onPressed: () => _openCart(context),
-              icon: Icon(icon, color: iconColor),
+              icon: Icon(
+                widget.icon,
+                color: widget.iconColor,
+                semanticLabel: 'Cart',
+              ),
             ),
             Positioned(
               right: 4,

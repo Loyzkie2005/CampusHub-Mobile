@@ -4,6 +4,7 @@ import '../../models/product_item.dart';
 
 /// Sort orders offered by the Marketplace filter sheet.
 enum MarketplaceSort {
+  popular('Most Popular'),
   newest('Newest'),
   priceLowToHigh('Price: Low to High'),
   priceHighToLow('Price: High to Low');
@@ -20,11 +21,11 @@ enum MarketplaceSort {
 class MarketplaceFilterState {
   const MarketplaceFilterState({
     this.categories = const <String>{},
-    this.sort = MarketplaceSort.newest,
+    this.sort = MarketplaceSort.popular,
     this.minPrice,
     this.maxPrice,
     this.inStockOnly = true,
-    this.hideOwnProducts = true,
+    this.hideOwnProducts = false,
   });
 
   static const defaults = MarketplaceFilterState();
@@ -83,7 +84,13 @@ class MarketplaceFilterState {
 
   /// Returns the products that pass every filter, in the chosen sort order.
   /// [viewerRef] identifies the signed-in seller (for example `mobile:7`).
-  List<ProductItem> apply(List<ProductItem> products, {String? viewerRef}) {
+  /// When [sort] is [MarketplaceSort.newest], items matching [preferredCategories]
+  /// are placed first while preserving newest-first order within each group.
+  List<ProductItem> apply(
+    List<ProductItem> products, {
+    String? viewerRef,
+    List<String> preferredCategories = const [],
+  }) {
     final wanted = categories.map((c) => c.trim().toLowerCase()).toSet();
     final low = minPrice;
     final high = maxPrice;
@@ -102,6 +109,17 @@ class MarketplaceFilterState {
       return true;
     }).toList();
     switch (sort) {
+      case MarketplaceSort.popular:
+        final epoch = DateTime.fromMillisecondsSinceEpoch(0);
+        mergeSort<ProductItem>(
+          result,
+          compare: (a, b) {
+            final sales = b.soldCount.compareTo(a.soldCount);
+            return sales != 0
+                ? sales
+                : (b.submittedAt ?? epoch).compareTo(a.submittedAt ?? epoch);
+          },
+        );
       case MarketplaceSort.newest:
         // Unknown dates keep the API order and sit after dated products.
         final epoch = DateTime.fromMillisecondsSinceEpoch(0);
@@ -121,7 +139,10 @@ class MarketplaceFilterState {
           compare: (a, b) => b.basePrice.compareTo(a.basePrice),
         );
     }
-    return List.unmodifiable(result);
+    final ordered = sort == MarketplaceSort.newest
+        ? ProductItem.prioritizeCategories(result, preferredCategories)
+        : result;
+    return List.unmodifiable(ordered);
   }
 
   static bool _isAll(String category) => category.trim().toLowerCase() == 'all';

@@ -23,7 +23,22 @@ part '../controllers/screens/facility_details_screen_controllers.dart';
 const _facilityDetailFont = 'Montserrat';
 const _facilityDetailGold = Color(0xFFFCB315);
 const _facilityControlSurface = Color(0xFFF5F6FA);
-const _facilityMuted = Color(0xFF50596D);
+// Secondary text uses ink (no gray text); disabled controls keep a lighter tone.
+const _facilityMuted = Color(0xFF17172A);
+const _facilityDisabled = Color(0xFF94A3B8);
+
+/// Admin-entered ALL CAPS text ("SPORT COMPLEX") shown in normal case.
+String _tidyCaps(String text) {
+  final letters = text.replaceAll(RegExp(r'[^A-Za-z]'), '');
+  if (letters.length < 4 || letters != letters.toUpperCase()) return text;
+  const keep = {'USTP', 'NC', 'II', 'III', 'BPP', 'TESDA', 'BOR', 'COA', 'PHP', 'AM', 'PM'};
+  return text.toLowerCase().replaceAllMapped(RegExp(r"[a-z][a-z']*"), (m) {
+    final word = m.group(0)!;
+    if (keep.contains(word.toUpperCase())) return word.toUpperCase();
+    return word[0].toUpperCase() + word.substring(1);
+  });
+}
+
 const _facilityOutline = Color(0xFFE3E5ED);
 
 /// Saved facility information and the existing request-booking destination.
@@ -578,7 +593,7 @@ class _FacilityDetailsScreenState extends State<FacilityDetailsScreen> {
             const SizedBox(height: 12),
             _IconDetail(
               icon: Icons.location_on_outlined,
-              text: facility.location,
+              text: _tidyCaps(facility.location),
               iconColor: bookingNavy,
             ),
           ],
@@ -739,7 +754,7 @@ class _FacilityHeroGallery extends StatelessWidget {
                 children: [
                   _GalleryButton(
                     tooltip: 'Back',
-                    icon: Icons.chevron_left_rounded,
+                    icon: Icons.arrow_back,
                     onPressed: () => Navigator.of(context).maybePop(),
                   ),
                   _GalleryButton(
@@ -755,30 +770,6 @@ class _FacilityHeroGallery extends StatelessWidget {
                 ],
               ),
             ),
-            if (images.length > 1) ...[
-              Positioned(
-                left: 12,
-                top: (photoHeight - 48) / 2,
-                child: _GalleryButton(
-                  tooltip: 'Previous facility photo',
-                  icon: Icons.chevron_left_rounded,
-                  onPressed: currentIndex > 0
-                      ? () => controller.jumpToPage(currentIndex - 1)
-                      : null,
-                ),
-              ),
-              Positioned(
-                right: 12,
-                top: (photoHeight - 48) / 2,
-                child: _GalleryButton(
-                  tooltip: 'Next facility photo',
-                  icon: Icons.chevron_right_rounded,
-                  onPressed: currentIndex < images.length - 1
-                      ? () => controller.jumpToPage(currentIndex + 1)
-                      : null,
-                ),
-              ),
-            ],
           ],
         ),
       );
@@ -834,7 +825,7 @@ class _GalleryButton extends StatelessWidget {
         backgroundColor: Colors.transparent,
         disabledBackgroundColor: Colors.transparent,
         foregroundColor: bookingNavy,
-        disabledForegroundColor: _facilityMuted,
+        disabledForegroundColor: _facilityDisabled,
         minimumSize: const Size(48, 48),
         shape: const CircleBorder(),
       ),
@@ -1137,7 +1128,7 @@ class _ExpandableDetailTextState extends State<_ExpandableDetailText> {
         color: Theme.of(context).colorScheme.onSurfaceVariant,
       );
       final painter = TextPainter(
-        text: TextSpan(text: widget.text, style: style),
+        text: TextSpan(text: _tidyCaps(widget.text), style: style),
         maxLines: 4,
         textDirection: Directionality.of(context),
         textScaler: MediaQuery.textScalerOf(context),
@@ -1148,7 +1139,7 @@ class _ExpandableDetailTextState extends State<_ExpandableDetailText> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            widget.text,
+            _tidyCaps(widget.text),
             style: style,
             maxLines: _screen.expanded ? null : 4,
             overflow: _screen.expanded ? null : TextOverflow.ellipsis,
@@ -1334,7 +1325,7 @@ class _FacilityBookingBar extends StatelessWidget {
                         backgroundColor: _facilityDetailGold,
                         foregroundColor: bookingNavy,
                         disabledBackgroundColor: _facilityControlSurface,
-                        disabledForegroundColor: _facilityMuted,
+                        disabledForegroundColor: _facilityDisabled,
                         elevation: 0,
                         minimumSize: const Size(double.infinity, 52),
                         padding: const EdgeInsets.symmetric(

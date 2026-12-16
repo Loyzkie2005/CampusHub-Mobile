@@ -5,11 +5,13 @@ class ChatParticipant {
     required this.actorKey,
     required this.displayName,
     this.lastReadMessageId,
+    this.avatarUrl = '',
   });
 
   final String actorKey;
   final String displayName;
   final int? lastReadMessageId;
+  final String avatarUrl;
 
   factory ChatParticipant.fromJson(Map<String, dynamic> json) {
     return ChatParticipant(
@@ -21,6 +23,11 @@ class ChatParticipant {
       lastReadMessageId: json['last_read_message_id'] == null
           ? null
           : _asInt(json['last_read_message_id']),
+      avatarUrl:
+          json['avatar_url']?.toString() ??
+          json['photo_url']?.toString() ??
+          json['profile_photo_url']?.toString() ??
+          '',
     );
   }
 

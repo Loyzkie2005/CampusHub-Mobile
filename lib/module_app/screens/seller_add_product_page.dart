@@ -382,10 +382,149 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     return _readImage(file);
   }
 
+  Future<ImageSource?> _chooseImageSource() {
+    return showModalBottomSheet<ImageSource>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Colors.white,
+      barrierColor: Colors.black45,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          key: const ValueKey('product-photo-source-sheet'),
+          padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFC9CCDC),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 8),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Add Product Photos',
+                      key: const ValueKey('product-photo-source-title'),
+                      style: AppTypography.sectionTitle.copyWith(
+                        color: ProductFormStyle.navy,
+                      ),
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('product-photo-source-close'),
+                    tooltip: 'Close',
+                    color: ProductFormStyle.navy,
+                    onPressed: () => Navigator.of(sheetContext).pop(),
+                    icon: const Icon(LucideIcons.x, size: 22),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              _photoSourceTile(
+                sheetContext,
+                key: const ValueKey('product-photo-source-camera'),
+                icon: LucideIcons.camera,
+                title: 'Take Photo',
+                description: 'Use your device camera',
+                source: ImageSource.camera,
+              ),
+              const SizedBox(height: 4),
+              _photoSourceTile(
+                sheetContext,
+                key: const ValueKey('product-photo-source-gallery'),
+                icon: LucideIcons.image,
+                title: 'Choose from Gallery',
+                description: 'Select existing photos',
+                source: ImageSource.gallery,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _photoSourceTile(
+    BuildContext sheetContext, {
+    required Key key,
+    required IconData icon,
+    required String title,
+    required String description,
+    required ImageSource source,
+  }) => Material(
+    color: Colors.white,
+    borderRadius: BorderRadius.circular(12),
+    child: InkWell(
+      key: key,
+      borderRadius: BorderRadius.circular(12),
+      splashColor: const Color(0x141A1851),
+      highlightColor: const Color(0x0A1A1851),
+      onTap: () => Navigator.of(sheetContext).pop(source),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 10),
+        child: Row(
+          children: [
+            Container(
+              width: 44,
+              height: 44,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEEF0F8),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(icon, color: ProductFormStyle.navy, size: 22),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: AppTypography.cardTitle.copyWith(
+                      color: ProductFormStyle.navy,
+                    ),
+                  ),
+                  const SizedBox(height: 2),
+                  Text(
+                    description,
+                    style: AppTypography.helper.copyWith(
+                      color: const Color(0xFF515568),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(width: 8),
+            const Icon(
+              LucideIcons.chevronRight,
+              color: ProductFormStyle.navy,
+              size: 18,
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Future<void> _pickImages({int? slot}) async {
     if (_busy) return;
     final remaining = _maxImages - _imageCount;
     if (slot == null && remaining == 0) return;
+    final source = await _chooseImageSource();
+    if (source == null || !mounted || _busy) return;
     _screen.change(() {
       _screen._picking = true;
       _screen._imageError = null;
@@ -393,9 +532,9 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     try {
       final picker = ImagePicker();
       final List<XFile> files;
-      if (slot != null || remaining == 1) {
+      if (source == ImageSource.camera || slot != null || remaining == 1) {
         final file = await picker.pickImage(
-          source: ImageSource.gallery,
+          source: source,
           maxWidth: 1280,
           maxHeight: 1280,
           imageQuality: 85,
@@ -535,7 +674,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                 },
           child: InputDecorator(
             isEmpty: _screen._category == null,
-            decoration: _decoration('Select category').copyWith(
+            decoration: _decoration('Select product category').copyWith(
               errorText: state.errorText,
               enabled: !_busy && categories.isNotEmpty,
               suffixIcon: const Icon(
@@ -945,8 +1084,8 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     final s = product['approval_status'];
     final status = switch (s) {
       'pending' => 'Pending Approval',
-      'approved' => 'Approved',
-      'rejected' => 'Not approved',
+      'approved' => 'Published',
+      'rejected' => 'Restricted',
       'archived' => 'Archived',
       _ => 'Status unavailable',
     };
@@ -955,6 +1094,18 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
       'rejected' => (const Color(0xFFFAECE7), const Color(0xFF712B13)),
       _ => (const Color(0xFFEEF0F8), ProductFormStyle.navy),
     };
+    // The confirmed API payload carries normalized option groups. Do not
+    // infer the published price or variant status from the editable draft.
+    final groups = product['customization_options'];
+    final hasConfirmedVariants =
+        groups is List &&
+        groups.any(
+          (group) =>
+              group is Map &&
+              group['selection'] == 'single' &&
+              group['options'] is List &&
+              (group['options'] as List).isNotEmpty,
+        );
     final images = product['images'];
     final cover = images is List && images.isNotEmpty && images.first is String
         ? images.first as String
@@ -1001,7 +1152,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                       child: Align(
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
-                          constraints: const BoxConstraints(maxWidth: 640),
+                          constraints: const BoxConstraints(maxWidth: 480),
                           child: Column(
                             key: const ValueKey(
                               'submitted-confirmation-content',
@@ -1027,7 +1178,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   'approved' => const SuccessBurst(
                                     key: ValueKey('approved-burst'),
                                     size: 112,
-                                    semanticLabel: 'Product approved',
+                                    semanticLabel: 'Product published',
                                   ),
                                   _ => const SuccessBurst(
                                     size: 112,
@@ -1035,25 +1186,29 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   ),
                                 },
                               ),
-                              const SizedBox(height: 8),
+                              const SizedBox(height: 16),
                               Semantics(
                                 header: true,
                                 liveRegion: true,
                                 child: Text(
                                   switch (s) {
-                                    'approved' => 'Product Approved!',
+                                    'approved' => 'Product Published!',
                                     'rejected' => 'Changes Needed',
                                     _ => 'Product Submitted!',
                                   },
                                   textAlign: TextAlign.center,
-                                  style: AppTypography.screenHeader,
+                                  style: AppTypography.screenHeader.copyWith(
+                                    fontSize: 22,
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.3,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 8),
                               Text(
                                 switch (s) {
                                   'approved' =>
-                                    'Your product is now live in the marketplace.',
+                                    'Your product has been published to the marketplace.',
                                   'rejected' =>
                                     "Your product wasn't approved yet. Open My Products to see why.",
                                   'pending' =>
@@ -1063,7 +1218,9 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                 },
                                 textAlign: TextAlign.center,
                                 style: AppTypography.helper.copyWith(
-                                  color: _muted,
+                                  color: const Color(0xFF515568),
+                                  fontSize: 14,
+                                  height: 1.5,
                                 ),
                               ),
                               const SizedBox(height: 12),
@@ -1080,14 +1237,21 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   child: Row(
                                     mainAxisSize: MainAxisSize.min,
                                     children: [
-                                      Container(
-                                        width: 7,
-                                        height: 7,
-                                        decoration: BoxDecoration(
+                                      if (s == 'approved')
+                                        Icon(
+                                          LucideIcons.checkCircle,
+                                          size: 16,
                                           color: pillFg,
-                                          shape: BoxShape.circle,
+                                        )
+                                      else
+                                        Container(
+                                          width: 7,
+                                          height: 7,
+                                          decoration: BoxDecoration(
+                                            color: pillFg,
+                                            shape: BoxShape.circle,
+                                          ),
                                         ),
-                                      ),
                                       const SizedBox(width: 6),
                                       Flexible(
                                         child: Text(
@@ -1114,12 +1278,12 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   borderRadius: BorderRadius.circular(12),
                                 ),
                                 child: Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  crossAxisAlignment: CrossAxisAlignment.center,
                                   children: [
                                     ClipRRect(
                                       borderRadius: BorderRadius.circular(8),
                                       child: SizedBox.square(
-                                        dimension: 72,
+                                        dimension: 80,
                                         child: ProductImage(
                                           key: const ValueKey(
                                             'submitted-product-cover',
@@ -1137,18 +1301,38 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                         children: [
                                           Text(
                                             product['name'] as String,
-                                            style: AppTypography.cardTitle,
-                                          ),
-                                          const SizedBox(height: 4),
-                                          Text(
-                                            '₱${num.parse('${product['price']}').toStringAsFixed(2)}',
-                                            style: AppTypography.cardTitle,
+                                            style: AppTypography.cardTitle
+                                                .copyWith(fontSize: 16),
                                           ),
                                           const SizedBox(height: 4),
                                           Text(
                                             product['category'] as String,
                                             style: AppTypography.helper
-                                                .copyWith(color: _muted),
+                                                .copyWith(
+                                                  color: const Color(
+                                                    0xFF515568,
+                                                  ),
+                                                ),
+                                          ),
+                                          const SizedBox(height: 6),
+                                          if (hasConfirmedVariants)
+                                            Text(
+                                              'Starting Price',
+                                              style: AppTypography.helper
+                                                  .copyWith(
+                                                    color: const Color(
+                                                      0xFF515568,
+                                                    ),
+                                                    fontSize: 12,
+                                                  ),
+                                            ),
+                                          Text(
+                                            '\u20b1${num.parse('${product['price']}').toStringAsFixed(2)}',
+                                            style: AppTypography.cardTitle
+                                                .copyWith(
+                                                  fontSize: 18,
+                                                  color: ProductFormStyle.navy,
+                                                ),
                                           ),
                                         ],
                                       ),
@@ -1156,9 +1340,71 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   ],
                                 ),
                               ),
+                              if (s == 'approved') ...[
+                                const SizedBox(height: 24),
+                                Text(
+                                  'What happens next?',
+                                  style: AppTypography.sectionTitle.copyWith(
+                                    fontSize: 16,
+                                    color: ProductFormStyle.navy,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+                                for (final (icon, message) in const [
+                                  (
+                                    LucideIcons.shoppingBag,
+                                    'Receive orders when stock and listing eligibility requirements are met.',
+                                  ),
+                                  (
+                                    LucideIcons.package,
+                                    'Manage prices and inventory in My Products.',
+                                  ),
+                                  (
+                                    LucideIcons.clipboardList,
+                                    'Track and fulfill incoming orders.',
+                                  ),
+                                ])
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 12),
+                                    child: Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Container(
+                                          width: 32,
+                                          height: 32,
+                                          decoration: BoxDecoration(
+                                            color: const Color(0xFFEEF0F8),
+                                            borderRadius: BorderRadius.circular(
+                                              8,
+                                            ),
+                                          ),
+                                          child: Icon(
+                                            icon,
+                                            color: ProductFormStyle.navy,
+                                            size: 18,
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Text(
+                                            message,
+                                            style: AppTypography.helper
+                                                .copyWith(
+                                                  color: const Color(
+                                                    0xFF515568,
+                                                  ),
+                                                  fontSize: 14,
+                                                  height: 1.5,
+                                                ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
                               if (const {
                                 'pending',
-                                'approved',
                                 'rejected',
                               }.contains(s)) ...[
                                 const SizedBox(height: 16),
@@ -1172,43 +1418,95 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.all(16),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      FilledButton(
-                        key: const ValueKey('submitted-view-products'),
-                        onPressed: () =>
-                            leave(ProductSubmissionDestination.products),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: ProductFormStyle.navy,
-                          foregroundColor: Colors.white,
-                          minimumSize: const Size(0, 52),
-                          padding: const EdgeInsets.all(16),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                        ),
-                        child: const Text(
-                          'View My Products',
-                          textAlign: TextAlign.center,
-                        ),
+                  padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 480),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          // Equal action heights without shrinking accessibility text.
+                          var actionHeight = 52.0;
+                          for (final label in const [
+                            'View My Products',
+                            'Back to Home',
+                          ]) {
+                            final painter =
+                                TextPainter(
+                                  text: TextSpan(
+                                    text: label,
+                                    style: AppTypography.button,
+                                  ),
+                                  textDirection: Directionality.of(context),
+                                  textScaler: MediaQuery.textScalerOf(context),
+                                )..layout(
+                                  maxWidth: math.max(
+                                    0.0,
+                                    constraints.maxWidth - 28,
+                                  ),
+                                );
+                            actionHeight = math.max(
+                              actionHeight,
+                              painter.height.ceilToDouble() + 24,
+                            );
+                            painter.dispose();
+                          }
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              FilledButton(
+                                key: const ValueKey('submitted-view-products'),
+                                onPressed: () => leave(
+                                  ProductSubmissionDestination.products,
+                                ),
+                                style: FilledButton.styleFrom(
+                                  backgroundColor: ProductFormStyle.navy,
+                                  foregroundColor: Colors.white,
+                                  minimumSize: Size(0, actionHeight),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  textStyle: AppTypography.button,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'View My Products',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                              const SizedBox(height: 10),
+                              OutlinedButton(
+                                key: const ValueKey('submitted-back-home'),
+                                onPressed: () =>
+                                    leave(ProductSubmissionDestination.home),
+                                style: OutlinedButton.styleFrom(
+                                  foregroundColor: ProductFormStyle.navy,
+                                  backgroundColor: Colors.white,
+                                  side: const BorderSide(
+                                    color: ProductFormStyle.navy,
+                                  ),
+                                  minimumSize: Size(0, actionHeight),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 14,
+                                    vertical: 12,
+                                  ),
+                                  textStyle: AppTypography.button,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'Back to Home',
+                                  textAlign: TextAlign.center,
+                                ),
+                              ),
+                            ],
+                          );
+                        },
                       ),
-                      const SizedBox(height: 8),
-                      TextButton(
-                        key: const ValueKey('submitted-back-home'),
-                        onPressed: () =>
-                            leave(ProductSubmissionDestination.home),
-                        style: TextButton.styleFrom(
-                          minimumSize: const Size(0, 48),
-                          padding: const EdgeInsets.all(12),
-                        ),
-                        child: const Text(
-                          'Back to Home',
-                          textAlign: TextAlign.center,
-                        ),
-                      ),
-                    ],
+                    ),
                   ),
                 ),
               ],
@@ -1412,7 +1710,6 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                       ? 'Your product is now live in the marketplace.'
                       : 'Your product goes live in the marketplace.',
                   state: status == 'approved' ? 0 : 2,
-                  badge: status == 'approved' ? 'Live' : null,
                   last: true,
                 ),
           if (!decided) ...[
@@ -1427,113 +1724,114 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     );
   }
 
-  Widget _progress() => Padding(
-    padding: const EdgeInsets.only(bottom: 20),
-    child: Semantics(
-      liveRegion: true,
-      label: 'Step ${_screen._step + 1} of 5',
-      child: Container(
-        padding: const EdgeInsets.only(bottom: 14),
-        decoration: const BoxDecoration(
-          border: Border(bottom: BorderSide(color: _line)),
-        ),
-        child: ProductStepTimeline(
-          current: _screen._step,
-          labels: const [
-            'Details',
-            'Price & Stock',
-            'Options',
-            'Photos',
-            'Review',
-          ],
-          onTap: _busy
-              ? null
-              : (step) {
-                  if (step < _screen._step) _changeStep(step);
-                },
-        ),
-      ),
+  Widget _progress() => Semantics(
+    liveRegion: true,
+    label: 'Step ${_screen._step + 1} of 5',
+    child: ProductStepTimeline(
+      current: _screen._step,
+      bookingStyle: true,
+      labels: const ['Details', 'Price & Stock', 'Options', 'Photos', 'Review'],
+      onTap: _busy
+          ? null
+          : (step) {
+              if (step < _screen._step) _changeStep(step);
+            },
     ),
   );
 
-  Widget _reviewValue(String label, String value, {bool prominent = false}) =>
-      Padding(
-        padding: const EdgeInsets.only(bottom: 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(label, style: AppTypography.helper.copyWith(color: _muted)),
-            const SizedBox(height: 4),
-            Text(
-              value,
-              style:
-                  (prominent
-                          ? AppTypography.screenHeader
-                          : AppTypography.fieldLabel)
-                      .copyWith(color: ProductFormStyle.navy, height: 1.45),
-            ),
-          ],
-        ),
-      );
-
-  /// Review card: Edit returns to the appropriate existing step.
-  Widget _reviewGroup(
-    String title,
-    int step,
-    List<Widget> children,
-  ) => Container(
-    margin: const EdgeInsets.only(bottom: 12),
-    padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
-    decoration: BoxDecoration(
-      color: Colors.white,
-      border: Border.all(color: _line),
-      borderRadius: BorderRadius.circular(12),
-    ),
+  Widget _reviewValue(
+    String label,
+    String value, {
+    bool prominent = false,
+    bool emphasize = false,
+  }) => Padding(
+    padding: const EdgeInsets.only(bottom: 8),
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        LayoutBuilder(
-          builder: (context, constraints) {
-            final heading = Semantics(
-              header: true,
-              child: Text(
-                title,
-                style: AppTypography.cardTitle.copyWith(fontSize: 16),
-              ),
-            );
-            final edit = TextButton(
-              key: ValueKey('review-edit-$step'),
-              onPressed: _busy ? null : () => _changeStep(step),
-              style: TextButton.styleFrom(
-                foregroundColor: ProductFormStyle.navy,
-                minimumSize: const Size(48, 48),
-                textStyle: AppTypography.fieldLabel,
-              ),
-              child: Semantics(label: 'Edit $title', child: const Text('Edit')),
-            );
-            if (constraints.maxWidth <
-                280 * MediaQuery.textScalerOf(context).scale(1)) {
-              return Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Align(alignment: AlignmentDirectional.topEnd, child: edit),
-                  heading,
-                ],
-              );
-            }
-            return Row(
-              children: [
-                Expanded(child: heading),
-                edit,
-              ],
-            );
-          },
+        Text(
+          label,
+          style: AppTypography.helper.copyWith(color: const Color(0xFF515568)),
         ),
         const SizedBox(height: 4),
-        ...children,
+        Text(
+          value,
+          style:
+              (prominent
+                      ? AppTypography.screenHeader
+                      : AppTypography.fieldLabel)
+                  .copyWith(
+                    color: ProductFormStyle.navy,
+                    height: 1.45,
+                    fontWeight: emphasize ? FontWeight.w600 : null,
+                  ),
+        ),
       ],
     ),
   );
+
+  /// Review card: Edit returns to the appropriate existing step.
+  Widget _reviewGroup(String title, int step, List<Widget> children) =>
+      Container(
+        margin: const EdgeInsets.only(bottom: 12),
+        padding: const EdgeInsets.fromLTRB(12, 4, 12, 12),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          border: Border.all(color: _line),
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final heading = Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: AppTypography.cardTitle.copyWith(
+                      fontSize: 16,
+                      color: ProductFormStyle.navy,
+                    ),
+                  ),
+                );
+                final edit = TextButton(
+                  key: ValueKey('review-edit-$step'),
+                  onPressed: _busy ? null : () => _changeStep(step),
+                  style: TextButton.styleFrom(
+                    foregroundColor: ProductFormStyle.navy,
+                    minimumSize: const Size(48, 48),
+                    textStyle: AppTypography.fieldLabel,
+                    padding: EdgeInsets.zero,
+                    alignment: AlignmentDirectional.centerEnd,
+                    tapTargetSize: MaterialTapTargetSize.padded,
+                  ),
+                  child: Semantics(
+                    label: 'Edit $title',
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text('Edit'),
+                        SizedBox(width: 4),
+                        Icon(LucideIcons.chevronRight, size: 16),
+                      ],
+                    ),
+                  ),
+                );
+                return Row(
+                  children: [
+                    Expanded(child: heading),
+                    const SizedBox(width: 8),
+                    edit,
+                  ],
+                );
+              },
+            ),
+            const SizedBox(height: 4),
+            ...children,
+          ],
+        ),
+      );
 
   Widget _reviewDetails(List<Widget> details) => LayoutBuilder(
     builder: (context, constraints) {
@@ -1625,16 +1923,16 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         (_fromPrice - sellingPrice).abs() > 0.009;
     return _section('Review', [
       Text(
-        'Check your product before submitting for approval.',
+        'Check your product before publishing.',
         style: AppTypography.helper.copyWith(color: _muted),
       ),
       const SizedBox(height: 12),
       _reviewGroup('Details', 0, [
-        _reviewValue('Product name', _name.text.trim()),
+        _reviewValue('Product Name', _name.text.trim(), emphasize: true),
         _reviewDetails([
           _reviewValue('Category', _screen._category ?? ''),
           _reviewValue(
-            'Pickup spot',
+            'Pickup Spot',
             _effectivePickupSpot.isEmpty ? 'Not set' : _effectivePickupSpot,
           ),
         ]),
@@ -1650,23 +1948,21 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                 for (final tag in tags)
                   ConstrainedBox(
                     constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-                    child: Tooltip(
-                      message: tag,
-                      child: Chip(
-                        key: ValueKey('review-tag-$tag'),
-                        label: Text(
-                          tag,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        labelStyle: AppTypography.helper.copyWith(
-                          color: ProductFormStyle.navy,
-                        ),
-                        backgroundColor: ProductFormStyle.selectedSurface,
-                        side: const BorderSide(color: _line),
-                        padding: const EdgeInsets.symmetric(horizontal: 4),
-                        visualDensity: VisualDensity.compact,
+                    child: Chip(
+                      key: ValueKey('review-tag-$tag'),
+                      label: Text(
+                        tag,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
+                      labelStyle: AppTypography.helper.copyWith(
+                        color: ProductFormStyle.navy,
+                      ),
+                      backgroundColor: ProductFormStyle.selectedSurface,
+                      side: const BorderSide(color: _line),
+                      padding: const EdgeInsets.symmetric(horizontal: 4),
+                      shape: const StadiumBorder(),
+                      visualDensity: VisualDensity.compact,
                     ),
                   ),
               ],
@@ -1674,34 +1970,40 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           ),
         ],
       ]),
-      _reviewGroup('Price & stock', 1, [
+      _reviewGroup('Price & Stock', 1, [
         _reviewValue(
-          _hasVariants ? 'Starting price' : 'Selling price',
+          _hasVariants ? 'Starting Price' : 'Selling Price',
           '₱${double.tryParse(_price.text.trim())?.toStringAsFixed(2) ?? _price.text.trim()}',
           prominent: true,
         ),
         if (showBuyersSee)
-          _reviewValue('Buyers see', 'from ₱${_fromPrice.toStringAsFixed(2)}'),
+          _reviewValue('Buyers See', 'from ₱${_fromPrice.toStringAsFixed(2)}'),
         _reviewDetails([
           _reviewValue(
-            'Stock method',
-            _screen._inventoryMethod == 'fifo'
+            'Stock Method',
+            _hasVariants
+                ? 'Variant Stock'
+                : _screen._inventoryMethod == 'fifo'
                 ? 'Track by restock date'
-                : 'Simple stock',
+                : 'Standard Stock',
           ),
-          _reviewValue('Available stock', '$total units'),
-          _reviewValue('Low stock alert', _lowStockThreshold.text.trim()),
-          if (_screen._inventoryMethod == 'fifo')
+          _reviewValue(
+            _hasVariants ? 'Total Variant Stock' : 'Available Stock',
+            '$total units',
+          ),
+          _reviewValue('Low Stock Threshold', _lowStockThreshold.text.trim()),
+          if (!_hasVariants && _screen._inventoryMethod == 'fifo')
             _reviewValue('Number of Batches', '${_screen._batches.length}'),
-          if (_screen._inventoryMethod == 'simple' &&
-              _perishable &&
-              _screen._expiry != null)
-            _reviewValue(
-              'Expiry date',
-              ProductExpiryField.format(_screen._expiry!),
-            ),
+          _reviewValue(
+            'Expiry Date',
+            _screen._inventoryMethod == 'simple' &&
+                    _perishable &&
+                    _screen._expiry != null
+                ? ProductExpiryField.format(_screen._expiry!)
+                : 'None',
+          ),
         ]),
-        if (_screen._inventoryMethod == 'fifo')
+        if (!_hasVariants && _screen._inventoryMethod == 'fifo')
           Material(
             type: MaterialType.transparency,
             child: ExpansionTile(
@@ -1709,7 +2011,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
               tilePadding: EdgeInsets.zero,
               childrenPadding: EdgeInsets.zero,
               title: const Text(
-                'Batch details',
+                'Batch Details',
                 style: AppTypography.fieldLabel,
               ),
               children: [
@@ -1738,27 +2040,63 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           ),
         ],
       ]),
-      if (_screen._optionGroups.isNotEmpty)
-        _reviewGroup('Options', 2, [
+      _reviewGroup('Options', 2, [
+        if (_screen._optionGroups.isEmpty)
+          Text(
+            'No variants or add-ons',
+            style: AppTypography.helper.copyWith(color: _muted),
+          )
+        else
           for (var i = 0; i < _screen._optionGroups.length; i++) ...[
             if (i > 0) const SizedBox(height: 12),
-            Text(
-              _screen._optionGroups[i].name.text.trim(),
-              style: AppTypography.fieldLabel.copyWith(
-                color: ProductFormStyle.navy,
-                fontWeight: FontWeight.w600,
-              ),
+            Wrap(
+              spacing: 8,
+              runSpacing: 6,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Text(
+                  _screen._optionGroups[i].name.text.trim(),
+                  style: AppTypography.cardTitle.copyWith(
+                    color: ProductFormStyle.navy,
+                  ),
+                ),
+                OptionGroupBadge(group: _screen._optionGroups[i]),
+              ],
             ),
-            const SizedBox(height: 6),
-            OptionListRows(group: _screen._optionGroups[i]),
-            const SizedBox(height: 6),
-            Text(
-              _screen._optionGroups[i].metaLine,
-              style: AppTypography.helper.copyWith(color: _muted, fontSize: 12),
+            const SizedBox(height: 8),
+            OptionListRows(group: _screen._optionGroups[i], showHeader: true),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Text(
+                    _screen._optionGroups[i].required ? 'Required' : 'Optional',
+                    style: AppTypography.helper.copyWith(
+                      color: const Color(0xFF515568),
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    _screen._optionGroups[i].isAddon
+                        ? 'Stock not tracked'
+                        : '${_screen._optionGroups[i].stock} units in stock',
+                    textAlign: TextAlign.end,
+                    style: AppTypography.helper.copyWith(
+                      color: ProductFormStyle.navy,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ],
-        ]),
-      _reviewGroup('Product photos', 3, [
+      ]),
+      _reviewGroup('Product Photos', 3, [
         Text(
           '${images.length} of 6 photos',
           style: AppTypography.helper.copyWith(color: _muted),
@@ -1784,67 +2122,49 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                         ? 'Cover product image'
                         : 'Product image ${i + 1}',
                     child: ExcludeSemantics(
-                      child: Container(
-                        width: size,
-                        padding: const EdgeInsets.all(4),
-                        decoration: BoxDecoration(
-                          color: Colors.white,
-                          border: Border.all(color: _line),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
+                      child: SizedBox.square(
+                        dimension: size,
+                        child: Stack(
                           children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(8),
-                              child: AspectRatio(
-                                aspectRatio: 1,
-                                child: ColoredBox(
-                                  color: ProductFormStyle.selectedSurface,
-                                  child: ProductImage(
-                                    key: ValueKey('review-product-image-$i'),
-                                    imageUrl: images[i],
-                                    fit: BoxFit.cover,
-                                  ),
+                            Positioned.fill(
+                              child: ClipRRect(
+                                borderRadius: BorderRadius.circular(8),
+                                child: ProductImage(
+                                  key: ValueKey('review-product-image-$i'),
+                                  imageUrl: images[i],
+                                  fit: BoxFit.cover,
                                 ),
                               ),
                             ),
-                            Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 2,
-                                vertical: 6,
-                              ),
-                              child: i == 0
-                                  ? Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 3,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: ProductFormStyle.navy,
-                                        borderRadius: BorderRadius.circular(
-                                          999,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        'Cover',
-                                        textAlign: TextAlign.center,
-                                        style: AppTypography.helper.copyWith(
-                                          color: Colors.white,
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                      ),
-                                    )
-                                  : Text(
-                                      'Photo ${i + 1}',
-                                      textAlign: TextAlign.center,
+                            if (i == 0)
+                              Positioned(
+                                left: 6,
+                                bottom: 6,
+                                child: Container(
+                                  constraints: BoxConstraints(
+                                    maxWidth: size - 12,
+                                  ),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 6,
+                                    vertical: 3,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: Colors.white,
+                                    borderRadius: BorderRadius.circular(4),
+                                    border: Border.all(color: _line),
+                                  ),
+                                  child: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      'Cover',
                                       style: AppTypography.helper.copyWith(
-                                        color: _muted,
-                                        fontWeight: FontWeight.w400,
+                                        color: ProductFormStyle.navy,
+                                        fontWeight: FontWeight.w600,
                                       ),
                                     ),
-                            ),
+                                  ),
+                                ),
+                              ),
                           ],
                         ),
                       ),
@@ -1857,21 +2177,21 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         if (optionPhotos.isNotEmpty) ...[
           const SizedBox(height: 12),
           Text(
-            'Option photos (${optionPhotos.length})',
+            'Option Photos (${optionPhotos.length})',
             style: AppTypography.fieldLabel.copyWith(
               color: ProductFormStyle.navy,
               fontWeight: FontWeight.w600,
             ),
           ),
           const SizedBox(height: 8),
-          OptionPhotosStrip(options: optionPhotos),
+          OptionPhotosStrip(options: optionPhotos, thumbnailSize: 68),
         ],
       ]),
       _reviewNotice(
         key: const ValueKey('review-product-approval'),
-        title: 'Product Approval',
+        title: 'Product Publishing',
         message:
-            "An administrator reviews your product before it appears in the marketplace. You'll be notified once it's reviewed.",
+            "Your product will be published after successful validation. Marketplace rules still apply.",
         icon: Icons.verified_user_outlined,
         background: ProductFormStyle.selectedSurface,
         fullWidthBody: true,
@@ -1898,10 +2218,9 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                 value: _screen._agreed,
                 activeColor: ProductFormStyle.navy,
                 checkColor: Colors.white,
-                side: const BorderSide(
-                  color: ProductFormStyle.navy,
-                  width: 1.5,
-                ),
+                shape: const CircleBorder(),
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                side: const BorderSide(color: Color(0xFF9CA3AF), width: 1.5),
                 onChanged: _busy ? null : (value) => _setAgreed(value ?? false),
               ),
               Expanded(
@@ -1909,23 +2228,33 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                   behavior: HitTestBehavior.opaque,
                   onTap: _busy ? null : () => _setAgreed(!_screen._agreed),
                   child: Padding(
-                    padding: const EdgeInsets.only(top: 12),
+                    padding: EdgeInsets.only(
+                      top: math.max(
+                        0.0,
+                        (48 -
+                                MediaQuery.textScalerOf(context).scale(14) *
+                                    1.45) /
+                            2,
+                      ),
+                    ),
                     child: Text.rich(
                       TextSpan(
                         style: AppTypography.helper.copyWith(
                           color: ProductFormStyle.ink,
-                          fontSize: 13,
+                          fontSize: 14,
+                          height: 1.45,
                         ),
                         children: [
                           const TextSpan(
                             text:
-                                'I confirm the details are accurate and this product follows the ',
+                                'I confirm that the product details are accurate and comply with the ',
                           ),
                           TextSpan(
                             text: 'Seller Guidelines',
                             style: AppTypography.helper.copyWith(
                               color: ProductFormStyle.navy,
-                              fontSize: 13,
+                              fontSize: 14,
+                              height: 1.45,
                               fontWeight: FontWeight.w600,
                               decoration: TextDecoration.underline,
                             ),
@@ -1983,7 +2312,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
         ),
         child: _screen._submitting
             ? Semantics(
-                label: 'Submitting product for approval',
+                label: 'Publishing product',
                 child: const SizedBox.square(
                   dimension: 18,
                   child: CircularProgressIndicator(
@@ -1994,10 +2323,10 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
               )
             : Text(
                 _screen._step == 4
-                    ? 'Submit for Approval'
+                    ? 'Publish Product'
                     : _screen._step == 2 && _screen._optionGroups.isEmpty
                     ? 'Skip'
-                    : 'Next',
+                    : 'Continue',
                 textAlign: TextAlign.center,
               ),
       ),
@@ -2005,12 +2334,20 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     return primary;
   }
 
+  static final _detailsInputStyle = AppTypography.input.copyWith(
+    color: ProductFormStyle.navy,
+    letterSpacing: 0,
+    fontVariations: const [FontVariation('wght', 400)],
+  );
+
   InputDecoration _decoration(String hint) => InputDecoration(
     hintText: hint,
     hintStyle: AppTypography.placeholder.copyWith(
-      color: ProductFormStyle.placeholder,
+      color: const Color(0xFF515568),
+      letterSpacing: 0,
+      fontVariations: const [FontVariation('wght', 400)],
     ),
-    helperStyle: AppTypography.helper.copyWith(color: _muted),
+    helperStyle: AppTypography.helper.copyWith(color: const Color(0xFF515568)),
     filled: true,
     fillColor: Colors.white,
     contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
@@ -2041,16 +2378,21 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         if (labelAction == null)
-          ProductFieldLabel(label)
+          ProductFieldLabel(label, requiredColor: ProductFormStyle.error)
         else
           Row(
             children: [
-              Flexible(child: ProductFieldLabel(label)),
+              Flexible(
+                child: ProductFieldLabel(
+                  label,
+                  requiredColor: ProductFormStyle.error,
+                ),
+              ),
               const SizedBox(width: 4),
               labelAction,
             ],
           ),
-        const SizedBox(height: 8),
+        SizedBox(height: labelAction == null ? 8 : 0),
         Semantics(label: label, child: field),
       ],
     ),
@@ -2292,29 +2634,32 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           Positioned(
             top: 0,
             right: 0,
-            child: IconButton(
-              key: ValueKey('remove-product-image-$index'),
-              tooltip: 'Remove image ${index + 1}',
-              constraints: BoxConstraints.tightFor(
-                width: removeTarget,
-                height: removeTarget,
-              ),
-              padding: EdgeInsets.zero,
-              style: IconButton.styleFrom(
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-              onPressed: _busy ? null : () => _removeImage(index),
-              icon: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: Colors.white,
-                  border: Border.all(color: _line),
-                  shape: BoxShape.circle,
+            child: Semantics(
+              label: 'Remove image ${index + 1}',
+              button: true,
+              child: IconButton(
+                key: ValueKey('remove-product-image-$index'),
+                constraints: BoxConstraints.tightFor(
+                  width: removeTarget,
+                  height: removeTarget,
                 ),
-                child: const Icon(
-                  LucideIcons.x,
-                  size: 16,
-                  color: ProductFormStyle.navy,
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                ),
+                onPressed: _busy ? null : () => _removeImage(index),
+                icon: Container(
+                  padding: const EdgeInsets.all(3),
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    border: Border.all(color: _line),
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(
+                    LucideIcons.x,
+                    size: 16,
+                    color: ProductFormStyle.navy,
+                  ),
                 ),
               ),
             ),
@@ -2356,83 +2701,288 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
     );
   }
 
+  // Option images already passed _readImage when chosen in Step 3.
+  // Copy the validated draft data, not its option association.
+  List<ProductOptionDraft> _reusableOptionPhotos(
+    List<ProductOptionDraft> options,
+  ) {
+    final seen = _screen._selectedImages.whereType<String>().toSet();
+    return [
+      for (final option in options)
+        if (option.image.startsWith('data:image/') && seen.add(option.image))
+          option,
+    ];
+  }
+
+  Future<void> _useOptionPhotos(List<ProductOptionDraft> options) async {
+    if (_busy || _imageCount >= _maxImages) return;
+    final candidates = _reusableOptionPhotos(options);
+    if (candidates.isEmpty) return;
+    final limit = _maxImages - _imageCount;
+    final selected = <int>{};
+    final chosen = await showModalBottomSheet<List<String>>(
+      context: context,
+      backgroundColor: Colors.white,
+      barrierColor: Colors.black45,
+      isScrollControlled: true,
+      useSafeArea: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetContext) => StatefulBuilder(
+        builder: (context, refresh) => SafeArea(
+          top: false,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Use Option Photos',
+                        style: AppTypography.sectionTitle.copyWith(
+                          color: ProductFormStyle.navy,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: 'Close',
+                      key: const ValueKey('reuse-option-photos-close'),
+                      color: ProductFormStyle.navy,
+                      onPressed: () => Navigator.pop(sheetContext),
+                      icon: const Icon(LucideIcons.x),
+                    ),
+                  ],
+                ),
+                Text(
+                  'Select up to $limit photos to add to your product gallery.',
+                  style: AppTypography.helper.copyWith(
+                    color: const Color(0xFF515568),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                Flexible(
+                  child: ListView(
+                    shrinkWrap: true,
+                    children: [
+                      for (var i = 0; i < candidates.length; i++)
+                        CheckboxListTile(
+                          key: ValueKey('reuse-option-photo-$i'),
+                          contentPadding: EdgeInsets.zero,
+                          activeColor: ProductFormStyle.navy,
+                          checkColor: Colors.white,
+                          value: selected.contains(i),
+                          title: Text(
+                            candidates[i].name.text.trim().isEmpty
+                                ? 'Option'
+                                : candidates[i].name.text.trim(),
+                            style: AppTypography.fieldLabel.copyWith(
+                              color: ProductFormStyle.navy,
+                            ),
+                          ),
+                          secondary: ClipRRect(
+                            borderRadius: BorderRadius.circular(8),
+                            child: SizedBox.square(
+                              dimension: 48,
+                              child: OptionImageThumb(option: candidates[i]),
+                            ),
+                          ),
+                          onChanged:
+                              selected.contains(i) || selected.length < limit
+                              ? (checked) => refresh(() {
+                                  if (checked == true) {
+                                    selected.add(i);
+                                  } else {
+                                    selected.remove(i);
+                                  }
+                                })
+                              : null,
+                        ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+                FilledButton(
+                  key: const ValueKey('reuse-option-photos-confirm'),
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () => Navigator.pop(sheetContext, [
+                          for (final i in selected) candidates[i].image,
+                        ]),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: ProductFormStyle.navy,
+                    foregroundColor: Colors.white,
+                    minimumSize: const Size(0, 48),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: Text(
+                    'Add ${selected.length} ${selected.length == 1 ? "Photo" : "Photos"}',
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    if (!mounted || _busy || chosen == null || chosen.isEmpty) return;
+    _screen.change(() {
+      final seen = _screen._selectedImages.whereType<String>().toSet();
+      for (final image in chosen) {
+        final slot = _screen._selectedImages.indexOf(null);
+        if (slot < 0) break;
+        if (seen.add(image)) _screen._selectedImages[slot] = image;
+      }
+      _screen._primaryImage ??= _screen._selectedImages.indexWhere(
+        (image) => image != null,
+      );
+      _screen._imageError = null;
+    });
+  }
+
+  Widget _compactPhotoAdd(double size) => SizedBox.square(
+    dimension: size,
+    child: OutlinedButton(
+      key: const ValueKey('add-product-image'),
+      onPressed: _busy ? null : _pickImages,
+      style: OutlinedButton.styleFrom(
+        backgroundColor: Colors.white,
+        disabledBackgroundColor: Colors.white,
+        foregroundColor: ProductFormStyle.navy,
+        overlayColor: const Color(0x0F1A1851),
+        padding: const EdgeInsets.all(6),
+        side: const BorderSide(color: _line),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      child: FittedBox(
+        fit: BoxFit.scaleDown,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(LucideIcons.plus, size: 24),
+            const SizedBox(height: 4),
+            Text(
+              _screen._picking ? 'Opening photos\u2026' : 'Add Photos',
+              style: AppTypography.helper.copyWith(
+                color: ProductFormStyle.navy,
+              ),
+            ),
+          ],
+        ),
+      ),
+    ),
+  );
+
   Widget _images() {
     final optionPhotos = _screen._optionGroups
         .expand((g) => g.options)
         .where((o) => o.image.isNotEmpty)
         .toList();
     return _section(
-      'Product photos',
+      'Product Photos',
       [
         Text(
           'The first photo is the cover on your product card.',
-          style: AppTypography.helper.copyWith(color: _muted),
+          style: AppTypography.helper.copyWith(color: const Color(0xFF515568)),
         ),
         const SizedBox(height: 12),
-        SizedBox(
-          width: double.infinity,
-          child: OutlinedButton(
-            key: const ValueKey('add-product-image'),
-            onPressed: _busy || _imageCount == _maxImages ? null : _pickImages,
-            style: OutlinedButton.styleFrom(
-              textStyle: AppTypography.cardTitle,
-              padding: const EdgeInsets.all(20),
-              minimumSize: const Size(0, 112),
-              backgroundColor: Colors.white,
-              disabledBackgroundColor: Colors.white,
-              overlayColor: ProductFormStyle.navy.withValues(alpha: .06),
-              foregroundColor: ProductFormStyle.navy,
-              disabledForegroundColor: ProductFormStyle.navy,
-              side: const BorderSide(color: _line),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(ProductFormStyle.radius),
+        if (_imageCount == 0)
+          SizedBox(
+            width: double.infinity,
+            child: OutlinedButton(
+              key: const ValueKey('add-product-image'),
+              onPressed: _busy || _imageCount == _maxImages
+                  ? null
+                  : _pickImages,
+              style: OutlinedButton.styleFrom(
+                textStyle: AppTypography.cardTitle,
+                padding: const EdgeInsets.all(20),
+                minimumSize: const Size(0, 112),
+                backgroundColor: Colors.white,
+                disabledBackgroundColor: Colors.white,
+                overlayColor: ProductFormStyle.navy.withValues(alpha: .06),
+                foregroundColor: ProductFormStyle.navy,
+                disabledForegroundColor: ProductFormStyle.navy,
+                side: const BorderSide(color: _line),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(ProductFormStyle.radius),
+                ),
               ),
-            ),
-            child: Column(
-              children: [
-                const SizedBox.square(
-                  key: ValueKey('product-upload-arrow'),
-                  dimension: 58,
-                  child: ColoredBox(
-                    color: ProductFormStyle.navy,
-                    child: Center(
-                      child: IconTheme(
-                        data: IconThemeData(color: Colors.white),
-                        child: ProductUploadIcon(),
+              child: Column(
+                children: [
+                  const SizedBox.square(
+                    key: ValueKey('product-upload-arrow'),
+                    dimension: 58,
+                    child: ColoredBox(
+                      color: ProductFormStyle.navy,
+                      child: Center(
+                        child: IconTheme(
+                          data: IconThemeData(color: Colors.white),
+                          child: ProductUploadIcon(),
+                        ),
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  _screen._picking
-                      ? 'Opening photos…'
-                      : _imageCount >= _maxImages
-                      ? "You've added 6 photos"
-                      : 'Add product photos',
-                  textAlign: TextAlign.center,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  'Tap to choose photos from your gallery.',
-                  textAlign: TextAlign.center,
-                  style: AppTypography.helper.copyWith(color: _muted),
-                ),
-              ],
+                  const SizedBox(height: 12),
+                  Text(
+                    _screen._picking
+                        ? 'Opening photos…'
+                        : _imageCount >= _maxImages
+                        ? "You've added 6 photos"
+                        : 'Add Product Photos',
+                    textAlign: TextAlign.center,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Take a photo or choose from your gallery.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.helper.copyWith(
+                      color: const Color(0xFF515568),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
-        ),
+        if (_imageCount > 0) ...[
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final size = (constraints.maxWidth - 16) / 3;
+              return Wrap(
+                key: const ValueKey('product-image-grid'),
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  for (var i = 0; i < _maxImages; i++)
+                    if (_screen._selectedImages[i] != null) _imageSlot(i, size),
+                  if (_imageCount < _maxImages) _compactPhotoAdd(size),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Tap a photo to set it as cover or replace it.',
+            style: AppTypography.helper.copyWith(
+              color: const Color(0xFF515568),
+            ),
+          ),
+        ],
         const SizedBox(height: 8),
         Text(
           'JPEG, PNG, WebP, GIF \u2022 Max 6 photos \u2022 5 MB each',
-          style: AppTypography.helper.copyWith(color: _muted),
+          style: AppTypography.helper.copyWith(color: const Color(0xFF515568)),
         ),
-        if (_imageCount > 0) ...[
+        if (optionPhotos.isNotEmpty) ...[
           const SizedBox(height: 12),
           Container(
-            key: const ValueKey('uploaded-photos-card'),
-            width: double.infinity,
-            padding: const EdgeInsets.all(12),
+            key: const ValueKey('option-photos-note'),
+            padding: const EdgeInsets.fromLTRB(12, 0, 12, 12),
             decoration: BoxDecoration(
               color: Colors.white,
               border: Border.all(color: _line),
@@ -2441,62 +2991,78 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Your photos', style: AppTypography.cardTitle),
-                const SizedBox(height: 12),
-                LayoutBuilder(
-                  builder: (context, constraints) {
-                    final size = (constraints.maxWidth - 2 * 8) / 3;
-                    return Wrap(
-                      key: const ValueKey('product-image-grid'),
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (var i = 0; i < _maxImages; i++)
-                          if (_screen._selectedImages[i] != null)
-                            _imageSlot(i, size),
-                      ],
-                    );
-                  },
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        'Option Photos (${optionPhotos.length})',
+                        style: AppTypography.fieldLabel.copyWith(
+                          color: ProductFormStyle.navy,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Align(
+                        alignment: AlignmentDirectional.centerEnd,
+                        child: TextButton(
+                          key: const ValueKey('edit-option-photos'),
+                          onPressed: _busy ? null : () => _changeStep(2),
+                          style: TextButton.styleFrom(
+                            foregroundColor: ProductFormStyle.navy,
+                            textStyle: AppTypography.fieldLabel,
+                            padding: EdgeInsets.zero,
+                            minimumSize: const Size(48, 48),
+                            tapTargetSize: MaterialTapTargetSize.padded,
+                            alignment: AlignmentDirectional.centerEnd,
+                          ),
+                          child: const Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  'Edit Options',
+                                  textAlign: TextAlign.end,
+                                ),
+                              ),
+                              SizedBox(width: 4),
+                              Icon(LucideIcons.chevronRight, size: 16),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
+                OptionPhotosStrip(options: optionPhotos, thumbnailSize: 68),
                 const SizedBox(height: 8),
                 Text(
-                  'Tap a photo to set it as cover or replace it.',
+                  'Option photos are separate from your product gallery.',
                   style: AppTypography.helper.copyWith(
-                    color: ProductFormStyle.ink,
+                    color: const Color(0xFF515568),
                   ),
                 ),
-              ],
-            ),
-          ),
-        ],
-        if (optionPhotos.isNotEmpty) ...[
-          const SizedBox(height: 12),
-          Container(
-            key: const ValueKey('option-photos-note'),
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: ProductFormStyle.selectedSurface,
-              borderRadius: BorderRadius.circular(ProductFormStyle.radius),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  'Option photos (${optionPhotos.length})',
-                  style: AppTypography.fieldLabel.copyWith(
-                    color: ProductFormStyle.navy,
-                    fontWeight: FontWeight.w600,
+                if (_imageCount < _maxImages &&
+                    _reusableOptionPhotos(optionPhotos).isNotEmpty) ...[
+                  const SizedBox(height: 10),
+                  OutlinedButton.icon(
+                    key: const ValueKey('use-option-photos'),
+                    onPressed: _busy
+                        ? null
+                        : () => _useOptionPhotos(optionPhotos),
+                    icon: const Icon(LucideIcons.image, size: 18),
+                    label: const Text('Use Option Photos'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: ProductFormStyle.navy,
+                      minimumSize: const Size(0, 48),
+                      side: const BorderSide(color: ProductFormStyle.navy),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                OptionPhotosStrip(options: optionPhotos),
-                const SizedBox(height: 8),
-                Text(
-                  'Shown after your product photos. Not counted in the 6-photo limit.',
-                  style: AppTypography.helper.copyWith(
-                    color: ProductFormStyle.ink,
-                  ),
-                ),
+                ],
               ],
             ),
           ),
@@ -2567,6 +3133,11 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           ),
           textSelectionTheme: const TextSelectionThemeData(
             cursorColor: ProductFormStyle.navy,
+            selectionHandleColor: ProductFormStyle.navy,
+            selectionColor: Color(0x331A1851),
+          ),
+          tooltipTheme: const TooltipThemeData(
+            triggerMode: TooltipTriggerMode.manual,
           ),
         ),
       ),
@@ -2579,7 +3150,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
           backgroundColor: Colors.white,
           resizeToAvoidBottomInset: true,
           appBar: AppBar(
-            centerTitle: true,
+            centerTitle: false,
             backgroundColor: Colors.white,
             surfaceTintColor: Colors.white,
             foregroundColor: ProductFormStyle.navy,
@@ -2618,7 +3189,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                             children: [
                               _progress(),
                               if (_screen._step == 0)
-                                _section('Product details', [
+                                _section('Product Details', [
                                   _label(
                                     'Product Name *',
                                     TextFormField(
@@ -2626,12 +3197,13 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       controller: _name,
                                       enabled: !_busy,
                                       maxLength: 150,
+                                      style: _detailsInputStyle,
                                       textCapitalization:
                                           TextCapitalization.sentences,
                                       textInputAction: TextInputAction.next,
                                       decoration: _decoration(
-                                        'e.g. Iced Chocolate',
-                                      ),
+                                        'Enter product name',
+                                      ).copyWith(counterText: ''),
                                       validator: (value) =>
                                           _required(value, 'Product name'),
                                     ),
@@ -2658,9 +3230,12 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       enabled: !_busy,
                                       minLines: 3,
                                       maxLines: 5,
+                                      style: _detailsInputStyle.copyWith(
+                                        height: 1.45,
+                                      ),
                                       keyboardType: TextInputType.multiline,
                                       decoration: _decoration(
-                                        'What it is, size, and anything buyers should know',
+                                        'Describe your product, including relevant details',
                                       ),
                                       validator: (value) =>
                                           _required(value, 'Description'),
@@ -2677,7 +3252,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                           entry: _tagEntry,
                                           enabled: !_busy,
                                           decoration: _decoration(
-                                            'e.g. homemade, snacks',
+                                            'Enter product tags',
                                           ),
                                         ),
                                         Padding(
@@ -2685,9 +3260,13 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                             top: 6,
                                           ),
                                           child: Text(
-                                            'Helps buyers find your product in search.',
+                                            'Press Enter or comma to add tags. Tags help buyers find your product.',
                                             style: AppTypography.helper
-                                                .copyWith(color: _muted),
+                                                .copyWith(
+                                                  color: const Color(
+                                                    0xFF515568,
+                                                  ),
+                                                ),
                                           ),
                                         ),
                                       ],
@@ -2706,6 +3285,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                           controller: _pickupSpotField,
                                           enabled: !_busy,
                                           maxLength: 180,
+                                          style: _detailsInputStyle,
                                           buildCounter:
                                               (
                                                 _, {
@@ -2715,7 +3295,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                               }) => null,
                                           textInputAction: TextInputAction.done,
                                           decoration: _decoration(
-                                            'e.g. CITC Building Lobby',
+                                            'Enter pickup location',
                                           ),
                                           validator: (value) =>
                                               (value ?? '').trim().isEmpty
@@ -2736,11 +3316,13 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                           ),
                                           child: Text(
                                             _screen._defaultPickupSpot.isEmpty
-                                                ? 'Where buyers pick up this item. Saved as your default.'
-                                                : 'Where buyers pick up this item. Your usual spot is filled in.',
+                                                ? 'Buyers will collect orders here. This location will be saved as your default.'
+                                                : 'Your default pickup location is filled in. You can change it for this product.',
                                             style: AppTypography.helper
                                                 .copyWith(
-                                                  color: ProductFormStyle.ink,
+                                                  color: const Color(
+                                                    0xFF515568,
+                                                  ),
                                                 ),
                                           ),
                                         ),
@@ -2749,12 +3331,13 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   ),
                                 ]),
                               if (_screen._step == 1)
-                                _section('Price & stock', [
+                                _section('Price & Stock', [
                                   _label(
                                     'Selling Price (₱) *',
                                     TextFormField(
                                       key: const ValueKey('product-price'),
                                       controller: _price,
+                                      style: _detailsInputStyle,
                                       enabled: !_busy,
                                       keyboardType:
                                           const TextInputType.numberWithOptions(
@@ -2763,11 +3346,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       textInputAction: TextInputAction.next,
                                       decoration: _decoration('0.00').copyWith(
                                         prefixText: '₱ ',
-                                        prefixStyle: AppTypography.input
-                                            .copyWith(
-                                              fontWeight: FontWeight.w700,
-                                              color: ProductFormStyle.navy,
-                                            ),
+                                        prefixStyle: _detailsInputStyle,
                                       ),
                                       validator: _validatePrice,
                                     ),
@@ -2812,10 +3391,105 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       ),
                                     ),
                                   if (_hasVariants) ...[
-                                    Text(
-                                      'Stock is set per option in Options.',
-                                      style: AppTypography.helper.copyWith(
-                                        color: ProductFormStyle.ink,
+                                    Container(
+                                      key: const ValueKey(
+                                        'variant-stock-summary',
+                                      ),
+                                      width: double.infinity,
+                                      padding: const EdgeInsets.fromLTRB(
+                                        12,
+                                        12,
+                                        12,
+                                        4,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        border: Border.all(
+                                          color: ProductFormStyle.border,
+                                        ),
+                                        borderRadius: BorderRadius.circular(12),
+                                      ),
+                                      child: Column(
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
+                                        children: [
+                                          Row(
+                                            children: [
+                                              Expanded(
+                                                child: Text(
+                                                  'Total Variant Stock',
+                                                  style: AppTypography
+                                                      .fieldLabel
+                                                      .copyWith(
+                                                        color: ProductFormStyle
+                                                            .navy,
+                                                      ),
+                                                ),
+                                              ),
+                                              const SizedBox(width: 8),
+                                              Expanded(
+                                                child: Text(
+                                                  '$_variantStock units',
+                                                  textAlign: TextAlign.end,
+                                                  style: AppTypography.cardTitle
+                                                      .copyWith(
+                                                        color: ProductFormStyle
+                                                            .navy,
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          const SizedBox(height: 6),
+                                          Text(
+                                            'Stock is managed individually for each variant.',
+                                            style: AppTypography.helper
+                                                .copyWith(
+                                                  color: const Color(
+                                                    0xFF515568,
+                                                  ),
+                                                ),
+                                          ),
+                                          Align(
+                                            alignment: AlignmentDirectional
+                                                .centerStart,
+                                            child: TextButton(
+                                              key: const ValueKey(
+                                                'edit-variant-stock',
+                                              ),
+                                              onPressed: _busy
+                                                  ? null
+                                                  : _continue,
+                                              style: TextButton.styleFrom(
+                                                foregroundColor:
+                                                    ProductFormStyle.navy,
+                                                padding: EdgeInsets.zero,
+                                                minimumSize: const Size(48, 48),
+                                                tapTargetSize:
+                                                    MaterialTapTargetSize
+                                                        .padded,
+                                                alignment: AlignmentDirectional
+                                                    .centerStart,
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Flexible(
+                                                    child: Text(
+                                                      'Edit Options',
+                                                      style:
+                                                          AppTypography.button,
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 4),
+                                                  const Icon(
+                                                    LucideIcons.chevronRight,
+                                                    size: 16,
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          ),
+                                        ],
                                       ),
                                     ),
                                     if (_screen._methodNote != null)
@@ -2836,6 +3510,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                       TextFormField(
                                         key: const ValueKey('product-quantity'),
                                         controller: _quantity,
+                                        style: _detailsInputStyle,
                                         enabled: !_busy,
                                         keyboardType: TextInputType.number,
                                         textInputAction: TextInputAction.next,
@@ -2913,23 +3588,32 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                   ],
                                   _label(
                                     'Low Stock Threshold *',
-                                    TextFormField(
-                                      key: const ValueKey(
-                                        'product-low-stock-threshold',
-                                      ),
-                                      controller: _lowStockThreshold,
-                                      enabled: !_busy,
-                                      keyboardType: TextInputType.number,
-                                      textInputAction: TextInputAction.done,
-                                      decoration:
-                                          _decoration(
-                                            'Enter low stock threshold(e.g. 5)',
-                                          ).copyWith(
-                                            helperText:
-                                                'Get an alert when stock reaches this quantity or lower.',
-                                            helperMaxLines: 4,
+                                    Column(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        TextFormField(
+                                          key: const ValueKey(
+                                            'product-low-stock-threshold',
                                           ),
-                                      validator: _validateLowStockThreshold,
+                                          controller: _lowStockThreshold,
+                                          style: _detailsInputStyle,
+                                          enabled: !_busy,
+                                          keyboardType: TextInputType.number,
+                                          textInputAction: TextInputAction.done,
+                                          decoration: _decoration(
+                                            'Enter low stock threshold',
+                                          ),
+                                          validator: _validateLowStockThreshold,
+                                        ),
+                                        const SizedBox(height: 6),
+                                        Text(
+                                          'Receive an alert when stock reaches this quantity or lower.',
+                                          style: AppTypography.helper.copyWith(
+                                            color: const Color(0xFF515568),
+                                          ),
+                                        ),
+                                      ],
                                     ),
                                     labelAction: const ProductInventoryInfo(
                                       id: 'low-stock-threshold-info',
@@ -2953,7 +3637,7 @@ class _SellerAddProductPageState extends State<SellerAddProductPage> {
                                     ),
                                 ]),
                               if (_screen._step == 2)
-                                _section('Options (optional)', [
+                                _section('Options (Optional)', [
                                   ProductOptionsFields(
                                     groups: _screen._optionGroups,
                                     basePrice: _price.text.trim(),

@@ -8,16 +8,18 @@ class ThemeController extends GetxController {
 
   static ThemeController get instance =>
       permanentController(ThemeController.new);
-  static const _preferenceKey = 'campushub_light_theme';
+  // v2: every screen is designed in light mode, so everyone starts in light
+  // (the old default was dark, which faded text on white pages).
+  static const _preferenceKey = 'campushub_light_theme_v2';
 
-  bool _isLightMode = false;
+  bool _isLightMode = true;
 
   bool get isLightMode => _isLightMode;
   ThemeMode get themeMode => _isLightMode ? ThemeMode.light : ThemeMode.dark;
 
   Future<void> load() async {
     final preferences = await SharedPreferences.getInstance();
-    _isLightMode = preferences.getBool(_preferenceKey) ?? false;
+    _isLightMode = preferences.getBool(_preferenceKey) ?? true;
   }
 
   Future<void> setLightMode(bool value) async {

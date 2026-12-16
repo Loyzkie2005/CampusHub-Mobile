@@ -18,7 +18,7 @@ abstract class ProductFormStyle {
   static const selectedSurface = Color(0xFFF7F8FC);
   static const ink = Color(0xFF17172A);
   static const muted = ink;
-  static const placeholder = Color(0xFF5A5B6E);
+  static const placeholder = ink;
   static const error = Color(0xFFB91C1C);
   static const radius = 12.0;
   static const gap = 16.0;
@@ -72,8 +72,13 @@ abstract class ProductFormStyle {
 
 /// Required markers share the same semantic error color as field validation.
 class ProductFieldLabel extends StatelessWidget {
-  const ProductFieldLabel(this.label, {super.key});
+  const ProductFieldLabel(
+    this.label, {
+    super.key,
+    this.requiredColor = const Color(0xFFB42318),
+  });
   final String label;
+  final Color requiredColor;
 
   @override
   Widget build(BuildContext context) => Text.rich(
@@ -87,11 +92,12 @@ class ProductFieldLabel extends StatelessWidget {
         if (label.endsWith(' *'))
           TextSpan(
             text: '*',
-            style: TextStyle(color: Theme.of(context).colorScheme.error),
+            style: TextStyle(color: requiredColor),
           ),
       ],
     ),
-    style: AppTypography.fieldLabel,
+    // Explicit navy: some screens inherit a faded default text colour.
+    style: AppTypography.fieldLabel.copyWith(color: const Color(0xFF1A1851)),
   );
 }
 

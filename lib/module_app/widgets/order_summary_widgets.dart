@@ -404,7 +404,7 @@ PreferredSizeWidget buildCheckoutAppBar(
         key: const ValueKey('checkout-back'),
         tooltip: 'Back',
         onPressed: () => Navigator.of(context).maybePop(),
-        icon: const Icon(LucideIcons.chevronLeft, size: 22),
+        icon: const Icon(Icons.arrow_back, size: 22),
         style: IconButton.styleFrom(
           foregroundColor: ProductDetailsColors.navy,
           backgroundColor: ProductDetailsColors.headerControlSurface,

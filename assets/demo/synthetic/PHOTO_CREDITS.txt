@@ -1,0 +1,9 @@
+Sample dataset product photos (Wikimedia Commons), unchanged files, renamed with a "photo-" prefix.
+They illustrate sample bundles only; the photographers do not endorse CampusHub.
+
+Siomai Rice Photo: Siomai rice.jpg (https://commons.wikimedia.org/wiki/File:Siomai_rice.jpg) by Aerous. CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Local file: siomai-rice.jpg (siomai-rice.jpg).
+Gulaman Photo: Sago't Gulaman.jpg (https://commons.wikimedia.org/wiki/File:Sago%27t_Gulaman.jpg) by Televido. CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Local file: gulaman-glass.jpg (gulaman-glass.jpg).
+Pancit Canton Photo: Lucky Me instant pancit canton noodles (Philippines) 01.jpg (https://commons.wikimedia.org/wiki/File:Lucky_Me_instant_pancit_canton_noodles_(Philippines)_01.jpg) by Obsidian Soul. CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Local file: pancit-canton.jpg (pancit-canton.jpg).
+Boiled Egg Photo: Boiled Eggs (Alabama Extension).jpg (https://commons.wikimedia.org/wiki/File:Boiled_Eggs_(Alabama_Extension).jpg) by Alabama Extension (ACES / Justin Miller). CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Local file: boiled-egg.jpg (boiled-egg.jpg).
+Burger Photo: Hamburger (9).jpg (https://commons.wikimedia.org/wiki/File:Hamburger_(9).jpg) by Miansari66. CC0 1.0 (https://creativecommons.org/publicdomain/zero/1.0/). Local file: burger.jpg (burger.jpg).
+Cucumber Lemonade Photo: Cucumber Lemonade 1 2017-07-20.jpg (https://commons.wikimedia.org/wiki/File:Cucumber_Lemonade_1_2017-07-20.jpg) by Fastily. CC BY-SA 4.0 (https://creativecommons.org/licenses/by-sa/4.0/). Local file: cucumber-lemonade.jpg (cucumber-lemonade.jpg).

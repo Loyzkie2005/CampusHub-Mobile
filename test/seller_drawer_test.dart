@@ -100,6 +100,8 @@ void main() {
       (const Size(320, 640), 2.0, false),
       (const Size(844, 390), 2.0, true),
       (const Size(768, 1024), 1.3, true),
+      (const Size(360, 640), 1.0, false),
+      (const Size(430, 932), 1.3, false),
     ]) {
       testWidgets('role drawer seller=$seller fits $size/$scale dark=$dark', (
         tester,
@@ -115,14 +117,13 @@ void main() {
           SellerDestination.messages,
           if (seller) ...[
             SellerDestination.overview,
+            SellerDestination.orders,
             SellerDestination.products,
             SellerDestination.inventory,
-            SellerDestination.orders,
-            SellerDestination.bundles,
             SellerDestination.recommendations,
             SellerDestination.analytics,
           ],
-          SellerDestination.help,
+          SellerDestination.settings,
         ];
         var profileOpens = 0;
         await tester.pumpWidget(
@@ -151,8 +152,14 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('Test Student Seller'), findsOneWidget);
-        expect(find.text('BFPT 2-A'), findsOneWidget);
-        expect(find.text('View Profile'), findsNothing);
+        const academicLabel = 'BFPT 2-A';
+        final profileTarget = seller
+            ? find.byTooltip('Open Profile')
+            : find.byKey(const ValueKey('regular-drawer-profile'));
+        expect(find.text(academicLabel), findsOneWidget);
+        expect(find.text('View Profile'), findsOneWidget);
+        expect(find.byType(Divider), findsNothing);
+        if (!seller) expect(find.byTooltip('Open Profile'), findsNothing);
         expect(find.text('Profile'), findsNothing);
         expect(find.text('student.seller@example.edu'), findsNothing);
         expect(find.text('Student Account'), findsNothing);
@@ -167,7 +174,7 @@ void main() {
         expect(find.text('Account'), findsNothing);
         expect(find.text('MESSAGES'), findsNothing);
         expect(find.text('MENU'), findsOneWidget);
-        expect(tester.widget<Text>(find.text('MENU')).style?.fontSize, 10.5);
+        expect(tester.widget<Text>(find.text('MENU')).style?.fontSize, 11);
         expect(
           tester.widget<Text>(find.text('MENU')).style?.letterSpacing,
           0.4,
@@ -181,14 +188,6 @@ void main() {
         ]) {
           expect(find.byKey(ValueKey(groupKey)), findsNothing);
         }
-        // Only the profile divider exists; no section dividers between MENU/MY SHOP/MORE.
-        expect(
-          find.descendant(
-            of: find.byType(CampusHubDrawer),
-            matching: find.byType(Divider),
-          ),
-          findsOneWidget,
-        );
         if (!seller) {
           expect(find.text('Dashboard'), findsNothing);
           expect(find.text('Seller Dashboard'), findsNothing);
@@ -202,7 +201,7 @@ void main() {
             findsOneWidget,
           );
           expect(find.text('Apply to Sell'), findsOneWidget);
-          expect(find.text('Sell your products on campus'), findsOneWidget);
+          expect(find.text('Start selling on campus'), findsOneWidget);
         } else {
           await tester.scrollUntilVisible(find.text('MY SHOP'), 100);
           expect(find.text('MY SHOP'), findsOneWidget);
@@ -214,16 +213,17 @@ void main() {
           );
         }
         final drawerBounds = tester.getRect(find.byType(Drawer));
-        expect(find.text('Settings'), findsNothing);
-        for (final label in ['MORE', 'Help & Support', 'Log Out']) {
+        expect(find.text('Help & Support'), findsNothing);
+        expect(find.text('Bundles'), findsNothing);
+        expect(find.byKey(const ValueKey('seller-menu-bundles')), findsNothing);
+        for (final label in ['ACCOUNT', 'Settings', 'Log Out']) {
           final target = find.text(label);
-          await tester.scrollUntilVisible(target, 100);
+          if (label != 'Log Out') {
+            await tester.scrollUntilVisible(target, 100);
+          }
           expect(target, findsOneWidget);
         }
-        expect(
-          find.text('CampusHub v1.0 \u00b7 USTP Oroquieta'),
-          findsOneWidget,
-        );
+        expect(find.text('CampusHub v1.0 \u00b7 USTP Oroquieta'), findsNothing);
         expect(find.text('Approved seller'), findsNothing);
         expect(find.text('Account Settings'), findsNothing);
         // Return the scrollable menu to the top before checking the header.
@@ -263,31 +263,26 @@ void main() {
               .widget<Text>(find.text('Test Student Seller'))
               .style
               ?.fontFamily,
-          'Montserrat',
+          'Inter',
         );
         for (final (label, weight) in [
           ('Test Student Seller', FontWeight.w600),
-          ('BFPT 2-A', FontWeight.w400),
+          (academicLabel, FontWeight.w400),
           if (seller) ('MY SHOP', FontWeight.w600),
         ]) {
           await tester.scrollUntilVisible(find.text(label), 100);
           final style = tester.widget<Text>(find.text(label)).style!;
-          expect(
-            style.fontFamily,
-            ['Test Student Seller', 'BFPT 2-A'].contains(label)
-                ? 'Montserrat'
-                : 'Inter',
-          );
+          expect(style.fontFamily, 'Inter');
           expect(style.fontWeight, weight);
           expect(style.fontVariations!.single.value, weight.value.toDouble());
         }
-        await tester.scrollUntilVisible(find.byTooltip('Open Profile'), -100);
-        await tester.ensureVisible(find.byTooltip('Open Profile'));
+        await tester.scrollUntilVisible(profileTarget, -100);
+        await tester.ensureVisible(profileTarget);
         await tester.pumpAndSettle();
         expect(find.byType(CircleAvatar), findsOneWidget);
         expect(
           find.descendant(
-            of: find.byTooltip('Open Profile'),
+            of: profileTarget,
             matching: find.byIcon(LucideIcons.chevronRight),
           ),
           findsOneWidget,
@@ -316,7 +311,7 @@ void main() {
             .widget<Drawer>(find.byType(Drawer))
             .backgroundColor!;
         final foreground = tester
-            .widget<Text>(find.text('BFPT 2-A'))
+            .widget<Text>(find.text(academicLabel))
             .style!
             .color!;
         final a = background.computeLuminance(),
@@ -325,9 +320,9 @@ void main() {
           ((a > b ? a : b) + .05) / ((a > b ? b : a) + .05),
           greaterThanOrEqualTo(4.5),
         );
-        await tester.ensureVisible(find.byTooltip('Open Profile'));
+        await tester.ensureVisible(profileTarget);
         await tester.pumpAndSettle();
-        await tester.tap(find.byTooltip('Open Profile'));
+        await tester.tap(profileTarget);
         expect(profileOpens, 1);
         for (final destination in destinations) {
           final target = find.byKey(
@@ -339,17 +334,17 @@ void main() {
           await tester.tap(target);
           await tester.pumpAndSettle();
           expect(selected, destination);
-          // Selected row: full-width light navy row with bold navy text and no gold bar.
+          // Both roles use the same inset rounded row.
           final activeRow = find.byKey(
             ValueKey('seller-menu-active-${destination.name}'),
           );
           expect(activeRow, findsOneWidget);
           final activeMaterial = tester.widget<Material>(activeRow);
           expect(activeMaterial.color, const Color(0xFFEEF0F8));
-          expect(activeMaterial.borderRadius, isNull);
+          expect(activeMaterial.borderRadius, BorderRadius.circular(8));
           final activeBounds = tester.getRect(activeRow);
-          expect(activeBounds.left, closeTo(drawerBounds.left, 0.1));
-          expect(activeBounds.right, closeTo(drawerBounds.right, 0.1));
+          expect(activeBounds.left, closeTo(drawerBounds.left + 10, 0.1));
+          expect(activeBounds.right, closeTo(drawerBounds.right - 10, 0.1));
           expect(
             find.byWidgetPredicate(
               (widget) =>
@@ -365,7 +360,7 @@ void main() {
           expect(menuStyle.color, const Color(0xFF1A1851));
           expect(menuStyle.fontWeight, FontWeight.w600);
           expect(menuStyle.fontVariations!.single.value, 600);
-          expect(menuStyle.fontSize, destination.section == 'MORE' ? 13 : 14);
+          expect(menuStyle.fontSize, 14);
           expect(
             tester.widget<Text>(find.text(destination.label)).style?.fontFamily,
             'Inter',
@@ -390,9 +385,27 @@ void main() {
         final logoutButton = find.byKey(
           const ValueKey('campushub-drawer-logout'),
         );
-        await tester.scrollUntilVisible(logoutButton, 100);
+
         expect(find.text('Log Out'), findsOneWidget);
-        expect(tester.widget<Text>(find.text('Log Out')).style?.fontSize, 13);
+        expect(tester.widget<Text>(find.text('Log Out')).style?.fontSize, 14);
+        expect(
+          tester.widget<Text>(find.text('Log Out')).style?.color,
+          const Color(0xFFB42318),
+        );
+        {
+          final footerBounds = tester.getRect(logoutButton);
+          final scrollable = tester.state<ScrollableState>(
+            find
+                .descendant(
+                  of: find.byKey(const ValueKey('seller-navigation-list')),
+                  matching: find.byType(Scrollable),
+                )
+                .first,
+          );
+          scrollable.position.jumpTo(scrollable.position.maxScrollExtent);
+          await tester.pumpAndSettle();
+          expect(tester.getRect(logoutButton), footerBounds);
+        }
         expect(
           find.descendant(
             of: logoutButton,
@@ -436,6 +449,58 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  for (final brightness in Brightness.values) {
+    testWidgets('Logout dialog stays white with navy actions in $brightness', (
+      tester,
+    ) async {
+      const navy = Color(0xFF1A1851);
+      tester.view.physicalSize = const Size(390, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          theme: ThemeData(
+            brightness: brightness,
+            colorSchemeSeed: brightness == Brightness.dark
+                ? const Color(0xFFFCB315)
+                : navy,
+          ),
+          home: Scaffold(
+            body: CampusHubDrawer(
+              user: drawerUser,
+              sellerApproved: true,
+              onSelected: (_) {},
+            ),
+          ),
+        ),
+      );
+      await tester.tap(find.byKey(const ValueKey('campushub-drawer-logout')));
+      await tester.pumpAndSettle();
+
+      Material surface(Finder parent) => tester.widget<Material>(
+        find.descendant(of: parent, matching: find.byType(Material)).first,
+      );
+      final dialog = surface(find.byType(AlertDialog));
+      expect(dialog.color, Colors.white);
+      expect(dialog.surfaceTintColor, Colors.transparent);
+      final confirm = find.widgetWithText(FilledButton, 'Log Out');
+      expect(surface(confirm).color, navy);
+      final label = find.descendant(
+        of: confirm,
+        matching: find.text('Log Out'),
+      );
+      expect(
+        DefaultTextStyle.of(tester.element(label)).style.color,
+        Colors.white,
+      );
+      final cancel = find.text('Cancel');
+      expect(DefaultTextStyle.of(tester.element(cancel)).style.color, navy);
+      await tester.tap(cancel);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  }
 
   testWidgets(
     'Logout confirmation preserves session on cancel and clears it on confirm',
@@ -495,9 +560,21 @@ void main() {
         'year_section': '4A',
       });
       for (final (status, title, subtitle) in [
-        ('none', 'Apply to Sell', 'Sell your products on campus'),
-        ('pending', 'Seller application', 'Waiting for admin review'),
-        ('rejected', 'Apply to Sell', 'Not approved yet. You can reapply.'),
+        ('none', 'Apply to Sell', 'Start selling on campus'),
+        ('pending', 'Application Pending', 'View your application status'),
+        ('rejected', 'Application Unsuccessful', 'View details or reapply'),
+        (
+          'needs_revision',
+          'Application Needs Revision',
+          'Review the requested changes',
+        ),
+        (
+          'suspended',
+          'Seller Access Suspended',
+          'View your seller access details',
+        ),
+        ('surrendered', 'Apply to Sell Again', 'Reapply to sell on campus'),
+        ('approved', 'Seller Application', 'View your seller access details'),
       ]) {
         SellerDestination? tapped;
         await tester.pumpWidget(
@@ -516,6 +593,7 @@ void main() {
         expect(find.text('BFPT 4A'), findsOneWidget);
         final card = find.byKey(const ValueKey('drawer-apply-to-sell'));
         expect(card, findsOneWidget);
+        expect(find.text('MY SHOP'), findsNothing);
         expect(
           find.descendant(of: card, matching: find.text(title)),
           findsOneWidget,
@@ -531,9 +609,56 @@ void main() {
           ),
           findsOneWidget,
         );
+        final material = tester.widget<Material>(
+          find.ancestor(of: card, matching: find.byType(Material)).first,
+        );
+        expect(material.color, switch (status) {
+          'rejected' || 'suspended' => const Color(0xFFFDECEC),
+          'pending' || 'needs_revision' => const Color(0xFFFEF3D6),
+          _ => const Color(0xFFEEF0F8),
+        });
         await tester.tap(card);
         expect(tapped, SellerDestination.applyToSell);
       }
     },
   );
+
+  testWidgets('MY SHOP Orders hides zero and shows live pending count', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CampusHubDrawer(
+            user: null,
+            sellerApproved: true,
+            onSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('seller-menu-orders')),
+      100,
+    );
+    final ordersBadge = find.byKey(const ValueKey('seller-menu-orders-badge'));
+    expect(ordersBadge, findsNothing);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: CampusHubDrawer(
+            user: null,
+            sellerApproved: true,
+            pendingOrders: 4,
+            onSelected: (_) {},
+          ),
+        ),
+      ),
+    );
+    expect(
+      find.descendant(of: ordersBadge, matching: find.text('4')),
+      findsOneWidget,
+    );
+  });
 }

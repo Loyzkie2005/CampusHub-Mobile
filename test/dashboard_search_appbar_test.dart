@@ -37,7 +37,7 @@ void main() {
     expect(find.byTooltip('Search'), findsOneWidget);
     expect(find.byKey(const ValueKey('dashboard-search-bar')), findsOneWidget);
     expect(find.text('Search CampusHub...'), findsOneWidget);
-    expect(find.byTooltip('Cart'), findsNothing);
+    expect(find.bySemanticsLabel('Cart'), findsOneWidget);
     expect(find.byTooltip('Open profile'), findsNothing);
     await tester.tap(find.byKey(const ValueKey('navbar-item-2')));
     await tester.pumpAndSettle();
@@ -67,7 +67,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Test Chocolate'), findsOneWidget);
     expect(find.text('Test Notebook'), findsNothing);
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open menu'));
     await tester.pumpAndSettle();
@@ -157,12 +157,15 @@ void main() {
           0.1,
         ),
       );
-      expect(tester.getRect(tabs).top, tester.getRect(navyBlock).bottom);
+      expect(
+        tester.getRect(tabs).top,
+        lessThan(tester.getRect(navyBlock).bottom),
+      );
       expect(
         tester.widget<Scaffold>(find.byType(Scaffold).first).backgroundColor,
         Colors.white,
       );
-      expect(find.byTooltip('Cart'), findsNothing);
+      expect(find.bySemanticsLabel('Cart'), findsOneWidget);
       expect(
         tester
             .widget<Container>(
@@ -208,7 +211,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('Test Chocolate'), findsOneWidget);
     expect(productCalls, 1);
-    await tester.tap(find.byType(BackButton));
+    await tester.tap(find.byTooltip('Back'));
     await tester.pumpAndSettle();
     expect(
       tester

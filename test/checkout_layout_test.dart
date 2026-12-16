@@ -109,7 +109,7 @@ void main() {
       expect(backButton, findsOneWidget);
       expect(tester.getSize(backButton).width, greaterThanOrEqualTo(44));
       expect(tester.getSize(backButton).height, greaterThanOrEqualTo(44));
-      expect(find.byIcon(LucideIcons.chevronLeft), findsOneWidget);
+      expect(find.byIcon(Icons.arrow_back), findsOneWidget);
       final titleWidget = tester.widget<Text>(
         find.byKey(const ValueKey('checkout-title')),
       );
@@ -322,7 +322,9 @@ void main() {
     );
     await tester.pumpWidget(const MaterialApp(home: CartScreen()));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('Checkout All'));
+    await tester.tap(find.byType(Checkbox).first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.textContaining('Checkout All'));
     await tester.pumpAndSettle();
     expect(tester.widget<AppBar>(find.byType(AppBar).last).centerTitle, isTrue);
     expect(find.byKey(const ValueKey('checkout-title')), findsOneWidget);

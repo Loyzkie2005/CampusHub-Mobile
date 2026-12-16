@@ -25,8 +25,10 @@ void main() {
 
           final surface = find.byKey(const Key('login-form-surface'));
           final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-          final header = tester.widget<Container>(
-            find.byKey(const Key('login-header-surface')),
+          final headerFinder = find.byKey(const Key('login-header-surface'));
+          final header = tester.widget<Container>(headerFinder);
+          final headerPhoto = tester.widget<Image>(
+            find.descendant(of: headerFinder, matching: find.byType(Image)),
           );
           final decoration =
               tester.widget<Container>(surface).decoration! as BoxDecoration;
@@ -38,6 +40,12 @@ void main() {
           // Campus-photo fallback is navy; the form/scaffold are white.
           expect(scaffold.backgroundColor, expectedCardColor);
           expect(header.color, navyBackground);
+          expect(
+            headerPhoto.image,
+            const AssetImage('assets/img/ustp_oroquieta_login.jpg'),
+          );
+          expect(headerPhoto.fit, BoxFit.cover);
+          expect(headerPhoto.alignment, Alignment.centerLeft);
 
           // 2nd container is white card with rounded top corners
           expect(decoration.color, expectedCardColor);
@@ -123,8 +131,10 @@ void main() {
 
           final surface = find.byKey(const Key('signup-form-surface'));
           final scaffold = tester.widget<Scaffold>(find.byType(Scaffold));
-          final header = tester.widget<Container>(
-            find.byKey(const Key('signup-header-surface')),
+          final headerFinder = find.byKey(const Key('signup-header-surface'));
+          final header = tester.widget<Container>(headerFinder);
+          final headerPhoto = tester.widget<Image>(
+            find.descendant(of: headerFinder, matching: find.byType(Image)),
           );
           final decoration =
               tester.widget<Container>(surface).decoration! as BoxDecoration;
@@ -136,6 +146,7 @@ void main() {
           // Campus-photo fallback is navy; the form/scaffold are white.
           expect(scaffold.backgroundColor, expectedCardColor);
           expect(header.color, navyBackground);
+          expect(headerPhoto.image, const AssetImage('assets/img/bg.png'));
 
           // 2nd container is white card with rounded top corners
           expect(decoration.color, expectedCardColor);

@@ -16,9 +16,15 @@ class FacilitiesPage extends StatefulWidget {
   const FacilitiesPage({
     super.key,
     this.loadFacilities = FacilityService.fetchFacilities,
+    this.headerSlivers = const [],
+    this.scrollController,
+    this.refreshKey,
   });
 
   final Future<FacilityServiceResult> Function() loadFacilities;
+  final List<Widget> headerSlivers;
+  final ScrollController? scrollController;
+  final GlobalKey<RefreshIndicatorState>? refreshKey;
 
   @override
   State<FacilitiesPage> createState() => _FacilitiesPageState();
@@ -87,50 +93,74 @@ class _FacilitiesPageState extends State<FacilitiesPage> {
 
   Widget _buildView(BuildContext context) {
     return RefreshIndicator(
+      key: widget.refreshKey,
       color: RefreshIndicatorColors.foreground,
       backgroundColor: RefreshIndicatorColors.background,
+      notificationPredicate: (n) =>
+          n.metrics.axis == Axis.vertical && n.depth == 0,
       onRefresh: _fetchFacilities,
-      child: ListView(
+      child: CustomScrollView(
+        key: const PageStorageKey('mobile-facilities-list'),
+        controller: widget.scrollController,
         physics: const AlwaysScrollableScrollPhysics(),
         scrollCacheExtent: const ScrollCacheExtent.pixels(700),
-        padding: EdgeInsets.fromLTRB(
-          16,
-          18,
-          16,
-          24 + MediaQuery.paddingOf(context).bottom,
-        ),
-        children: [
-          if (_screen._isLoading)
-            const Padding(
-              padding: EdgeInsets.symmetric(vertical: 32),
-              child: Center(child: CircularProgressIndicator()),
-            )
-          else if (_screen._errorMessage != null)
-            _FacilityEmptyState(
-              icon: Icons.cloud_off_outlined,
-              title: 'Unable to load facilities',
-              message: _screen._errorMessage!,
-              actionLabel: 'Retry',
-              onAction: _fetchFacilities,
-            )
-          else if (_screen._facilities.isEmpty)
-            _FacilityEmptyState(
-              icon: Icons.assignment_outlined,
-              title: 'No facilities yet',
-              message: 'Newly added facilities will appear here.',
-              actionLabel: 'Refresh',
-              onAction: _fetchFacilities,
-            )
-          else
-            ResourceCardGrid(
-              children: [
-                for (final facility in _screen._facilities)
-                  FacilityPreviewCard(
-                    facility: facility,
-                    onDetails: () => _openFacilityDetails(facility),
-                  ),
-              ],
+        slivers: [
+          ...widget.headerSlivers,
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(
+              16,
+              18,
+              16,
+              116 + MediaQuery.paddingOf(context).bottom,
             ),
+            sliver: SliverToBoxAdapter(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  const Text(
+                    'Facilities',
+                    style: TextStyle(
+                      color: Color(0xFF1A1851),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  if (_screen._isLoading)
+                    const Padding(
+                      padding: EdgeInsets.symmetric(vertical: 32),
+                      child: Center(child: CircularProgressIndicator()),
+                    )
+                  else if (_screen._errorMessage != null)
+                    _FacilityEmptyState(
+                      icon: Icons.cloud_off_outlined,
+                      title: 'Unable to load facilities',
+                      message: _screen._errorMessage!,
+                      actionLabel: 'Retry',
+                      onAction: _fetchFacilities,
+                    )
+                  else if (_screen._facilities.isEmpty)
+                    _FacilityEmptyState(
+                      icon: Icons.assignment_outlined,
+                      title: 'No facilities yet',
+                      message: 'Newly added facilities will appear here.',
+                      actionLabel: 'Refresh',
+                      onAction: _fetchFacilities,
+                    )
+                  else
+                    ResourceCardGrid(
+                      children: [
+                        for (final facility in _screen._facilities)
+                          FacilityPreviewCard(
+                            facility: facility,
+                            onDetails: () => _openFacilityDetails(facility),
+                          ),
+                      ],
+                    ),
+                ],
+              ),
+            ),
+          ),
         ],
       ),
     );

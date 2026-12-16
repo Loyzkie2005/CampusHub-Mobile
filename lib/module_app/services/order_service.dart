@@ -21,6 +21,18 @@ class OrderSubmission {
   final Map<String, dynamic>? order;
 }
 
+class CartSubmission {
+  const CartSubmission({
+    this.orders = const [],
+    this.uncertain = false,
+    this.message = '',
+  });
+
+  final List<Map<String, dynamic>> orders;
+  final bool uncertain;
+  final String message;
+}
+
 /// Stock metadata is optional; an error without it never invents availability.
 class CheckoutQuoteFailure implements Exception {
   const CheckoutQuoteFailure(this.message, this.availableQuantities);
@@ -165,6 +177,82 @@ class OrderService {
     return body.length > 300 ? body.substring(0, 300) : body;
   }
 
+  /// Place the entire cart in one transaction. Retry uncertainty with the
+  /// original payload and key so every returned order belongs to that checkout.
+  static Future<CartSubmission> submitCart({
+    required List<Map<String, dynamic>> items,
+    required String operationKey,
+  }) async {
+    final token = await SessionService.loadChatToken();
+    final baseUrl = ApiConfig.effectiveBaseUrl;
+    try {
+      final response = await http
+          .post(
+            Uri.parse('$baseUrl/api/orders/checkout/'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Idempotency-Key': operationKey,
+              if (token != null && token.isNotEmpty)
+                'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({'items': items}),
+          )
+          .timeout(submitTimeout);
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = _decodeJson(response);
+        final orders = data is Map ? data['orders'] : null;
+        if (data is! Map ||
+            data['checkout_id'] == null ||
+            orders is! List ||
+            orders.length != items.length ||
+            orders.any((order) => order is! Map || order['id'] == null)) {
+          return const CartSubmission(
+            uncertain: true,
+            message: 'The server could not confirm all checkout orders.',
+          );
+        }
+        final saved = orders
+            .map((order) => Map<String, dynamic>.from(order as Map))
+            .toList();
+        ApiConfig.recordWorkingBaseUrl(baseUrl);
+        for (final order in saved) {
+          try {
+            await saveOrderHistory(order);
+          } catch (_) {
+            // The server already confirmed the checkout.
+          }
+        }
+        return CartSubmission(orders: saved);
+      }
+      final uncertain =
+          response.statusCode >= 500 ||
+          response.statusCode == 408 ||
+          response.statusCode == 429;
+      try {
+        final data = _decodeJson(response);
+        return CartSubmission(
+          uncertain: uncertain,
+          message: data is Map
+              ? '${data['error'] ?? 'Unable to place this checkout.'}'
+              : 'Unable to place this checkout.',
+        );
+      } on FormatException {
+        return CartSubmission(
+          uncertain: uncertain,
+          message:
+              'Unable to place this checkout (HTTP ${response.statusCode}).',
+        );
+      }
+    } catch (_) {
+      return const CartSubmission(
+        uncertain: true,
+        message:
+            'Checkout could not be confirmed. Try again to check the same submission.',
+      );
+    }
+  }
+
   /// Retry an uncertain result ONLY with the same [operationKey]: the backend
   /// returns the existing order for a repeated buyer + key.
   static Future<OrderSubmission> submitOrder({
@@ -196,7 +284,10 @@ class OrderService {
             decoded['order'] is! Map ||
             decoded['order']['id'] == null) {
           // 2xx means the order may exist; only a same-key retry is safe.
-          return _uncertain;
+          return const OrderSubmission(
+            uncertain: true,
+            message: 'Server returned 2xx without order details.',
+          );
         }
         ApiConfig.recordWorkingBaseUrl(baseUrl);
         final saved = Map<String, dynamic>.from(decoded['order'] as Map);
@@ -217,13 +308,23 @@ class OrderService {
             ? '${data['error'] ?? 'Unable to place this order.'}'
             : 'Unable to place this order.',
       );
-    } on TimeoutException {
+    } on TimeoutException catch (error) {
       // The request may have reached the server and committed.
-      return _uncertain;
-    } on http.ClientException {
+      debugPrint('Order submit timed out ($baseUrl/api/orders/): $error');
+      return OrderSubmission(
+        uncertain: true,
+        message: 'Timed out waiting for $baseUrl/api/orders/.',
+      );
+    } on http.ClientException catch (error) {
       // http >= 1.1 throws socket failures as a ClientException that also
       // implements SocketException, so this covers both without dart:io (web).
-      return _uncertain;
+      debugPrint(
+        'Order submit connection error ($baseUrl/api/orders/): $error',
+      );
+      return OrderSubmission(
+        uncertain: true,
+        message: 'Connection error ($baseUrl): $error',
+      );
     } on FormatException catch (error, stack) {
       final failed = response;
       if (failed == null) {
@@ -242,7 +343,7 @@ class OrderService {
       );
     } catch (error, stack) {
       debugPrint('Order submit failed: $error\n$stack');
-      return _uncertain;
+      return OrderSubmission(uncertain: true, message: 'Order error: $error');
     }
   }
 
@@ -268,6 +369,232 @@ class OrderService {
           .toList(growable: false);
     } catch (_) {
       return [];
+    }
+  }
+
+  /// Fetches all orders strictly for the currently authenticated buyer
+  /// from GET /api/orders/, ordered newest first.
+  static Future<List<Map<String, dynamic>>> fetchOrders({
+    http.Client? client,
+    List<String>? baseUrls,
+    Duration preferredTimeout = const Duration(seconds: 3),
+    Duration fallbackTimeout = const Duration(seconds: 5),
+  }) async {
+    final user = await SessionService.loadUser();
+    final token = await SessionService.loadChatToken();
+    if (user == null || token == null || token.isEmpty) {
+      return const [];
+    }
+    final urls = baseUrls ?? ApiConfig.serverBaseUrls;
+    final connection = client ?? http.Client();
+
+    Future<List<Map<String, dynamic>>> load(
+      String baseUrl,
+      Duration timeout,
+    ) async {
+      final response = await connection
+          .get(
+            Uri.parse('$baseUrl/api/orders/'),
+            headers: {
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+          )
+          .timeout(timeout);
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        throw const FormatException(
+          'Please sign in again to view your orders.',
+        );
+      }
+      if (response.statusCode != 200) {
+        throw Exception('Server returned HTTP ${response.statusCode}');
+      }
+      final decoded = _decodeJson(response);
+      if (decoded is! Map || decoded['orders'] is! List) {
+        throw const FormatException('Invalid orders response');
+      }
+      final rows = (decoded['orders'] as List)
+          .whereType<Map>()
+          .map((row) => Map<String, dynamic>.from(row))
+          .where((row) {
+            final buyerId = int.tryParse('${row['buyer_user_id'] ?? ''}');
+            return buyerId == null || buyerId == user.id;
+          })
+          .toList();
+      rows.sort((a, b) {
+        final da = DateTime.tryParse('${a['created_at'] ?? ''}');
+        final db = DateTime.tryParse('${b['created_at'] ?? ''}');
+        if (da != null && db != null) {
+          final cmp = db.compareTo(da);
+          if (cmp != 0) return cmp;
+        } else if (db != null) {
+          return 1;
+        } else if (da != null) {
+          return -1;
+        }
+        final ia = int.tryParse('${a['id'] ?? ''}') ?? 0;
+        final ib = int.tryParse('${b['id'] ?? ''}') ?? 0;
+        return ib.compareTo(ia);
+      });
+      return List.unmodifiable(rows);
+    }
+
+    try {
+      if (urls.isNotEmpty) {
+        try {
+          final orders = await load(urls.first, preferredTimeout);
+          ApiConfig.recordWorkingBaseUrl(urls.first);
+          return orders;
+        } on FormatException catch (error) {
+          throw Exception(error.message);
+        } catch (_) {
+          // Try remaining known server hosts before failing.
+        }
+      }
+      final remaining = urls.skip(1).toList(growable: false);
+      if (remaining.isEmpty) {
+        throw Exception('Unable to load your purchases.');
+      }
+      final result = Completer<List<Map<String, dynamic>>>();
+      var failures = 0;
+      for (final baseUrl in remaining) {
+        load(baseUrl, fallbackTimeout).then(
+          (orders) {
+            if (!result.isCompleted) {
+              ApiConfig.recordWorkingBaseUrl(baseUrl);
+              result.complete(orders);
+            }
+          },
+          onError: (Object error, StackTrace stack) {
+            if (error is FormatException && !result.isCompleted) {
+              result.completeError(Exception(error.message));
+              return;
+            }
+            failures++;
+            if (failures == remaining.length && !result.isCompleted) {
+              result.completeError(Exception('Unable to load your purchases.'));
+            }
+          },
+        );
+      }
+      return await result.future;
+    } finally {
+      if (client == null) connection.close();
+    }
+  }
+
+  /// Buyer confirms receipt via `POST /api/orders/<id>/received/` (photo optional).
+  static Future<Map<String, dynamic>> markReceived(
+    int orderId, {
+    List<int>? photo,
+  }) async {
+    final token = await SessionService.loadChatToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Please log in again to confirm this order.');
+    }
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse(
+              '${ApiConfig.effectiveBaseUrl}/api/orders/$orderId/received/',
+            ),
+          )
+          ..headers['Authorization'] = 'Bearer $token'
+          ..headers['Accept'] = 'application/json';
+    if (photo != null) {
+      request.files.add(
+        http.MultipartFile.fromBytes('photo', photo, filename: 'received.jpg'),
+      );
+    }
+    final client = http.Client();
+    try {
+      final response = await (() async => http.Response.fromStream(
+        await client.send(request),
+      ))().timeout(const Duration(seconds: 40));
+      final decoded = _decodeJson(response);
+      if (response.statusCode == 200 &&
+          decoded is Map &&
+          decoded['order'] is Map) {
+        return Map<String, dynamic>.from(decoded['order'] as Map);
+      }
+      throw Exception(
+        decoded is Map
+            ? '${decoded['error'] ?? 'Unable to confirm this order.'}'
+            : 'Unable to confirm this order.',
+      );
+    } finally {
+      client.close();
+    }
+  }
+
+  /// Buyer rates a received order via `POST /api/orders/<id>/rate/`.
+  static Future<void> rateOrder(int orderId, int stars, String comment) async {
+    final token = await SessionService.loadChatToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Please log in again to rate this order.');
+    }
+    final response = await http
+        .post(
+          Uri.parse('${ApiConfig.effectiveBaseUrl}/api/orders/$orderId/rate/'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Accept': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({'stars': stars, 'comment': comment}),
+        )
+        .timeout(const Duration(seconds: 15));
+    if (response.statusCode == 200) return;
+    final decoded = _decodeJson(response);
+    throw Exception(
+      decoded is Map
+          ? '${decoded['error'] ?? 'Unable to save your rating.'}'
+          : 'Unable to save your rating.',
+    );
+  }
+
+  /// Cancels a buyer's own pending order via `POST /api/orders/<id>/cancel/`.
+  static Future<Map<String, dynamic>> cancelOrder(
+    int orderId, {
+    String? reason,
+    http.Client? client,
+    String? baseUrl,
+    Duration timeout = const Duration(seconds: 10),
+  }) async {
+    final token = await SessionService.loadChatToken();
+    if (token == null || token.isEmpty) {
+      throw Exception('Please log in again to cancel this order.');
+    }
+    final connection = client ?? http.Client();
+    final targetBase = baseUrl ?? ApiConfig.effectiveBaseUrl;
+    final trimmed = reason?.trim() ?? '';
+    try {
+      final response = await connection
+          .post(
+            Uri.parse('$targetBase/api/orders/$orderId/cancel/'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Accept': 'application/json',
+              'Authorization': 'Bearer $token',
+            },
+            body: jsonEncode({
+              if (trimmed.isNotEmpty) 'cancellation_reason': trimmed,
+            }),
+          )
+          .timeout(timeout);
+      final decoded = _decodeJson(response);
+      if (response.statusCode == 200 &&
+          decoded is Map &&
+          decoded['order'] is Map) {
+        ApiConfig.recordWorkingBaseUrl(targetBase);
+        return Map<String, dynamic>.from(decoded['order'] as Map);
+      }
+      final message = decoded is Map
+          ? '${decoded['error'] ?? 'Unable to cancel order.'}'
+          : 'Unable to cancel order.';
+      throw Exception(message);
+    } finally {
+      if (client == null) connection.close();
     }
   }
 

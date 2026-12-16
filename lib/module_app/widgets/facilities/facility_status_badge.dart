@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_typography.dart';
-import '../home/home_preview_cards.dart' show HomeAppColors;
 
 /// Presentation of the existing Django facility status, independent of slots.
 class FacilityStatusBadge extends StatelessWidget {
@@ -17,7 +16,7 @@ class FacilityStatusBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final (foreground, background) = switch (status) {
-      'Open for Booking' => (HomeAppColors.navy, const Color(0xFFEEF0F8)),
+      'Open for Booking' => (const Color(0xFF085041), const Color(0xFFE1F5EE)),
       'Temporarily Unavailable' => (
         const Color(0xFF4A3300),
         const Color(0xFFFEF3D6),

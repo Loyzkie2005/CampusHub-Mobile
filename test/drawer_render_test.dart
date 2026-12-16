@@ -60,7 +60,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(find.text('MENU'), findsOneWidget);
-        expect(find.text('MORE'), findsOneWidget);
+        expect(find.text('ACCOUNT'), findsOneWidget);
         expect(find.text('My Purchases'), findsOneWidget);
         expect(find.text('Home'), findsOneWidget);
         expect(find.text('Dashboard'), seller ? findsOneWidget : findsNothing);
@@ -69,12 +69,15 @@ void main() {
           find.byKey(const ValueKey('drawer-apply-to-sell')),
           seller ? findsNothing : findsOneWidget,
         );
-        expect(find.text('CampusHub v1.0 \u00b7 USTP Oroquieta'), findsOneWidget);
+        expect(
+          find.text('CampusHub v1.0 \u00b7 USTP Oroquieta'),
+          findsNothing,
+        );
         expect(tester.takeException(), isNull);
         for (final suffix in ['', '-bottom']) {
           if (suffix.isNotEmpty) {
-            await tester.scrollUntilVisible(find.text('Help & Support'), 200);
-            await tester.ensureVisible(find.text('Help & Support'));
+            await tester.scrollUntilVisible(find.text('Settings'), 200);
+            await tester.ensureVisible(find.text('Settings'));
             await tester.pumpAndSettle();
           }
           await tester.runAsync(() async {

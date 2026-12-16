@@ -19,4 +19,5 @@ class CampusWelcomeScreenController extends CampusScreenController {
   bool _busy = false;
   bool _loading = true;
   String? _error;
+  String _firstName = '';
 }

@@ -47,7 +47,9 @@ void main() {
       maxQuantity: 4,
     );
     SharedPreferences.setMockInitialValues({
-      'campushub_cart_items': CartItem.encodeList([item]),
+      'campushub_logged_user': '{"id":71}',
+      'campushub_chat_token': 'fixture-token',
+      'campushub_cart_items:mobile:71': CartItem.encodeList([item]),
     });
     final cart = CartController();
     await cart.load();

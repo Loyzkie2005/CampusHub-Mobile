@@ -12,11 +12,14 @@ import '../controllers/chat_controller.dart';
 import '../services/profile_photo_service.dart';
 import '../services/seller_application_service.dart';
 import '../controllers/session_controller.dart';
+import 'notification_inbox_page.dart';
+import '../widgets/profile/profile_photo_crop_page.dart';
 import '../widgets/profile/profile_widgets.dart';
 import 'seller_application_page.dart';
 import 'seller_application_form.dart';
 import 'products_screen.dart';
 import 'cart_screen.dart';
+import 'facilities/facility_booking_history_screen.dart';
 import 'messages_screen.dart';
 import 'profile_details_pages.dart';
 import 'food_preferences_screen.dart';
@@ -24,6 +27,28 @@ import 'package:get/get.dart' show GetBuilder;
 import '../controllers/screen_controller.dart';
 
 part '../controllers/screens/profile_page_controllers.dart';
+
+class ProfileScaffold extends StatelessWidget {
+  const ProfileScaffold({super.key, required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => ProfileTheme(
+    child: Scaffold(
+      appBar: AppBar(
+        backgroundColor: Colors.white,
+        surfaceTintColor: Colors.transparent,
+        scrolledUnderElevation: 0,
+        elevation: 0,
+        foregroundColor: ProfileStyle.navy,
+        iconTheme: const IconThemeData(color: ProfileStyle.navy),
+        titleTextStyle: ProfileStyle.text(18, weight: 700),
+        title: const Text('Profile'),
+      ),
+      body: child,
+    ),
+  );
+}
 
 class ProfilePage extends StatefulWidget {
   const ProfilePage({
@@ -40,6 +65,9 @@ class ProfilePage extends StatefulWidget {
     this.openSellerFlow = false,
     this.sectionRequest = 0,
     this.sellerService = const SellerApplicationService(),
+    this.headerSlivers = const [],
+    this.scrollController,
+    this.refreshKey,
   });
   final VoidCallback? onMarketplace, onMessages, onNotifications;
   final VoidCallback? onHome;
@@ -52,6 +80,9 @@ class ProfilePage extends StatefulWidget {
   final bool openSellerFlow;
   final int sectionRequest;
   final SellerApplicationService sellerService;
+  final List<Widget> headerSlivers;
+  final ScrollController? scrollController;
+  final GlobalKey<RefreshIndicatorState>? refreshKey;
 
   /// Let the Dashboard's shared gradient show through this embedded tab.
   final bool transparentBackground;
@@ -78,6 +109,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   static const _pendingPhotoOwner = 'campushub_pending_profile_photo_owner';
+  static const _pendingPhotoKind = 'campushub_pending_profile_photo_kind';
   final _accountSecurityRowKey = GlobalKey();
 
   void _revealInitialSection() {
@@ -151,7 +183,7 @@ class _ProfilePageState extends State<ProfilePage> {
   }
 
   Future<void> _refreshProfile(AuthUser cached) async {
-    if (_screen._changingPhoto) return;
+    if (_screen._changingPhoto != null) return;
     final version = _screen._profileVersion;
     try {
       final token = await SessionController.instance.loadChatToken();
@@ -286,20 +318,33 @@ class _ProfilePageState extends State<ProfilePage> {
     ).showSnackBar(SnackBar(content: Text(message)));
   }
 
-  Future<void> _savePhoto(XFile file, AuthUser owner) async {
+  Future<void> _editPhoto(
+    XFile file,
+    AuthUser owner,
+    ProfilePhotoKind kind,
+  ) async {
     if (await file.length() > ProfilePhotoService.maxBytes) {
       throw const ProfilePhotoException('Choose a picture smaller than 5 MB.');
     }
     final token = await SessionController.instance.loadChatToken();
     final current = await SessionController.instance.loadUser();
     if (token == null || token.isEmpty || current?.id != owner.id) {
-      throw const ProfilePhotoException(
-        'Sign in again to change your profile picture.',
-      );
+      throw const ProfilePhotoException('Sign in again to change your photos.');
     }
+    final original = await file.readAsBytes();
+    if (!mounted) return;
+    final crop = await Navigator.of(context).push<Uint8List>(
+      MaterialPageRoute(
+        builder: (_) => ProfilePhotoCropPage(bytes: original, kind: kind),
+      ),
+    );
+    if (crop == null || !mounted) return;
+    final activeToken = await SessionController.instance.loadChatToken();
+    if (activeToken != token) return;
     final user = await const ProfilePhotoService().upload(
       token,
-      await file.readAsBytes(),
+      crop,
+      kind: kind,
     );
     final after = await SessionController.instance.loadUser();
     if (after?.id != owner.id || user.id != owner.id) return;
@@ -313,26 +358,32 @@ class _ProfilePageState extends State<ProfilePage> {
       _screen.change(() => _screen._user = user);
       widget.onUserChanged?.call(user);
     }
-    _photoMessage('Profile picture updated.');
+    _photoMessage(
+      kind == ProfilePhotoKind.cover
+          ? 'Cover photo updated.'
+          : 'Profile picture updated.',
+    );
   }
 
-  Future<void> _changePhoto() async {
+  Future<void> _changePhoto(ProfilePhotoKind kind) async {
     final owner = _screen._user;
-    if (_screen._changingPhoto || owner == null) return;
-    _screen.change(() => _screen._changingPhoto = true);
+    if (_screen._changingPhoto != null || owner == null) return;
+    _screen.change(() => _screen._changingPhoto = kind);
     _screen._profileVersion++;
     try {
       final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_pendingPhotoKind, kind.name);
       await prefs.setInt(_pendingPhotoOwner, owner.id);
+      final maxDimension = kind == ProfilePhotoKind.cover ? 1600.0 : 1024.0;
       final file = await ImagePicker().pickImage(
         source: ImageSource.gallery,
-        maxWidth: 1024,
-        maxHeight: 1024,
+        maxWidth: maxDimension,
+        maxHeight: maxDimension,
         imageQuality: 85,
         requestFullMetadata: false,
       );
       await prefs.remove(_pendingPhotoOwner);
-      if (file != null && mounted) await _savePhoto(file, owner);
+      if (file != null && mounted) await _editPhoto(file, owner, kind);
     } on ProfilePhotoException catch (e) {
       _photoMessage(e.message);
     } on PlatformException {
@@ -345,12 +396,13 @@ class _ProfilePageState extends State<ProfilePage> {
       );
     } catch (_) {
       _photoMessage(
-        'Unable to update your profile picture. Check your connection and try again.',
+        'Unable to update your ${kind.label}. Check your connection and try again.',
       );
     } finally {
       final prefs = await SharedPreferences.getInstance();
       await prefs.remove(_pendingPhotoOwner);
-      if (mounted) _screen.change(() => _screen._changingPhoto = false);
+      await prefs.remove(_pendingPhotoKind);
+      if (mounted) _screen.change(() => _screen._changingPhoto = null);
     }
   }
 
@@ -358,60 +410,40 @@ class _ProfilePageState extends State<ProfilePage> {
     if (kIsWeb ||
         defaultTargetPlatform != TargetPlatform.android ||
         !mounted ||
-        _screen._changingPhoto) {
+        _screen._changingPhoto != null) {
       return;
     }
     final prefs = await SharedPreferences.getInstance();
-    if (_screen._changingPhoto) return;
+    if (_screen._changingPhoto != null) return;
     final ownerId = prefs.getInt(_pendingPhotoOwner);
     if (ownerId == null) return;
     final owner = _screen._user;
+    final kind =
+        prefs.getString(_pendingPhotoKind) == ProfilePhotoKind.cover.name
+        ? ProfilePhotoKind.cover
+        : ProfilePhotoKind.avatar;
+    _screen.change(() => _screen._changingPhoto = kind);
     try {
       final lost = await ImagePicker().retrieveLostData();
       await prefs.remove(_pendingPhotoOwner);
       if (!mounted || owner == null || owner.id != ownerId) return;
       if (lost.exception != null) throw lost.exception!;
       if (lost.files?.isNotEmpty != true) return;
-      _screen.change(() => _screen._changingPhoto = true);
       _screen._profileVersion++;
-      await _savePhoto(lost.files!.first, owner);
+      await _editPhoto(lost.files!.first, owner, kind);
     } on ProfilePhotoException catch (e) {
       _photoMessage(e.message);
     } catch (_) {
       _photoMessage('Unable to restore the selected picture. Choose it again.');
     } finally {
       await prefs.remove(_pendingPhotoOwner);
-      if (mounted) _screen.change(() => _screen._changingPhoto = false);
+      await prefs.remove(_pendingPhotoKind);
+      if (mounted) _screen.change(() => _screen._changingPhoto = null);
     }
   }
 
   Future<void> _confirmLogout() async {
-    final confirm = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => ProfileTheme(
-        child: AlertDialog(
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text('Log Out', style: ProfileStyle.text(20, weight: 700)),
-          content: const Text('Are you sure you want to log out?'),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(ctx, true),
-              style: FilledButton.styleFrom(
-                backgroundColor: const Color(0xFFDC2626),
-                foregroundColor: Colors.white,
-              ),
-              child: const Text('Log Out'),
-            ),
-          ],
-        ),
-      ),
-    );
+    final confirm = await showLogoutConfirmation(context);
     if (confirm != true || !mounted) return;
     await ChatController.instance.disconnect();
     await SessionController.instance.clearUser();
@@ -431,25 +463,53 @@ class _ProfilePageState extends State<ProfilePage> {
 
   Widget _buildView(BuildContext context) {
     if (_screen._loading) {
-      return const Center(child: CircularProgressIndicator());
+      if (widget.headerSlivers.isEmpty) {
+        return const Center(child: CircularProgressIndicator());
+      }
+      return CustomScrollView(
+        key: const PageStorageKey('mobile-profile-scroll'),
+        controller: widget.scrollController,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          ...widget.headerSlivers,
+          const SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(child: CircularProgressIndicator()),
+          ),
+        ],
+      );
     }
     final user = _screen._user;
     if (user == null) {
-      return ProfileTheme(
-        child: Center(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Text('Sign in to view your profile.'),
-              TextButton(
-                onPressed: () => Navigator.of(
-                  context,
-                ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false),
-                child: const Text('Sign In'),
-              ),
-            ],
-          ),
+      final signedOutContent = Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text('Sign in to view your profile.'),
+            TextButton(
+              onPressed: () => Navigator.of(
+                context,
+              ).pushNamedAndRemoveUntil(AppRoutes.login, (_) => false),
+              child: const Text('Sign In'),
+            ),
+          ],
         ),
+      );
+      return ProfileTheme(
+        child: widget.headerSlivers.isEmpty
+            ? signedOutContent
+            : CustomScrollView(
+                key: const PageStorageKey('mobile-profile-scroll'),
+                controller: widget.scrollController,
+                physics: const AlwaysScrollableScrollPhysics(),
+                slivers: [
+                  ...widget.headerSlivers,
+                  SliverFillRemaining(
+                    hasScrollBody: false,
+                    child: signedOutContent,
+                  ),
+                ],
+              ),
       );
     }
     final approved = _screen._sellerState?['is_approved_seller'] == true;
@@ -467,6 +527,7 @@ class _ProfilePageState extends State<ProfilePage> {
                 'needs_revision' => 'Needs Revision',
                 'rejected' => 'Rejected',
                 'suspended' => 'Suspended',
+                'surrendered' => 'Surrendered · Apply again anytime',
                 _ => 'Status unavailable',
               });
     return ProfileTheme(
@@ -478,219 +539,217 @@ class _ProfilePageState extends State<ProfilePage> {
           top: false,
           bottom: false,
           child: RefreshIndicator(
+            key: widget.refreshKey,
             color: RefreshIndicatorColors.foreground,
             backgroundColor: RefreshIndicatorColors.background,
+            notificationPredicate: (n) =>
+                n.metrics.axis == Axis.vertical && n.depth == 0,
             onRefresh: _load,
-            child: SingleChildScrollView(
+            child: CustomScrollView(
+              key: const PageStorageKey('mobile-profile-scroll'),
+              controller: widget.scrollController,
               physics: const AlwaysScrollableScrollPhysics(),
-              padding: EdgeInsets.fromLTRB(
-                16,
-                16,
-                16,
-                32 + MediaQuery.paddingOf(context).bottom,
-              ),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 640),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      ProfileIdentityHeader(
-                        user: user,
-                        onChangePhoto: _changePhoto,
-                        changingPhoto: _screen._changingPhoto,
-                      ),
-                      ProfileSection(
-                        title: 'ACCOUNT',
-                        children: [
-                          _row(
-                            Icons.person_outline_rounded,
-                            'Personal Information',
-                            () async {
-                              _screen._profileVersion++;
-                              await _open(PersonalInformationPage(user: user));
-                              if (mounted) await _load();
-                            },
-                            subtitle: 'Profile and contact information',
-                          ),
-                          _row(
-                            Icons.restaurant_menu_rounded,
-                            'Preferences',
-                            () async {
-                              await _open(
-                                const FoodPreferencesScreen(editing: true),
-                              );
-                              if (mounted) await _load();
-                            },
-                            subtitle: 'Favorite food and drink categories',
-                          ),
-                          KeyedSubtree(
-                            key: _accountSecurityRowKey,
-                            child: _row(
-                              Icons.lock_outline_rounded,
-                              'Account & Security',
-                              () async {
-                                await _open(AccountSecurityPage(user: user));
-                                if (mounted) await _load();
-                              },
-                              subtitle: 'Password and email verification',
+              slivers: [
+                ...widget.headerSlivers,
+                SliverPadding(
+                  padding: EdgeInsets.fromLTRB(
+                    16,
+                    16,
+                    16,
+                    (widget.transparentBackground ? 116 : 32) +
+                        MediaQuery.paddingOf(context).bottom,
+                  ),
+                  sliver: SliverToBoxAdapter(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 640),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            ProfileIdentityHeader(
+                              user: user,
+                              onChangePhoto: () =>
+                                  _changePhoto(ProfilePhotoKind.avatar),
+                              onChangeCover: () =>
+                                  _changePhoto(ProfilePhotoKind.cover),
+                              changingPhoto: _screen._changingPhoto,
                             ),
-                          ),
-                        ],
-                      ),
-                      ProfileSection(
-                        title: 'SHOPPING & SELLING',
-                        children: [
-                          _row(
-                            Icons.receipt_long_outlined,
-                            'My Orders',
-                            () => _open(const ProfileOrdersPage()),
-                          ),
-                          _row(
-                            Icons.favorite_border_rounded,
-                            'Favorites',
-                            () => _open(
-                              const ProductsScreen(favoritesOnly: true),
-                            ),
-                          ),
-                          _row(
-                            Icons.shopping_cart_outlined,
-                            'My Cart',
-                            () => _open(const CartScreen()),
-                          ),
-                          if (user.userType != 'admin' && !approved)
-                            ProfileNavRow(
-                              key: const ValueKey('profile-apply-to-sell'),
-                              icon: Icons.storefront_outlined,
-                              title: 'Apply to Sell',
-                              subtitle: sellerSubtitle,
-                              onTap: _openSeller,
-                            ),
-                        ],
-                      ),
-                      ProfileSection(
-                        title: 'COMMUNICATION',
-                        children: [
-                          GetBuilder<ChatController>(
-                            init: ChatController.instance,
-                            global: false,
-                            autoRemove: false,
-                            builder: (controller) => ProfileNavRow(
-                              icon: Icons.chat_bubble_outline_rounded,
-                              title: 'Messages',
-                              count: ChatController.instance.conversations.fold(
-                                0,
-                                (sum, item) => sum + item.unreadCount,
-                              ),
-                              onTap:
-                                  widget.onMessages ??
-                                  () => _open(
-                                    const ProfileDetailScaffold(
-                                      title: 'Messages',
-                                      child: MessagesPage(),
-                                    ),
-                                  ),
-                            ),
-                          ),
-                          _row(
-                            Icons.notifications_none_rounded,
-                            'Notifications',
-                            widget.onNotifications ??
-                                () => _open(
-                                  const ProfileInformationPage(
-                                    title: 'Notifications',
-                                    paragraphs: [
-                                      'Mobile notifications are not available yet.',
-                                    ],
+                            ProfileSection(
+                              title: 'ACCOUNT',
+                              children: [
+                                _row(
+                                  Icons.person_outline_rounded,
+                                  'Personal Information',
+                                  () async {
+                                    _screen._profileVersion++;
+                                    await _open(
+                                      PersonalInformationPage(user: user),
+                                    );
+                                    if (mounted) await _load();
+                                  },
+                                  subtitle: 'Profile and contact information',
+                                ),
+                                _row(
+                                  Icons.restaurant_menu_rounded,
+                                  'Preferences',
+                                  () async {
+                                    await _open(
+                                      const FoodPreferencesScreen(
+                                        editing: true,
+                                      ),
+                                    );
+                                    if (mounted) await _load();
+                                  },
+                                  subtitle:
+                                      'Favorite food and drink categories',
+                                ),
+                                KeyedSubtree(
+                                  key: _accountSecurityRowKey,
+                                  child: _row(
+                                    Icons.lock_outline_rounded,
+                                    'Account & Security',
+                                    () async {
+                                      await _open(
+                                        AccountSecurityPage(user: user),
+                                      );
+                                      if (mounted) await _load();
+                                    },
+                                    subtitle: 'Password and email verification',
                                   ),
                                 ),
-                          ),
-                        ],
-                      ),
-                      ProfileSection(
-                        title: 'SETTINGS & PRIVACY',
-                        children: [
-                          _row(
-                            Icons.settings_outlined,
-                            'App Settings',
-                            () => _open(const ProfileAppSettingsPage()),
-                          ),
-                          _row(
-                            Icons.privacy_tip_outlined,
-                            'Privacy & Data',
-                            () => _open(
-                              const ProfileInformationPage(
-                                title: 'Privacy & Data',
-                                paragraphs: [
-                                  'The official privacy notice is not available in the mobile app yet.',
-                                  'Request the current policy from the campus office.',
-                                ],
+                              ],
+                            ),
+                            ProfileSection(
+                              title: 'SHOPPING & SELLING',
+                              children: [
+                                _row(
+                                  Icons.receipt_long_outlined,
+                                  'My Purchases',
+                                  () => _open(const ProfileOrdersPage()),
+                                ),
+                                _row(
+                                  Icons.event_note_outlined,
+                                  'My Bookings',
+                                  () => _open(
+                                    FacilityBookingHistoryScreen(user: user),
+                                  ),
+                                  subtitle: 'Track facility reservations',
+                                ),
+                                _row(
+                                  Icons.favorite_border_rounded,
+                                  'Favorites',
+                                  () => _open(
+                                    const ProductsScreen(favoritesOnly: true),
+                                  ),
+                                ),
+                                _row(
+                                  Icons.shopping_cart_outlined,
+                                  'My Cart',
+                                  () => _open(const CartScreen()),
+                                ),
+                                if (user.userType != 'admin' &&
+                                    approved &&
+                                    widget.onHome != null)
+                                  ProfileNavRow(
+                                    key: const ValueKey('profile-your-shop'),
+                                    icon: Icons.storefront_outlined,
+                                    title: 'Your Shop',
+                                    subtitle: 'Manage products and orders',
+                                    onTap: () async {
+                                      await widget.onSellerAccessChanged
+                                          ?.call();
+                                      if (mounted) widget.onHome?.call();
+                                    },
+                                  ),
+                                if (user.userType != 'admin' && !approved)
+                                  ProfileNavRow(
+                                    key: const ValueKey(
+                                      'profile-apply-to-sell',
+                                    ),
+                                    icon: Icons.storefront_outlined,
+                                    title: 'Apply to Sell',
+                                    subtitle: sellerSubtitle,
+                                    onTap: _openSeller,
+                                  ),
+                              ],
+                            ),
+                            ProfileSection(
+                              title: 'COMMUNICATION',
+                              children: [
+                                GetBuilder<ChatController>(
+                                  init: ChatController.instance,
+                                  global: false,
+                                  autoRemove: false,
+                                  builder: (controller) => ProfileNavRow(
+                                    icon: Icons.chat_bubble_outline_rounded,
+                                    title: 'Messages',
+                                    count: ChatController.instance.conversations
+                                        .fold(
+                                          0,
+                                          (sum, item) => sum + item.unreadCount,
+                                        ),
+                                    onTap:
+                                        widget.onMessages ??
+                                        () => _open(
+                                          MessagesPage(
+                                            onNotifications:
+                                                widget.onNotifications,
+                                          ),
+                                        ),
+                                  ),
+                                ),
+                                _row(
+                                  Icons.notifications_none_rounded,
+                                  'Notifications',
+                                  widget.onNotifications ??
+                                      () => openNotificationInbox(context),
+                                ),
+                              ],
+                            ),
+                            ProfileSection(
+                              title: 'SETTINGS & SUPPORT',
+                              children: [
+                                _row(
+                                  Icons.settings_outlined,
+                                  'App Settings',
+                                  () => _open(const ProfileAppSettingsPage()),
+                                  subtitle: 'Appearance and app preferences',
+                                ),
+                                _row(
+                                  Icons.help_outline_rounded,
+                                  'Frequently Asked Questions',
+                                  () => _open(const ProfileFaqPage()),
+                                  subtitle:
+                                      'Orders, bookings, and seller guides',
+                                ),
+                                _row(
+                                  Icons.info_outline_rounded,
+                                  'About CampusHub',
+                                  () => _open(const ProfileAboutPage()),
+                                  subtitle: 'USTP Oroquieta Campus',
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 24),
+                            OutlinedButton.icon(
+                              onPressed: _confirmLogout,
+                              icon: const Icon(Icons.logout_rounded, size: 20),
+                              label: const Text('Log Out'),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: const Color(0xFFDC2626),
+                                minimumSize: const Size(double.infinity, 52),
+                                side: const BorderSide(
+                                  color: ProfileStyle.border,
+                                ),
                               ),
                             ),
-                          ),
-                          _row(
-                            Icons.description_outlined,
-                            'Terms & Conditions',
-                            () => _open(
-                              const ProfileInformationPage(
-                                title: 'Terms & Conditions',
-                                paragraphs: [
-                                  'The official Terms and Conditions are not available in the mobile app yet.',
-                                  'Request the current terms from the campus office.',
-                                ],
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      ProfileSection(
-                        title: 'HELP & SUPPORT',
-                        children: [
-                          _row(
-                            Icons.help_outline_rounded,
-                            'Frequently Asked Questions',
-                            () => _open(const ProfileFaqPage()),
-                          ),
-                          _row(
-                            Icons.support_agent_outlined,
-                            'Contact Support',
-                            () => _open(
-                              const ProfileInformationPage(
-                                title: 'Contact Support',
-                                paragraphs: [
-                                  'Contact the USTP Oroquieta campus office responsible for your concern.',
-                                  'Verified support contact details have not been configured in the mobile app.',
-                                ],
-                              ),
-                            ),
-                          ),
-                          _row(
-                            Icons.report_problem_outlined,
-                            'Report a Problem',
-                            () => _open(const ProfileProblemPage()),
-                          ),
-                          _row(
-                            Icons.info_outline_rounded,
-                            'About CampusHub',
-                            () => _open(const ProfileAboutPage()),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 24),
-                      OutlinedButton.icon(
-                        onPressed: _confirmLogout,
-                        icon: const Icon(Icons.logout_rounded, size: 20),
-                        label: const Text('Log Out'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: const Color(0xFFDC2626),
-                          minimumSize: const Size(double.infinity, 52),
-                          side: const BorderSide(color: ProfileStyle.border),
+                          ],
                         ),
                       ),
-                    ],
+                    ),
                   ),
                 ),
-              ),
+              ],
             ),
           ),
         ),

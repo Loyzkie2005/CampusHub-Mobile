@@ -58,6 +58,7 @@ void main() {
     bool isNew = false,
     Set<String> otherNames = const {},
     Future<String?> Function()? pickImage,
+    TextSelectionThemeData? inheritedSelectionTheme,
   }) async {
     result = null;
     tester.view.physicalSize = Size(width, height);
@@ -71,6 +72,7 @@ void main() {
           theme: ThemeData(
             fontFamily: 'Inter',
             scaffoldBackgroundColor: Colors.white,
+            textSelectionTheme: inheritedSelectionTheme,
           ),
           builder: (context, child) => MediaQuery(
             data: MediaQuery.of(
@@ -101,6 +103,12 @@ void main() {
     );
     await tester.tap(find.text('Open'));
     await tester.pumpAndSettle();
+    expect(
+      ModalRoute.of(
+        tester.element(find.byKey(const ValueKey('option-sheet-save'))),
+      )!.barrierColor,
+      Colors.black45,
+    );
   }
 
   Future<void> reveal(WidgetTester tester, Finder finder) async {
@@ -180,6 +188,51 @@ void main() {
 
   for (final addon in [false, true]) {
     testWidgets(
+      'option editor overrides inherited gold selection addon=$addon',
+      (tester) async {
+        final group = draft(addon: addon);
+        addTearDown(group.dispose);
+        await open(
+          tester,
+          group,
+          inheritedSelectionTheme: const TextSelectionThemeData(
+            cursorColor: Color(0xFFFFB300),
+            selectionHandleColor: Color(0xFFFFB300),
+            selectionColor: Color(0x33FFB300),
+          ),
+        );
+        for (final key in [
+          'option-sheet-name',
+          'option-sheet-0-name',
+          'option-sheet-0-price',
+          if (!addon) 'option-sheet-0-stock',
+        ]) {
+          final field = find.byKey(ValueKey(key));
+          await reveal(tester, field);
+          await tester.tap(field);
+          await tester.pumpAndSettle();
+          final editable = find.descendant(
+            of: field,
+            matching: find.byType(EditableText),
+          );
+          final widget = tester.widget<EditableText>(editable);
+          expect(widget.cursorColor, ProductFormStyle.navy);
+          expect(widget.selectionColor, const Color(0x331A1851));
+          expect(
+            TextSelectionTheme.of(
+              tester.element(editable),
+            ).selectionHandleColor,
+            ProductFormStyle.navy,
+          );
+        }
+        expect(tester.takeException(), isNull);
+        await tap(tester, 'option-sheet-cancel');
+      },
+    );
+  }
+
+  for (final addon in [false, true]) {
+    testWidgets(
       'option photo works for ${addon ? "add-ons" : "variants"} at 360px',
       (tester) async {
         final group = draft(addon: addon);
@@ -233,22 +286,19 @@ void main() {
         );
         expect(upload, findsOneWidget);
         final square = find
-            .ancestor(of: upload, matching: find.byType(ColoredBox))
+            .ancestor(of: upload, matching: find.byType(DecoratedBox))
             .first;
-        expect(tester.widget<ColoredBox>(square).color, ProductFormStyle.navy);
+        expect(
+          (tester.widget<DecoratedBox>(square).decoration as BoxDecoration)
+              .color,
+          ProductFormStyle.navy,
+        );
         expect(tester.getSize(square), const Size(44, 44));
         expect(IconTheme.of(tester.element(upload)).color, Colors.white);
         final nameBottom = tester.getRect(name).bottom;
         final photoTop = tester.getRect(photo).top;
         expect(nameBottom, lessThan(photoTop));
-        if (addon) {
-          expect(tester.getRect(price).bottom, lessThan(photoTop));
-        } else {
-          expect(
-            tester.getRect(price).top,
-            greaterThan(tester.getRect(photo).bottom),
-          );
-        }
+        expect(tester.getRect(price).bottom, lessThan(photoTop));
         expect(tester.getRect(optionRow).width, closeTo(328, 1));
         expect(group.options.first.image, isEmpty);
         await tap(tester, 'option-sheet-0-photo');
@@ -422,7 +472,7 @@ void main() {
       await tap(tester, 'option-sheet-0-photo');
       expect(edit.options.first.image, tinyPng);
       await tap(tester, 'option-sheet-cancel');
-      expect(find.text('Discard changes to "Size"?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(result, isNull);
@@ -499,10 +549,7 @@ void main() {
       expect(find.text('Buyers can skip "Extras".'), findsOneWidget);
       final required = find.byKey(const ValueKey('option-sheet-required'));
       await reveal(tester, required);
-      expectRequiredMeaning(
-        tester,
-        'Required. Buyers can skip "Extras".',
-      );
+      expectRequiredMeaning(tester, 'Required. Buyers can skip "Extras".');
       await capture(tester, 'addon-buyer-rules');
       await tap(tester, 'option-sheet-required');
       expect(group.required, isTrue);
@@ -560,10 +607,9 @@ void main() {
       );
       expect(closeWrapper.size, const Size(44, 44));
       expect(closeWrapper.right, closeTo(360 - 8, 1));
-      final headerRow = find.ancestor(
-        of: close,
-        matching: find.byType(Row),
-      ).first;
+      final headerRow = find
+          .ancestor(of: close, matching: find.byType(Row))
+          .first;
       expect(
         find.descendant(of: headerRow, matching: find.byType(IconButton)),
         findsOneWidget,
@@ -585,10 +631,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(deleteButton, findsOneWidget);
       final deleteStyle = tester.widget<TextButton>(deleteButton).style!;
-      expect(
-        deleteStyle.foregroundColor!.resolve({}),
-        ProductFormStyle.navy,
-      );
+      expect(deleteStyle.foregroundColor!.resolve({}), ProductFormStyle.navy);
       final deleteLabel = tester.widget<Text>(
         find.text('Delete "${group.name.text}" Group'),
       );
@@ -720,6 +763,80 @@ void main() {
     },
   );
 
+  for (final (width, height, scale) in [
+    (280.0, 844.0, 2.0),
+    (320.0, 844.0, 1.3),
+    (375.0, 812.0, 1.0),
+    (390.0, 844.0, 1.0),
+    (640.0, 900.0, 1.0),
+    (844.0, 390.0, 1.0),
+  ]) {
+    for (final addon in [false, true]) {
+      testWidgets(
+        'discard confirmation fits $width/$height/$scale addon=$addon',
+        (tester) async {
+          final group = draft(addon: addon);
+          addTearDown(group.dispose);
+          await open(tester, group, width: width, height: height, scale: scale);
+          await tester.enterText(
+            find.byKey(const ValueKey('option-sheet-name')),
+            'Changed',
+          );
+          await tester.pumpAndSettle();
+          await tap(tester, 'option-sheet-close');
+          final dialog = find.byKey(const ValueKey('option-discard-dialog'));
+          final keep = find.byKey(const ValueKey('option-discard-keep'));
+          final discard = find.byKey(const ValueKey('option-discard-confirm'));
+          expect(dialog, findsOneWidget);
+          expect(
+            find.descendant(
+              of: dialog,
+              matching: find.byIcon(Icons.warning_amber_rounded),
+            ),
+            findsOneWidget,
+          );
+          expect(find.text('Discard Changes?'), findsOneWidget);
+          expect(
+            find.text(
+              'Your unsaved changes to this option group will be lost.',
+            ),
+            findsOneWidget,
+          );
+          final keepStyle = tester.widget<OutlinedButton>(keep).style!;
+          final discardStyle = tester.widget<FilledButton>(discard).style!;
+          expect(keepStyle.foregroundColor!.resolve({}), ProductFormStyle.navy);
+          expect(
+            discardStyle.backgroundColor!.resolve({}),
+            const Color(0xFFB42318),
+          );
+          expect(discardStyle.foregroundColor!.resolve({}), Colors.white);
+          expect(
+            tester.getSize(keep).width,
+            closeTo(tester.getSize(discard).width, 1),
+          );
+          expect(tester.getSize(keep).height, greaterThanOrEqualTo(48));
+          expect(tester.getSize(discard).height, greaterThanOrEqualTo(48));
+          expect(tester.getRect(dialog).left, greaterThanOrEqualTo(0));
+          expect(tester.getRect(dialog).right, lessThanOrEqualTo(width));
+          await tester.ensureVisible(keep);
+          await tester.pumpAndSettle();
+          await tester.tap(keep);
+          await tester.pumpAndSettle();
+          expect(dialog, findsNothing);
+          expect(group.name.text, 'Changed');
+          await tap(tester, 'option-sheet-cancel');
+          await tester.ensureVisible(discard);
+          await tester.pumpAndSettle();
+          await tester.tap(discard);
+          await tester.pumpAndSettle();
+          expect(result, isNull);
+          expect(find.byKey(const ValueKey('option-sheet-save')), findsNothing);
+          expect(tester.takeException(), isNull);
+        },
+      );
+    }
+  }
+
   testWidgets(
     'dirty Close, Android Back and Cancel confirm discard; outside tap keeps sheet',
     (tester) async {
@@ -735,16 +852,16 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('option-sheet-save')), findsOneWidget);
       await tap(tester, 'option-sheet-close');
-      expect(find.text('Discard changes to "Changed"?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       await tester.tap(find.text('Keep Editing'));
       await tester.pumpAndSettle();
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
-      expect(find.text('Discard changes to "Changed"?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       await tester.tap(find.text('Keep Editing'));
       await tester.pumpAndSettle();
       await tap(tester, 'option-sheet-cancel');
-      expect(find.text('Discard changes to "Changed"?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('option-sheet-save')), findsNothing);
@@ -836,6 +953,46 @@ void main() {
     },
   );
 
+  for (final (width, height, scale) in [
+    (280.0, 844.0, 2.0),
+    (320.0, 844.0, 1.3),
+    (375.0, 812.0, 1.0),
+    (390.0, 844.0, 1.0),
+    (640.0, 900.0, 1.0),
+    (844.0, 390.0, 1.0),
+  ]) {
+    for (final addon in [false, true]) {
+      testWidgets(
+        'option editor keyboard footer $width/$height/$scale addon=$addon',
+        (tester) async {
+          final group = draft(addon: addon);
+          addTearDown(group.dispose);
+          await open(tester, group, width: width, height: height, scale: scale);
+          final save = find.byKey(const ValueKey('option-sheet-save'));
+          final cancel = find.byKey(const ValueKey('option-sheet-cancel'));
+          final before = tester.getRect(save);
+          final inset = height < 500 ? 100.0 : 280.0;
+          tester.view.viewInsets = FakeViewPadding(bottom: inset);
+          await tester.pumpAndSettle();
+          expect(
+            tester.getRect(save).bottom,
+            lessThanOrEqualTo(height - inset),
+          );
+          expect(
+            tester.getRect(cancel).bottom,
+            lessThanOrEqualTo(height - inset),
+          );
+          expect(tester.getRect(save).top, greaterThanOrEqualTo(0));
+          expect(tester.takeException(), isNull);
+          tester.view.resetViewInsets();
+          await tester.pumpAndSettle();
+          expect(tester.getRect(save).bottom, closeTo(before.bottom, 1));
+          await tap(tester, 'option-sheet-cancel');
+        },
+      );
+    }
+  }
+
   testWidgets(
     'sheet resizes without dismissal and footer remains above keyboard',
     (tester) async {
@@ -890,7 +1047,10 @@ void main() {
       expect(find.text('New Ice Level'), findsOneWidget);
       expect(find.text('Ice Level options'), findsOneWidget);
       expect(find.text('Add Ice Level Option'), findsOneWidget);
-      expect(find.text('Buyers must choose from "Ice Level" first.'), findsOneWidget);
+      expect(
+        find.text('Buyers must choose from "Ice Level" first.'),
+        findsOneWidget,
+      );
 
       await tap(tester, 'option-sheet-required');
       expect(find.text('Buyers can skip "Ice Level".'), findsOneWidget);
@@ -911,15 +1071,14 @@ void main() {
       expect(addText.maxLines, 1);
       expect(addText.overflow, TextOverflow.ellipsis);
       expect(
-        tester.getRect(find.byKey(const ValueKey('option-sheet-add-option'))).right,
+        tester
+            .getRect(find.byKey(const ValueKey('option-sheet-add-option')))
+            .right,
         lessThanOrEqualTo(360),
       );
       expect(tester.takeException(), isNull);
       await tap(tester, 'option-sheet-cancel');
-      expect(
-        find.text('Discard changes to "Choice of Drink and Dessert"?'),
-        findsOneWidget,
-      );
+      expect(find.text('Discard Changes?'), findsOneWidget);
       await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
 
@@ -952,10 +1111,9 @@ void main() {
       await open(tester, existing, isNew: false, width: 360);
       expect(find.text('Edit Size'), findsOneWidget);
       final existingClose = find.byKey(const ValueKey('option-sheet-close'));
-      final existingHeaderRow = find.ancestor(
-        of: existingClose,
-        matching: find.byType(Row),
-      ).first;
+      final existingHeaderRow = find
+          .ancestor(of: existingClose, matching: find.byType(Row))
+          .first;
       expect(
         find.descendant(
           of: existingHeaderRow,
@@ -979,7 +1137,10 @@ void main() {
       expect(find.text('Delete "Size" Group'), findsOneWidget);
       await tap(tester, 'option-sheet-delete');
       expect(find.text('Delete "Size"?'), findsOneWidget);
-      expect(find.text('Buyers will no longer see this group.'), findsOneWidget);
+      expect(
+        find.text('Buyers will no longer see this group.'),
+        findsOneWidget,
+      );
       await tester.tap(find.text('Keep Editing'));
       await tester.pumpAndSettle();
       await tester.enterText(
@@ -988,7 +1149,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       await tap(tester, 'option-sheet-cancel');
-      expect(find.text('Discard changes to "Size"?'), findsOneWidget);
+      expect(find.text('Discard Changes?'), findsOneWidget);
       await tester.tap(find.text('Discard'));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -1045,10 +1206,7 @@ void main() {
 
         expect(g.name.text, addon ? 'Extras' : 'Size');
         expect(g.options.first.name.text, addon ? 'Extra rice' : 'Medium');
-        expect(
-          find.text(addon ? 'New Extras' : 'New Size'),
-          findsOneWidget,
-        );
+        expect(find.text(addon ? 'New Extras' : 'New Size'), findsOneWidget);
         expect(
           find.text(addon ? 'Extras options' : 'Size options'),
           findsOneWidget,

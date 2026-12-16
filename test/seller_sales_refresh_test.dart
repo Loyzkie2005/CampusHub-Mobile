@@ -103,8 +103,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(total);
       await tester.pumpAndSettle();
-      expect(find.byType(DropdownButtonFormField<String>), findsOneWidget);
-      expect(find.text('Completed and Paid Orders'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('seller-sales-period-chips')),
+        findsOneWidget,
+      );
       expect(find.text('Last 30 Days'), findsOneWidget);
       expect(tester.takeException(), isNull);
       await tester.pumpWidget(const SizedBox.shrink());

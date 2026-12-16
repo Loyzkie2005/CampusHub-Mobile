@@ -2,17 +2,15 @@ import 'dart:async';
 import 'dart:convert';
 import 'package:campushub/module_app/models/product_customization.dart';
 import 'package:campushub/module_app/screens/checkout_screen.dart';
+import 'package:campushub/module_app/screens/settings_page.dart';
 import 'package:campushub/module_app/services/checkout_validation.dart';
 import 'package:campushub/module_app/services/order_service.dart';
-import 'package:campushub/module_app/screens/seller_workspace_content.dart';
-import 'package:campushub/module_app/widgets/navigation/seller_drawer.dart';
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'seller_test_fixtures.dart';
 
 void main() {
   setUp(
@@ -141,7 +139,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        expect(find.text('Review'), findsOneWidget);
+        expect(find.byKey(const ValueKey('order-placed-view')), findsOneWidget);
       }, () => client);
     },
   );
@@ -267,8 +265,11 @@ void main() {
           expect(submitted!['payment_method'], 'cash_on_delivery');
           expect(submitted!['fulfillment_method'], 'seller_delivery');
           expect(submitted!['delivery_destination'], 'Library entrance');
-          expect(find.text('Review'), findsOneWidget);
-          expect(find.text('Campus meet-up'), findsOneWidget);
+          expect(
+            find.byKey(const ValueKey('order-placed-view')),
+            findsOneWidget,
+          );
+          expect(find.text('Meet at Library entrance'), findsOneWidget);
           expect(find.text('Cash on pickup'), findsNothing);
           expect(find.byType(RadioGroup<String>), findsNothing);
         },
@@ -299,24 +300,13 @@ void main() {
     (tester) async {
       final pending = Completer<http.Response>();
       Map? sent;
-      final data = sellerWorkspaceFixture()
-        ..['seller'] = {'seller_delivery_enabled': false};
       await http.runWithClient(
         () async {
           await tester.pumpWidget(
-            MaterialApp(
-              home: Scaffold(
-                body: SellerWorkspaceContent(
-                  destination: SellerDestination.products,
-                  data: data,
-                  onNavigate: (_) {},
-                  onAddProduct: () {},
-                  onCreateBundle: (_) {},
-                  onReload: () {},
-                  onPeriod: (_) {},
-                  onOrdersPage: (_) {},
-                  sellerFirstName: 'Test',
-                ),
+            const MaterialApp(
+              home: SettingsPage(
+                sellerApproved: true,
+                sellerDeliveryEnabled: false,
               ),
             ),
           );

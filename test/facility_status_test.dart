@@ -36,11 +36,14 @@ Map<String, dynamic> record(String status) => {
   'slots': '08:00-12:00;13:00-17:00',
 };
 
+String cardStatus(String key) =>
+    key == 'available' ? 'Open for Booking' : 'Unavailable';
+
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
   for (final (status, foreground, background) in [
-    ('Open for Booking', HomeAppColors.navy, const Color(0xFFEEF0F8)),
+    ('Open for Booking', const Color(0xFF085041), const Color(0xFFE1F5EE)),
     (
       'Temporarily Unavailable',
       const Color(0xFF4A3300),
@@ -147,8 +150,9 @@ void main() {
             ),
           ),
         );
-        expect(find.text(entry.value), findsOneWidget);
-        expect(find.byType(FacilityStatusBadge), findsOneWidget);
+        expect(find.text(cardStatus(entry.key)), findsOneWidget);
+        // The card shows a compact pill; details keep the full badge.
+        expect(find.byType(FacilityStatusBadge), findsNothing);
         final button = find.widgetWithText(TextButton, 'View Details');
         await tester.ensureVisible(button);
         await tester.pumpAndSettle();
@@ -190,7 +194,7 @@ void main() {
         ),
         scale: 2,
       );
-      expect(find.text(statuses[status]!), findsOneWidget);
+      expect(find.text(cardStatus(status)), findsOneWidget);
       expect(tester.takeException(), isNull);
     }
   });
@@ -205,7 +209,7 @@ void main() {
       for (final entry in statuses.entries) {
         status = entry.key;
         await refresh(tester);
-        expect(find.text(entry.value), findsOneWidget);
+        expect(find.text(cardStatus(entry.key)), findsOneWidget);
         await tester.ensureVisible(find.text('View Details'));
         await tester.tap(find.text('View Details'));
         await tester.pumpAndSettle();

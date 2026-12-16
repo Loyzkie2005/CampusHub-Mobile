@@ -78,33 +78,37 @@ void main() {
     sellerRef: sellerRef,
   );
 
-  testWidgets('only own products hide the entire Marketplace section', (
-    tester,
-  ) async {
-    await showHome(
-      tester,
-      HomeTestCatalog()..rows = [],
-      viewerRef: 'mobile:7',
-      loadProducts: () async => [
-        listedProduct('My first product', 'mobile:7'),
-        listedProduct('My second product', 'mobile:7'),
-      ],
-    );
-    expect(find.text('Marketplace'), findsNothing);
-    expect(find.text('See All'), findsNothing);
-    expect(find.text('My first product'), findsNothing);
-    expect(find.text('My second product'), findsNothing);
-    expect(
-      find.byKey(const PageStorageKey('home-preview-marketplace')),
-      findsNothing,
-    );
-    expect(
-      find.text('No marketplace products are available right now.'),
-      findsNothing,
-    );
-    expect(find.text('Browse all products in the Marketplace.'), findsNothing);
-    expect(tester.takeException(), isNull);
-  });
+  testWidgets(
+    'own products remain visible in the general Marketplace section',
+    (tester) async {
+      await showHome(
+        tester,
+        HomeTestCatalog()..rows = [],
+        viewerRef: 'mobile:7',
+        loadProducts: () async => [
+          listedProduct('My first product', 'mobile:7'),
+          listedProduct('My second product', 'mobile:7'),
+        ],
+      );
+      expect(find.text('Marketplace'), findsOneWidget);
+      expect(find.text('See All'), findsOneWidget);
+      expect(find.text('My first product'), findsOneWidget);
+      expect(find.text('My second product'), findsOneWidget);
+      expect(
+        find.byKey(const PageStorageKey('home-preview-marketplace')),
+        findsOneWidget,
+      );
+      expect(
+        find.text('No marketplace products are available right now.'),
+        findsNothing,
+      );
+      expect(
+        find.text('Browse all products in the Marketplace.'),
+        findsNothing,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   for (final (viewer, seller) in [
     ('mobile:7', 'mobile:8'),
@@ -142,7 +146,7 @@ void main() {
     });
   }
 
-  testWidgets('Marketplace filters own products before taking six cards', (
+  testWidgets('Marketplace includes owned listings within the six-card limit', (
     tester,
   ) async {
     await showHome(
@@ -155,10 +159,11 @@ void main() {
           listedProduct('Other product $i', 'mobile:8'),
       ],
     );
-    expect(find.text('My product'), findsNothing);
-    for (var i = 1; i <= 6; i++) {
+    expect(find.text('My product'), findsOneWidget);
+    for (var i = 1; i <= 5; i++) {
       expect(find.text('Other product $i'), findsOneWidget);
     }
+    expect(find.text('Other product 6'), findsNothing);
     expect(find.text('Other product 7'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -418,7 +423,7 @@ void main() {
   });
 
   testWidgets(
-    'Home quietly polls approved products every 15s without spinner, hides own items, and skips unchanged rebuilds',
+    'Home quietly polls approved products every 15s without spinner, includes owned listings, and skips unchanged rebuilds',
     (tester) async {
       var products = <ProductItem>[
         ProductItem(
@@ -471,7 +476,7 @@ void main() {
       expect(builds, initialBuilds);
       expect(find.byType(CircularProgressIndicator), findsNothing);
 
-      // Web approves two new items (one belonging to viewer): only buyer-visible item appears.
+      // Two new published listings, including one belonging to the viewer, appear in general browsing.
       products = [
         ...products,
         ProductItem(
@@ -500,7 +505,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(calls, 3);
       expect(find.text('Newly Approved Pizza'), findsOneWidget);
-      expect(find.text('Own Approved Item'), findsNothing);
+      expect(find.text('Own Approved Item'), findsOneWidget);
       expect(tester.takeException(), isNull);
     },
   );
@@ -769,6 +774,95 @@ void main() {
           (request) async => http.Response(jsonEncode({'products': []}), 200),
         ),
       );
+    },
+  );
+
+  testWidgets(
+    'Home popularity remains sales-first even when preferences change',
+    (tester) async {
+      final catalogItems = [
+        ProductItem(
+          'Top Notebook',
+          '₱50.00',
+          Icons.shopping_bag_outlined,
+          Colors.white,
+          id: 1,
+          category: 'School Supplies',
+          soldCount: 25,
+          sellerRef: 'mobile:8',
+        ),
+        ProductItem(
+          'Campus Pen',
+          '₱20.00',
+          Icons.shopping_bag_outlined,
+          Colors.white,
+          id: 2,
+          category: 'School Supplies',
+          soldCount: 15,
+          sellerRef: 'mobile:8',
+        ),
+        ProductItem(
+          'Iced Tea',
+          '₱35.00',
+          Icons.local_cafe_outlined,
+          Colors.white,
+          id: 3,
+          category: 'Beverages',
+          soldCount: 5,
+          sellerRef: 'mobile:8',
+        ),
+        ProductItem(
+          'Banana Cue',
+          '₱25.00',
+          Icons.fastfood_outlined,
+          Colors.white,
+          id: 4,
+          category: 'Snacks',
+          soldCount: 10,
+          sellerRef: 'mobile:8',
+        ),
+      ];
+
+      Widget buildWithPrefs(List<String> prefs) => MaterialApp(
+        home: Scaffold(
+          body: HomePage(
+            firstName: 'Ana',
+            showPromotionalBanners: false,
+            preferredCategories: prefs,
+            onMarketplace: () {},
+            onFacilities: () {},
+            onServices: () {},
+            onRefresh: () async {},
+            catalog: HomeTestCatalog()..rows = [],
+            loadProducts: () async => catalogItems,
+            loadFacilities: () async =>
+                const FacilityServiceResult(success: true),
+            productBuilder: (product) => Text(product.name),
+          ),
+        ),
+      );
+
+      await tester.pumpWidget(buildWithPrefs(const ['Snacks', 'Beverages']));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(find.text('Banana Cue')).dx,
+        lessThan(tester.getTopLeft(find.text('Iced Tea')).dx),
+      );
+      expect(
+        tester.getTopLeft(find.text('Top Notebook')).dx,
+        lessThan(tester.getTopLeft(find.text('Iced Tea')).dx),
+      );
+
+      // Preferences do not override higher completed, paid sales.
+      await tester.pumpWidget(buildWithPrefs(const ['School Supplies']));
+      await tester.pumpAndSettle();
+
+      expect(
+        tester.getTopLeft(find.text('Top Notebook')).dx,
+        lessThan(tester.getTopLeft(find.text('Banana Cue')).dx),
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

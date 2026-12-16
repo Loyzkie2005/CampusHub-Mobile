@@ -2,13 +2,14 @@ import 'package:flutter/material.dart';
 import 'dart:math';
 import '../models/product_customization.dart';
 import '../services/seller_application_service.dart';
+import '../widgets/common/required_label.dart';
 import '../widgets/profile/profile_widgets.dart';
 import 'package:get/get.dart' show GetBuilder;
 import '../controllers/screen_controller.dart';
 
 part '../controllers/screens/seller_bundle_form_controllers.dart';
 
-/// A recipe editor for the existing Product submission/approval workflow.
+/// A recipe editor for the existing Product publishing workflow.
 class SellerBundleForm extends StatefulWidget {
   const SellerBundleForm({
     super.key,
@@ -136,7 +137,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
           padding: const EdgeInsets.all(16),
           children: [
             Text(
-              'Submit this bundle for marketplace review. Availability comes from its component inventory.',
+              'Publish this bundle directly. Availability comes from its component inventory.',
               style: ProfileStyle.text(13),
             ),
             const SizedBox(height: 20),
@@ -224,7 +225,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
                       return Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Text(
+                          RequiredLabelText(
                             '${group.name}${group.required ? ' *' : ''}',
                             style: ProfileStyle.text(13, weight: 600),
                           ),
@@ -284,7 +285,7 @@ class _SellerBundleFormState extends State<SellerBundleForm> {
                 minimumSize: const Size(48, 48),
                 textStyle: ProfileStyle.text(13, weight: 600),
               ),
-              child: Text(_screen.saving ? 'Submitting…' : 'Submit for Review'),
+              child: Text(_screen.saving ? 'Submitting…' : 'Publish Bundle'),
             ),
           ],
         ),

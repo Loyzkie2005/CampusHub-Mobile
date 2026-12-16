@@ -22,11 +22,16 @@ void main() {
       isTrue,
     );
     final homeList = find.byKey(const PageStorageKey('home-scroll'));
-    final listPadding =
-        tester.widget<ListView>(homeList).padding! as EdgeInsets;
+    final listPadding = tester
+        .widgetList<SliverPadding>(
+          find.descendant(of: homeList, matching: find.byType(SliverPadding)),
+        )
+        .first
+        .padding
+        .resolve(TextDirection.ltr);
     expect(
       listPadding.bottom,
-      32 + MediaQuery.paddingOf(tester.element(homeList)).bottom,
+      116 + MediaQuery.paddingOf(tester.element(homeList)).bottom,
     );
     final pill = find.byKey(const Key('floating-navbar-pill'));
     final dockRect = tester.getRect(pill);
@@ -49,6 +54,8 @@ void main() {
       isNotNull,
     );
     expect(find.byTooltip('Messages'), findsNothing);
+    await tester.drag(homeList, const Offset(0, 150));
+    await tester.pumpAndSettle();
     await tester.tap(find.byTooltip('Open menu'));
     await tester.pumpAndSettle();
     await tester.tap(
@@ -56,7 +63,7 @@ void main() {
     );
     await tester.pumpAndSettle();
     expect(find.text('Messages'), findsWidgets);
-    await tester.tap(find.byTooltip('Back'));
+    await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(find.byType(FloatingBottomNavbar), findsOneWidget);
     await tester.pumpWidget(const SizedBox.shrink());

@@ -20,7 +20,6 @@ class DashboardScreenController extends CampusScreenController {
   String? _profileInitialSection;
   bool _profileOpenSellerFlow = false;
   int _profileSectionRequest = 0;
-  int? _drawerHintCheckedForUser;
 }
 
 /// Presentation state for [_MarketplacePage]. Django remains authoritative.

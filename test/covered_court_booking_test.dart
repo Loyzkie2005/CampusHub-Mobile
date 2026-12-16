@@ -494,12 +494,24 @@ void main() {
       MaterialApp(home: FacilityBookingHistoryScreen(service: service)),
     );
     await tester.pumpAndSettle();
-    expect(find.textContaining('Pending'), findsOneWidget);
+    final statusPill = find.byKey(
+      const ValueKey('booking-status-pill-ISOLATED-COURT-BOOKING'),
+    );
+    expect(
+      find.descendant(of: statusPill, matching: find.text('Pending')),
+      findsOneWidget,
+    );
     service.approved = true;
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
     tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
     await tester.pumpAndSettle();
-    expect(find.textContaining('Approved'), findsOneWidget);
-    expect(find.textContaining('Pending'), findsNothing);
+    expect(
+      find.descendant(of: statusPill, matching: find.text('Approved')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: statusPill, matching: find.text('Pending')),
+      findsNothing,
+    );
   });
 }

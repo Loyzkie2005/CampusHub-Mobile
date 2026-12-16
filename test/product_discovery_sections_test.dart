@@ -12,7 +12,9 @@ void main() {
     tester,
   ) async {
     SharedPreferences.setMockInitialValues({
-      'campushub_favorite_products': [for (var id = 1; id <= 6; id++) 'id:$id'],
+      'campushub_favorite_products:guest': [
+        for (var id = 1; id <= 6; id++) 'id:$id',
+      ],
     });
     await http.runWithClient(
       () async {
@@ -107,11 +109,15 @@ void main() {
             ...rows,
             {'id': 3, 'name': 'Resumed Snack', 'price': '30.00', 'stock': 5},
           ];
-          tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.paused,
+          );
           await tester.pump(const Duration(seconds: 30));
           expect(calls, callsAfterOffline);
 
-          tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+          tester.binding.handleAppLifecycleStateChanged(
+            AppLifecycleState.resumed,
+          );
           await tester.pumpAndSettle();
           expect(calls, callsAfterOffline + 1);
           expect(find.text('Resumed Snack'), findsOneWidget);

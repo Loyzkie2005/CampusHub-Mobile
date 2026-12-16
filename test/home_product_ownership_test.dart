@@ -5,6 +5,7 @@ import 'package:campushub/module_app/screens/dashboard_screen.dart';
 import 'package:campushub/module_app/screens/home_page.dart';
 import 'package:campushub/module_app/services/seller_application_service.dart';
 import 'package:campushub/module_app/services/facility_service.dart';
+import 'package:campushub/module_app/services/product_service.dart';
 import 'package:campushub/module_app/widgets/home/home_preview_cards.dart';
 import 'package:campushub/module_app/widgets/marketplace/product_card.dart';
 import 'package:flutter/material.dart';
@@ -23,17 +24,20 @@ class _BuyerAccess extends SellerApplicationService {
   };
 }
 
-ProductItem product({String? sellerRef = 'mobile:7', int stock = 20}) =>
-    ProductItem(
-      'Fixture product',
-      '\u20b150.00',
-      Icons.shopping_bag_outlined,
-      Colors.white,
-      id: 71,
-      seller: 'Fixture seller',
-      sellerRef: sellerRef,
-      stock: stock,
-    );
+ProductItem product({
+  int id = 71,
+  String? sellerRef = 'mobile:7',
+  int stock = 20,
+}) => ProductItem(
+  'Fixture product',
+  '\u20b150.00',
+  Icons.shopping_bag_outlined,
+  Colors.white,
+  id: id,
+  seller: 'Fixture seller',
+  sellerRef: sellerRef,
+  stock: stock,
+);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -68,7 +72,7 @@ void main() {
           ),
         ),
       );
-      expect(find.text('Your product'), own ? findsOneWidget : findsNothing);
+      expect(find.text('Your Product'), own ? findsOneWidget : findsNothing);
       expect(
         find.byKey(const ValueKey('product-own-71')),
         own ? findsOneWidget : findsNothing,
@@ -93,27 +97,27 @@ void main() {
         'profile_completed': true,
       }),
     });
-    final owned = product();
-    final other = product(sellerRef: 'mobile:8');
-    await http.runWithClient(
-      () async {
-        await tester.pumpWidget(
-          MaterialApp(
-            home: DashboardScreen(
-              sellerService: _BuyerAccess(),
-              serviceCatalog: HomeTestCatalog()..rows = [],
-              loadHomeProducts: () async => [
-                owned,
-                other,
-                product(sellerRef: 'mobile:9'),
-              ],
+        final owned = product(id: 71);
+        final other = product(id: 72, sellerRef: 'mobile:8');
+        await http.runWithClient(
+          () async {
+            await tester.pumpWidget(
+              MaterialApp(
+                home: DashboardScreen(
+                  sellerService: _BuyerAccess(),
+                  serviceCatalog: HomeTestCatalog()..rows = [],
+                  loadHomeProducts: () async => [
+                    owned,
+                    other,
+                    product(id: 73, sellerRef: 'mobile:9'),
+                  ],
               loadHomeFacilities: homeFacilities,
             ),
           ),
         );
         await tester.pumpAndSettle();
-        // Home Marketplace preview leaves out the viewer's own product.
-        expect(find.text('Your product'), findsNothing);
+        // Home Marketplace preview shows the viewer's own product with the badge.
+        expect(find.text('Your Product'), findsOneWidget);
         expect(find.text('Fixture seller'), findsNWidgets(2));
         expect(find.byTooltip('Add to cart'), findsNWidgets(2));
         await tester.tap(find.byKey(const ValueKey('navbar-item-1')));
@@ -122,30 +126,12 @@ void main() {
         expect(find.text('Recently Added'), findsNothing);
         expect(find.text('Recommended For You'), findsNothing);
         final cards = find.byType(ProductCard);
-        // "Hide my products" is on by default: only the other seller's card.
-        expect(cards, findsOneWidget);
-        await tester.tap(
-          find.byKey(const ValueKey('marketplace-category-filter')),
-        );
-        await tester.pumpAndSettle();
-        await tester.ensureVisible(
-          find.byKey(const ValueKey('marketplace-filter-hide-own')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('marketplace-filter-hide-own')),
-        );
-        await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('marketplace-filter-apply')),
-        );
-        await tester.pumpAndSettle();
         expect(cards, findsNWidgets(2));
-        expect(find.text('Your product'), findsWidgets);
+        expect(find.text('Your Product'), findsWidgets);
         final ownedCard = cards.first;
         final otherCard = cards.at(1);
         expect(
-          find.descendant(of: ownedCard, matching: find.text('Your product')),
+          find.descendant(of: ownedCard, matching: find.text('Your Product')),
           findsOneWidget,
         );
         expect(
@@ -221,7 +207,7 @@ void main() {
         expect(find.byType(HomeSectionHeader), findsNothing);
         await tester.tap(find.byKey(const ValueKey('navbar-item-1')));
         await tester.pumpAndSettle();
-        expect(find.text('No products yet'), findsOneWidget);
+        expect(find.text('No Products Yet'), findsOneWidget);
         expect(find.text('Refresh'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
@@ -294,7 +280,8 @@ void main() {
           expect(find.byType(CircularProgressIndicator), findsNothing);
           await tester.pumpAndSettle();
           expect(find.text('Fresh Marketplace Item'), findsOneWidget);
-          expect(find.text('Own Newly Approved'), findsNothing);
+          expect(find.text('Own Newly Approved'), findsOneWidget);
+          expect(find.text('Your Product'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         },
@@ -452,6 +439,93 @@ void main() {
           return http.Response('{"products":[]}', 200);
         }),
       );
+    },
+  );
+
+  testWidgets(
+    'Home Marketplace skips recommended ids and shows View All Products when none remain',
+    (tester) async {
+      final p1 = ProductItem(
+        'Rec Item',
+        '\u20b150.00',
+        Icons.shopping_bag_outlined,
+        Colors.white,
+        id: 101,
+        seller: 'Seller A',
+        sellerRef: 'mobile:8',
+        stock: 5,
+      );
+      final p2 = ProductItem(
+        'Market Only Item',
+        '\u20b160.00',
+        Icons.shopping_bag_outlined,
+        Colors.white,
+        id: 102,
+        seller: 'Seller B',
+        sellerRef: 'mobile:9',
+        stock: 5,
+      );
+      var marketTapped = 0;
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomePage(
+              firstName: 'Ana',
+              onMarketplace: () => marketTapped++,
+              onFacilities: () {},
+              onServices: () {},
+              onRefresh: () async {},
+              showPromotionalBanners: false,
+              showWelcomeGreeting: false,
+              loadRecommended: () async =>
+                  RecommendedFeed(products: [p1], personalized: true),
+              loadProducts: () async => [p1, p2],
+              loadFacilities: homeFacilities,
+              catalog: HomeTestCatalog()..rows = [],
+              productBuilder: (p) => MarketplacePreviewCard(product: p),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // p1 appears once (in For You), p2 appears in Marketplace.
+      expect(find.text('Rec Item'), findsOneWidget);
+      expect(find.text('Market Only Item'), findsOneWidget);
+      expect(find.byKey(const ValueKey('home-view-all-products')), findsNothing);
+
+      // When only p1 is in both lists, Marketplace shows View All Products.
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: HomePage(
+              key: const ValueKey('home-all-dupes'),
+              firstName: 'Ana',
+              onMarketplace: () => marketTapped++,
+              onFacilities: () {},
+              onServices: () {},
+              onRefresh: () async {},
+              showPromotionalBanners: false,
+              showWelcomeGreeting: false,
+              loadRecommended: () async =>
+                  RecommendedFeed(products: [p1], personalized: true),
+              loadProducts: () async => [p1],
+              loadFacilities: homeFacilities,
+              catalog: HomeTestCatalog()..rows = [],
+              productBuilder: (p) => MarketplacePreviewCard(product: p),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      // Every product is already in "Popular now", so the Marketplace
+      // section hides instead of showing a lone "View All Products" button.
+      expect(find.byKey(const ValueKey('home-view-all-products')), findsNothing);
+      expect(find.text('View All Products'), findsNothing);
+      expect(find.text('Marketplace'), findsNothing);
+      expect(marketTapped, 0);
     },
   );
 }

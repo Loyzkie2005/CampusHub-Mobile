@@ -18,11 +18,3 @@ class SignUpScreenController extends CampusScreenController {
   String? _termsError;
   String? _generalError;
 }
-
-/// Presentation state for [_AccountCreatedDialog]. Django remains authoritative.
-class _AccountCreatedDialogController extends CampusScreenController {
-  _AccountCreatedDialogController(this._readWidget);
-  final _AccountCreatedDialog Function() _readWidget;
-  _AccountCreatedDialog get widget => _readWidget();
-  bool _animate = false;
-}

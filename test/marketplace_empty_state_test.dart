@@ -244,7 +244,7 @@ void main() {
   );
 
   testWidgets(
-    'only own products hidden shows Show My Products + Refresh and reveals own listings',
+    'own products are shown in marketplace and empty marketplace shows standard empty state',
     (tester) async {
       final rows = [
         {
@@ -260,27 +260,15 @@ void main() {
       await http.runWithClient(
         () async {
           await openMarketplace(tester, products: rows);
-          final card = find.byKey(const ValueKey('marketplace-empty-state'));
-          expect(card, findsOneWidget);
-          expect(find.text('No products yet'), findsOneWidget);
+          expect(find.text('My Own Listing'), findsOneWidget);
+          expect(find.text('Your Product'), findsOneWidget);
+          expect(find.text('Show My Products'), findsNothing);
           expect(
             find.text(
               'The marketplace is still empty. Your own listings are hidden here.',
             ),
-            findsOneWidget,
+            findsNothing,
           );
-          final showMine = find.widgetWithText(
-            OutlinedButton,
-            'Show My Products',
-          );
-          final refresh = find.widgetWithText(FilledButton, 'Refresh');
-          expect(showMine, findsOneWidget);
-          expect(refresh, findsOneWidget);
-          _expectNoGoldTextOrBorders(tester, card);
-
-          await tester.tap(showMine);
-          await tester.pumpAndSettle();
-          expect(find.text('My Own Listing'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         },
@@ -324,36 +312,33 @@ void main() {
     },
   );
 
-  testWidgets('large text empty state with two buttons fits 320px without overflow', (
+  testWidgets('empty marketplace uses standard circle empty state and outlined Refresh', (
     tester,
   ) async {
-    final rows = [
-      {
-        'id': 3,
-        'name': 'My Own Listing',
-        'category': 'Snacks',
-        'price': '45.00',
-        'stock': 8,
-        'seller_ref': 'mobile:7',
-        'seller': 'Ana Test',
-      },
-    ];
     await http.runWithClient(
       () async {
         await openMarketplace(
           tester,
-          products: rows,
+          products: const [],
           size: const Size(320, 640),
           textScale: 2.0,
         );
-        expect(find.text('Show My Products'), findsOneWidget);
-        expect(find.text('Refresh'), findsOneWidget);
+        final card = find.byKey(const ValueKey('marketplace-empty-state'));
+        expect(card, findsOneWidget);
+        expect(find.text('No Products Yet'), findsOneWidget);
+        expect(
+          find.text('Products from campus sellers will show here.'),
+          findsOneWidget,
+        );
+        expect(find.widgetWithText(OutlinedButton, 'Refresh'), findsOneWidget);
+        expect(find.text('Show My Products'), findsNothing);
+        _expectNoGoldTextOrBorders(tester, card);
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       },
       () => MockClient((request) async {
         if (request.url.path == '/api/products/approved/') {
-          return http.Response(jsonEncode({'products': rows}), 200);
+          return http.Response('{"products":[]}', 200);
         }
         return http.Response('{"products":[]}', 200);
       }),

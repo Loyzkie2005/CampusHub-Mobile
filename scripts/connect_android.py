@@ -1,4 +1,4 @@
-"""Restore CampusHub development ports on a connected physical Android phone."""
+"""Forward CampusHub localhost ports to an Android phone or emulator."""
 import argparse
 import os
 from pathlib import Path
@@ -23,7 +23,7 @@ def adb_command(adb, *arguments):
     ).stdout
 
 
-def connected_phone_serials(output):
+def connected_device_serials(output):
     """Keep wireless serials containing spaces; the final field is ADB state."""
     devices = []
     for line in output.splitlines():
@@ -31,7 +31,7 @@ def connected_phone_serials(output):
         if len(fields) != 2:
             continue
         serial, state = fields
-        if state == "device" and not serial.startswith("emulator-"):
+        if state == "device":
             devices.append(serial)
     return devices
 
@@ -65,27 +65,31 @@ def resolve_single_phone(adb, devices):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--device", help="Explicit connected ADB serial when multiple phones are attached")
+    parser.add_argument("--device", help="Connected ADB serial for a phone or emulator")
     args = parser.parse_args()
     adb = find_adb()
     if not adb:
         print("ADB not found; skipping Android forwarding. Install/configure the Android SDK for phone development.")
         return 0
     try:
-        devices = connected_phone_serials(adb_command(adb, "devices"))
+        devices = connected_device_serials(adb_command(adb, "devices"))
         if args.device:
             if args.device not in devices:
-                print("The requested phone is not connected/authorized. Check adb devices.")
+                print("The requested Android device is not connected/authorized. Check adb devices.")
                 return 1
             serial = args.device
         else:
-            serial = resolve_single_phone(adb, devices)
+            # Keep phone priority. Emulator serial numbers cannot identify phone aliases.
+            phones = [device for device in devices if not device.startswith("emulator-")]
+            serial = resolve_single_phone(adb, phones)
+            if not phones and len(devices) == 1:
+                serial = devices[0]
             if serial is None:
-                print("No single verified physical phone; skipping forwarding. For multiple phones, run with --device <serial>.")
+                print("Connect one Android device or select one with --device <serial>.")
                 return 0
         for port in (8000, 8001):
             adb_command(adb, "-s", serial, "reverse", f"tcp:{port}", f"tcp:{port}")
-        print(f"CampusHub phone connection restored for {serial}: Django 8000 / chat 8001.")
+        print(f"CampusHub localhost connected for {serial}: Django 8000 / chat 8001.")
         print("Keep Django running. In the app, tap Retry or pull to refresh.")
         return 0
     except (subprocess.CalledProcessError, subprocess.TimeoutExpired) as error:

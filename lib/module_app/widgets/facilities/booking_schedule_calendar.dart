@@ -7,6 +7,9 @@ import 'booking_widgets.dart';
 const scheduleFont = 'Montserrat';
 const scheduleGold = Color(0xFFFCB315);
 const scheduleMaintenance = Color(0xFF9333EA);
+// Same colors as the web calendar legend.
+const scheduleClass = Color(0xFF085041);
+const scheduleUnavailable = Color(0xFFB42318);
 
 /// Only presents server slot statuses; never generates or saves availability.
 class BookingScheduleCalendar extends StatelessWidget {
@@ -149,13 +152,42 @@ class BookingScheduleCalendar extends StatelessWidget {
               mainAxisAlignment: MainAxisAlignment.center,
               mainAxisSize: MainAxisSize.min,
               children: [
-                _legend('Available', bookingGreen),
-                _legend('Closed', bookingGreyDot),
-                _legend('Unavailable', bookingRed, prohibited: true),
-                _legend('Reserved', bookingBlueDot, last: true),
+                _legend('Reservation', bookingNavy),
+                _legend('Pending', scheduleGold),
+                _legend('Class', scheduleClass),
+                _legend(
+                  'Unavailable',
+                  scheduleUnavailable,
+                  prohibited: true,
+                  last: true,
+                ),
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 6),
+        Row(
+          key: const ValueKey('schedule-legend-ring'),
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            DecoratedBox(
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                border: Border.all(color: bookingNavy, width: 1.5),
+              ),
+              child: const SizedBox(width: 11, height: 11),
+            ),
+            const SizedBox(width: 5),
+            const Text(
+              'Solid = Fully Booked · Ring = Partly Booked',
+              style: TextStyle(
+                fontFamily: scheduleFont,
+                fontVariations: [FontVariation('wght', 400)],
+                fontSize: 11,
+                color: Color(0xFF17172A),
+              ),
+            ),
+          ],
         ),
       ],
     );
@@ -175,13 +207,28 @@ class BookingScheduleCalendar extends StatelessWidget {
     final enabled = !busy && status == 'available';
     final isSelected = selected == date && status == 'available';
     final key = FacilityBookingService.dateKey(date);
-    final color = switch (status) {
-      'available' => bookingGreen,
-      'reserved' => bookingBlueDot,
-      'maintenance' => scheduleMaintenance,
-      'class' => bookingGoldText,
+    // Solid circle per status (web legend colors); null = plain number.
+    final fill = switch (status) {
+      'reserved' => bookingNavy,
+      'pending' => scheduleGold,
+      'class' => scheduleClass,
       _ => null,
     };
+    // Facility schedule blocks and maintenance show the no-sign.
+    final prohibited = status == 'blocked' || status == 'maintenance';
+    // Still bookable but partly taken: a ring in the colour of what is taken.
+    final taken = status == 'available'
+        ? {for (final slot in days[date] ?? const []) '${slot['status']}'}
+        : const <String>{};
+    final ring = taken.contains('class')
+        ? scheduleClass
+        : taken.contains('reserved')
+        ? bookingNavy
+        : taken.contains('pending')
+        ? scheduleGold
+        : taken.contains('blocked') || taken.contains('maintenance')
+        ? scheduleUnavailable
+        : null;
     final label = switch (status) {
       'past' => 'Past or outside booking range',
       'unknown' => 'Availability not loaded',
@@ -207,8 +254,12 @@ class BookingScheduleCalendar extends StatelessWidget {
                 height: 1,
                 fontWeight: isSelected ? FontWeight.w700 : FontWeight.w500,
                 color: isSelected
+                    ? bookingNavy
+                    : prohibited
+                    ? scheduleUnavailable
+                    : fill == bookingNavy || fill == scheduleClass
                     ? Colors.white
-                    : status == 'available' || status == 'blocked'
+                    : fill == scheduleGold || status == 'available'
                     ? bookingNavy
                     : bookingMuted,
               ),
@@ -217,7 +268,7 @@ class BookingScheduleCalendar extends StatelessWidget {
         ),
       ),
     );
-    if (status == 'blocked') {
+    if (prohibited) {
       number = CustomPaint(
         key: ValueKey('schedule-prohibited-$key'),
         foregroundPainter: const ScheduleProhibitionPainter(),
@@ -242,18 +293,16 @@ class BookingScheduleCalendar extends StatelessWidget {
                 DecoratedBox(
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: isSelected ? bookingNavy : Colors.transparent,
-                  ),
-                  child: number,
-                ),
-                const SizedBox(height: 3),
-                SizedBox(
-                  height: 5,
-                  child: Center(
-                    child: !isSelected && color != null
-                        ? _StatusDot(color)
+                    color: isSelected
+                        ? Colors.white
+                        : fill ?? Colors.transparent,
+                    border: isSelected
+                        ? Border.all(color: bookingNavy, width: 2)
+                        : ring != null
+                        ? Border.all(color: ring, width: 2)
                         : null,
                   ),
+                  child: number,
                 ),
               ],
             ),
@@ -267,6 +316,7 @@ class BookingScheduleCalendar extends StatelessWidget {
     String label,
     Color color, {
     bool prohibited = false,
+    bool outlined = false,
     bool last = false,
   }) => Padding(
     padding: EdgeInsets.only(right: last ? 0 : 14),
@@ -279,7 +329,7 @@ class BookingScheduleCalendar extends StatelessWidget {
             painter: ScheduleProhibitionPainter(),
           )
         else
-          _StatusDot(color),
+          _StatusDot(color, outlined: outlined),
         const SizedBox(width: 5),
         Text(
           label,
@@ -288,7 +338,7 @@ class BookingScheduleCalendar extends StatelessWidget {
             fontFamily: scheduleFont,
             fontVariations: [FontVariation('wght', 400)],
             fontSize: 11,
-            color: bookingMuted,
+            color: Color(0xFF17172A),
           ),
         ),
       ],
@@ -297,12 +347,17 @@ class BookingScheduleCalendar extends StatelessWidget {
 }
 
 class _StatusDot extends StatelessWidget {
-  const _StatusDot(this.color);
+  const _StatusDot(this.color, {this.outlined = false});
   final Color color;
+  final bool outlined;
   @override
   Widget build(BuildContext context) => DecoratedBox(
-    decoration: BoxDecoration(color: color, shape: BoxShape.circle),
-    child: const SizedBox(width: 5, height: 5),
+    decoration: BoxDecoration(
+      color: color,
+      shape: BoxShape.circle,
+      border: outlined ? Border.all(color: bookingNavy, width: 1.5) : null,
+    ),
+    child: const SizedBox(width: 11, height: 11),
   );
 }
 
@@ -314,8 +369,8 @@ class ScheduleProhibitionPainter extends CustomPainter {
     final center = size.center(Offset.zero);
     final radius = math.max(0.0, size.shortestSide / 2 - 2);
     final paint = Paint()
-      ..color = bookingRed
-      ..strokeWidth = 1.2
+      ..color = scheduleUnavailable
+      ..strokeWidth = 1.6
       ..style = PaintingStyle.stroke;
     canvas.drawCircle(center, radius, paint);
     final diagonal = radius / math.sqrt2;

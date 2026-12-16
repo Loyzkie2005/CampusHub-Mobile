@@ -7,7 +7,6 @@ import 'package:get/get.dart';
 
 import 'module_app/routes/app_router.dart';
 import 'module_app/routes/app_routes.dart';
-import 'module_app/controllers/cart_controller.dart';
 import 'module_app/controllers/push_notification_controller.dart';
 import 'module_app/controllers/theme_controller.dart';
 import 'module_app/controllers/app_bindings.dart';
@@ -15,7 +14,6 @@ import 'module_app/controllers/app_bindings.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   CampusHubBindings().dependencies();
-  await CartController.instance.load();
   await ThemeController.instance.load();
   runApp(const CampusHubApp());
   // Request first-launch notification permission after the first visible frame,

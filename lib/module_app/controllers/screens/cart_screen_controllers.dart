@@ -7,7 +7,6 @@ class _CartBulkCheckoutScreenController extends CampusScreenController {
   _CartBulkCheckoutScreen get widget => _readWidget();
   bool _showPlacedOrders = false;
   bool _showUncertain = false;
-  bool _keysMayHaveOrders = false;
   String? _submitError;
   final Map<int, Map<String, dynamic>> _placedOrders = {};
   bool _isPlacing = false;
@@ -15,8 +14,7 @@ class _CartBulkCheckoutScreenController extends CampusScreenController {
   String _deliveryDestination = '';
   String _meetupMessage = '';
   bool _chatNoticeNeeded = false;
-  final Map<int, String> _requestKeys = {};
+  String _checkoutKey = OrderService.requestKey();
   final Map<int, Map<String, dynamic>> _submittedOrders = {};
-  final Set<int> _confirmedOrders = {};
   late final List<CartItem> _items = List.of(widget.items);
 }

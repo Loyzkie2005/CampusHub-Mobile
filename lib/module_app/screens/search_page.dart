@@ -36,7 +36,6 @@ abstract final class _SearchStyle {
   static const ink = Color(0xFF17172A);
   static const border = Color(0xFFE2E8F0);
   static const tile = Color(0xFFEEF0F8);
-  static const trendingRed = Color(0xFFB42318);
 }
 
 /// Searches the same public catalogs as Home; never writes search/sample records.
@@ -156,6 +155,16 @@ class _SearchPageState extends State<SearchPage> {
     super.dispose();
   }
 
+  void _refreshSuggestions() {
+    if (!mounted) return;
+    _screen.change(() {
+      _screen._recommendations = _observe(
+        widget.loadRecommendations().catchError((_) => <ProductItem>[]),
+      );
+      _screen._idleCatalog = _observe(_buildIdleCatalog());
+    });
+  }
+
   Future<void> _loadHistory() async {
     final h = await SearchHistoryService.instance.searches();
     final v = await SearchHistoryService.instance.viewed();
@@ -199,7 +208,10 @@ class _SearchPageState extends State<SearchPage> {
 
   Future<void> _openProduct(ProductItem row) async {
     await openMarketplaceProduct(context, row);
-    if (mounted) await _loadHistory();
+    if (mounted) {
+      await _loadHistory();
+      _refreshSuggestions();
+    }
   }
 
   bool _matches(String value) =>
@@ -227,79 +239,11 @@ class _SearchPageState extends State<SearchPage> {
       _screen._live = _query.text.trim();
     });
     unawaited(
-      SearchHistoryService.instance
-          .addSearch(_query.text)
-          .then((_) => _loadHistory()),
+      SearchHistoryService.instance.addSearch(_query.text).then((_) async {
+        await _loadHistory();
+        _refreshSuggestions();
+      }),
     );
-  }
-
-  static const int _minTrendingCount = 2;
-
-  /// Ranks real sold products, aggregated category sales, booked facilities,
-  /// and active booked services meeting [_minTrendingCount], independent of user search history.
-  List<String> _trending(
-    List<ProductItem> rows,
-    List<FacilityItem> facilities,
-    List<ServiceItem> services,
-  ) {
-    final categoryTotals = <String, ({String label, int count})>{};
-    void addCategory(String rawLabel, int count) {
-      if (count <= 0) return;
-      final label = rawLabel.trim();
-      if (label.isEmpty) return;
-      final key = label.toLowerCase();
-      final current = categoryTotals[key];
-      categoryTotals[key] = (
-        label: current?.label ?? label,
-        count: (current?.count ?? 0) + count,
-      );
-    }
-
-    final scored = <({String term, int count})>[];
-    for (final p in rows) {
-      if (p.soldCount <= 0) continue;
-      if (p.soldCount >= _minTrendingCount) {
-        scored.add((term: p.name.trim(), count: p.soldCount));
-      }
-      addCategory(p.category, p.soldCount);
-    }
-    for (final f in facilities) {
-      if (f.bookingCount <= 0) continue;
-      if (f.bookingCount >= _minTrendingCount) {
-        scored.add((term: f.name.trim(), count: f.bookingCount));
-      }
-      addCategory(f.facilityTypeLabel, f.bookingCount);
-    }
-    for (final s in services) {
-      if (!s.active || s.bookingCount <= 0) continue;
-      if (s.bookingCount >= _minTrendingCount) {
-        scored.add((term: s.name.trim(), count: s.bookingCount));
-      }
-      addCategory(s.category, s.bookingCount);
-    }
-    for (final entry in categoryTotals.values) {
-      if (entry.count >= _minTrendingCount) {
-        scored.add((term: entry.label, count: entry.count));
-      }
-    }
-
-    scored.sort((a, b) {
-      final byCount = b.count.compareTo(a.count);
-      return byCount != 0
-          ? byCount
-          : a.term.toLowerCase().compareTo(b.term.toLowerCase());
-    });
-
-    final seen = <String>{};
-    final terms = <String>[];
-    for (final row in scored) {
-      final label = row.term.trim();
-      final key = label.toLowerCase();
-      if (label.isEmpty || !seen.add(key)) continue;
-      terms.add(label);
-      if (terms.length == 8) break;
-    }
-    return terms;
   }
 
   List<String> _matchingHistorySuggestions(String query) {
@@ -489,7 +433,10 @@ class _SearchPageState extends State<SearchPage> {
     child: Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        Text(text, style: const TextStyle(color: _SearchStyle.ink, height: 1.5)),
+        Text(
+          text,
+          style: const TextStyle(color: _SearchStyle.ink, height: 1.5),
+        ),
         if (retry != null)
           TextButton(onPressed: retry, child: const Text('Retry')),
       ],
@@ -591,11 +538,7 @@ class _SearchPageState extends State<SearchPage> {
         ),
         content: const Text(
           'This removes all recent search terms saved on this device.',
-          style: TextStyle(
-            color: _SearchStyle.ink,
-            fontSize: 14,
-            height: 1.45,
-          ),
+          style: TextStyle(color: _SearchStyle.ink, fontSize: 14, height: 1.45),
         ),
         actions: [
           TextButton(
@@ -622,6 +565,7 @@ class _SearchPageState extends State<SearchPage> {
     await SearchHistoryService.instance.clearSearches();
     if (!mounted) return;
     await _loadHistory();
+    _refreshSuggestions();
   }
 
   Widget _recentSearchesSection() {
@@ -704,9 +648,12 @@ class _SearchPageState extends State<SearchPage> {
                           minimumSize: const Size(48, 48),
                         ),
                         onPressed: () => unawaited(
-                          SearchHistoryService.instance
-                              .removeSearch(term)
-                              .then((_) => _loadHistory()),
+                          SearchHistoryService.instance.removeSearch(term).then(
+                            (_) async {
+                              await _loadHistory();
+                              _refreshSuggestions();
+                            },
+                          ),
                         ),
                         icon: const Icon(
                           LucideIcons.x,
@@ -720,87 +667,6 @@ class _SearchPageState extends State<SearchPage> {
               ),
             ),
           ),
-      ],
-    );
-  }
-
-  Widget _trendingChip(int index, String term) {
-    final isTop = index == 0;
-    return Material(
-      color: isTop ? _SearchStyle.tile : Colors.white,
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
-        onTap: () => _searchTerm(term),
-        borderRadius: BorderRadius.circular(999),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(
-              color: isTop ? _SearchStyle.navy : _SearchStyle.border,
-              width: 1,
-            ),
-          ),
-          child: Text(
-            term,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              color: _SearchStyle.navy,
-              fontSize: 13,
-              fontWeight: isTop ? FontWeight.w600 : FontWeight.w500,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _trendingSection(List<String> terms) {
-    if (terms.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Row(
-          children: [
-            Container(
-              key: const ValueKey('trending-icon-badge'),
-              width: 30,
-              height: 30,
-              decoration: BoxDecoration(
-                color: Colors.white,
-                shape: BoxShape.circle,
-                border: Border.all(color: _SearchStyle.border),
-              ),
-              child: const Center(
-                child: Icon(
-                  LucideIcons.trendingUp,
-                  size: 15,
-                  color: _SearchStyle.trendingRed,
-                ),
-              ),
-            ),
-            const SizedBox(width: 8),
-            const Expanded(
-              child: Text(
-                'Trending on campus',
-                style: TextStyle(
-                  color: _SearchStyle.navy,
-                  fontSize: 15,
-                  fontWeight: FontWeight.w700,
-                ),
-              ),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            for (var i = 0; i < terms.length; i++) _trendingChip(i, terms[i]),
-          ],
-        ),
       ],
     );
   }
@@ -957,11 +823,6 @@ class _SearchPageState extends State<SearchPage> {
               );
             }
             final data = snapshot.data!;
-            final trending = _trending(
-              data.products,
-              data.facilities,
-              data.services,
-            );
             final suggested = _suggestedProducts(data);
             final suggestedSection = _horizontalProductSection(
               context: context,
@@ -969,23 +830,20 @@ class _SearchPageState extends State<SearchPage> {
               products: suggested,
               sectionKey: const ValueKey('search-suggested-for-you'),
             );
-            final viewedSection = _recentlyViewedSection(context, data.products);
-            final hasTrending = trending.isNotEmpty;
+            final viewedSection = _recentlyViewedSection(
+              context,
+              data.products,
+            );
             final hasSuggested = suggestedSection is! SizedBox;
             return Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (hasTrending) ...[
-                  if (hasHistory) const SizedBox(height: 22),
-                  _trendingSection(trending),
-                ],
                 if (hasSuggested) ...[
-                  if (hasHistory || hasTrending) const SizedBox(height: 22),
+                  if (hasHistory) const SizedBox(height: 22),
                   suggestedSection,
                 ],
                 if (viewedSection is! SizedBox) ...[
-                  if (hasHistory || hasTrending || hasSuggested)
-                    const SizedBox(height: 22),
+                  if (hasHistory || hasSuggested) const SizedBox(height: 22),
                   viewedSection,
                 ],
               ],
@@ -1086,11 +944,6 @@ class _SearchPageState extends State<SearchPage> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Divider(
-                    height: 1,
-                    thickness: 1,
-                    color: _SearchStyle.border,
-                  ),
                   _groupLabel('RECENT SEARCHES'),
                   for (final historyTerm in historyMatches)
                     Material(
@@ -1178,13 +1031,15 @@ class _SearchPageState extends State<SearchPage> {
                 }
               }
               final facilityServiceMatches =
-                  <({
-                    String name,
-                    bool isFacility,
-                    Object target,
-                    String image,
-                    IconData icon,
-                  })>[];
+                  <
+                    ({
+                      String name,
+                      bool isFacility,
+                      Object target,
+                      String image,
+                      IconData icon,
+                    })
+                  >[];
               final seenFsNames = <String>{...historyLower};
               for (final row in data.facilities) {
                 if (_matchesQuery(row.name, q) &&
@@ -1220,11 +1075,6 @@ class _SearchPageState extends State<SearchPage> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   if (productMatches.isNotEmpty) ...[
-                    const Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: _SearchStyle.border,
-                    ),
                     _groupLabel('PRODUCTS'),
                     for (final row in productMatches)
                       InkWell(
@@ -1295,11 +1145,6 @@ class _SearchPageState extends State<SearchPage> {
                       ),
                   ],
                   if (categoryMatches.isNotEmpty) ...[
-                    const Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: _SearchStyle.border,
-                    ),
                     _groupLabel('CATEGORIES'),
                     for (final cat in categoryMatches)
                       InkWell(
@@ -1328,11 +1173,6 @@ class _SearchPageState extends State<SearchPage> {
                       ),
                   ],
                   if (facilityServiceMatches.isNotEmpty) ...[
-                    const Divider(
-                      height: 1,
-                      thickness: 1,
-                      color: _SearchStyle.border,
-                    ),
                     _groupLabel('FACILITIES & SERVICES'),
                     for (final entry in facilityServiceMatches)
                       InkWell(
@@ -1471,17 +1311,27 @@ class _SearchPageState extends State<SearchPage> {
         }
         final data = snapshot.data!;
         final products = data.products
-            .where((row) => _matches(
-                '${row.name} ${row.seller} ${row.category} ${row.description}'))
+            .where(
+              (row) => _matches(
+                '${row.name} ${row.seller} ${row.category} ${row.description}',
+              ),
+            )
             .toList();
         final facilities = data.facilities
-            .where((row) => _matches(
-                '${row.name} ${row.facilityTypeLabel} ${row.location}'))
+            .where(
+              (row) => _matches(
+                '${row.name} ${row.facilityTypeLabel} ${row.location}',
+              ),
+            )
             .toList();
         final services = data.services
-            .where((row) =>
-                row.active &&
-                _matches('${row.name} ${row.category} ${row.facility.description}'))
+            .where(
+              (row) =>
+                  row.active &&
+                  _matches(
+                    '${row.name} ${row.category} ${row.facility.description}',
+                  ),
+            )
             .toList();
         final total = products.length + facilities.length + services.length;
         return ListView(
@@ -1549,10 +1399,9 @@ class _SearchPageState extends State<SearchPage> {
     return Theme(
       data: theme.copyWith(
         iconTheme: const IconThemeData(color: _SearchStyle.navy),
-        textTheme: AppTypography.textTheme(theme.textTheme).apply(
-          bodyColor: _SearchStyle.navy,
-          displayColor: _SearchStyle.navy,
-        ),
+        textTheme: AppTypography.textTheme(
+          theme.textTheme,
+        ).apply(bodyColor: _SearchStyle.navy, displayColor: _SearchStyle.navy),
         colorScheme: ColorScheme.fromSeed(
           seedColor: _SearchStyle.navy,
           primary: _SearchStyle.navy,
@@ -1569,24 +1418,18 @@ class _SearchPageState extends State<SearchPage> {
           surfaceTintColor: Colors.transparent,
           elevation: 0,
           scrolledUnderElevation: 0,
-          bottom: const PreferredSize(
-            preferredSize: Size.fromHeight(1),
-            child: Divider(height: 1, thickness: 1, color: _SearchStyle.border),
-          ),
-          leadingWidth: 60,
+          leadingWidth: 52,
           leading: Padding(
-            padding: const EdgeInsets.only(left: 10),
+            padding: const EdgeInsets.only(left: 8),
             child: Center(
               child: IconButton(
                 tooltip: 'Back',
                 onPressed: () => Navigator.pop(context),
-                icon: const Icon(LucideIcons.chevronLeft, size: 22),
+                icon: const Icon(Icons.arrow_back, size: 22),
                 style: IconButton.styleFrom(
                   foregroundColor: ProductDetailsColors.navy,
-                  backgroundColor: ProductDetailsColors.headerControlSurface,
                   fixedSize: const Size(42, 42),
                   minimumSize: const Size(42, 42),
-                  shape: const CircleBorder(),
                 ),
               ),
             ),
@@ -1601,10 +1444,7 @@ class _SearchPageState extends State<SearchPage> {
               autofocus: true,
               textInputAction: TextInputAction.search,
               cursorColor: _SearchStyle.navy,
-              style: AppTypography.text(
-                color: _SearchStyle.navy,
-                fontSize: 14,
-              ),
+              style: AppTypography.text(color: _SearchStyle.navy, fontSize: 14),
               onChanged: (value) {
                 _screen.change(() => _screen._submitted = false);
                 _onTyping(value);
@@ -1613,6 +1453,8 @@ class _SearchPageState extends State<SearchPage> {
               decoration: InputDecoration(
                 filled: true,
                 fillColor: Colors.white,
+                hoverColor: Colors.transparent,
+                focusColor: Colors.transparent,
                 isDense: true,
                 hintText: 'Search products, facilities, services...',
                 hintStyle: const TextStyle(
@@ -1638,6 +1480,10 @@ class _SearchPageState extends State<SearchPage> {
                     ? IconButton(
                         tooltip: 'Clear search',
                         icon: const Icon(Icons.close_rounded),
+                        style: IconButton.styleFrom(
+                          hoverColor: Colors.transparent,
+                          highlightColor: Colors.transparent,
+                        ),
                         onPressed: _clearSearch,
                       )
                     : const Icon(Icons.search_rounded),

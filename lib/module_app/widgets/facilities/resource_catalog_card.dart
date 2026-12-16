@@ -4,7 +4,6 @@ import '../../models/facility_item.dart';
 import '../../models/service_item.dart';
 import '../../theme/app_typography.dart';
 import '../product_image.dart';
-import 'facility_status_badge.dart';
 
 /// Shared, read-only presentation for a facility or service. The caller owns
 /// navigation; this card never approves, books, pays for or favorites a resource.
@@ -16,7 +15,8 @@ class ResourceCatalogCard extends StatelessWidget {
     required this.price,
     required this.onDetails,
     this.information = '',
-    this.showFacilityStatus = false,
+    this.statusLabel = '',
+    this.statusOpen = true,
   });
 
   static const navy = Color(0xFF1A1851);
@@ -24,20 +24,26 @@ class ResourceCatalogCard extends StatelessWidget {
   static const gold = Color(0xFFFCB315);
   static const border = Color(0xFFE2E8F0);
   static const secondary = Color(0xFF475569);
+  static const ink = Color(0xFF17172A);
+  static const paleNavy = Color(0xFFEEF0F8);
 
   final FacilityItem resource;
   final String category;
   final String information;
   final String price;
   final VoidCallback onDetails;
-  final bool showFacilityStatus;
+
+  /// Card-level availability, e.g. "Open for Booking" or "Unavailable".
+  /// Empty hides the pill.
+  final String statusLabel;
+  final bool statusOpen;
 
   @override
   Widget build(BuildContext context) => Material(
     color: Colors.white,
     clipBehavior: Clip.antiAlias,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(14),
+      borderRadius: BorderRadius.circular(16),
       side: const BorderSide(color: border),
     ),
     child: InkWell(
@@ -46,7 +52,7 @@ class ResourceCatalogCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           AspectRatio(
-            aspectRatio: 4 / 3,
+            aspectRatio: 16 / 10,
             child: Stack(
               fit: StackFit.expand,
               children: [
@@ -79,75 +85,80 @@ class ResourceCatalogCard extends StatelessWidget {
             ),
           ),
           Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 10, 0),
+            padding: const EdgeInsets.fromLTRB(12, 12, 12, 0),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (showFacilityStatus) ...[
+                if (category.trim().isNotEmpty || statusLabel.isNotEmpty) ...[
                   Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
-                      Expanded(
-                        child: Text(category, style: _text(11, secondary)),
-                      ),
-                      const SizedBox(width: 8),
-                      Flexible(
-                        child: Align(
-                          alignment: Alignment.topRight,
-                          child: FacilityStatusBadge(status: resource.status),
+                      Expanded(child: Text(category, style: _text(12, ink))),
+                      if (statusLabel.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Flexible(
+                          child: Align(
+                            alignment: Alignment.centerRight,
+                            child: ResourceStatusPill(
+                              label: statusLabel,
+                              open: statusOpen,
+                            ),
+                          ),
                         ),
-                      ),
+                      ],
                     ],
                   ),
-                  const SizedBox(height: 4),
-                ] else if (category.trim().isNotEmpty) ...[
-                  Text(category, style: _text(11, secondary)),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 6),
                 ],
                 Text(
-                  resource.name,
-                  style: _text(14, navy, weight: FontWeight.w600),
+                  displayTitleCase(resource.name),
+                  style: _text(16, navy, weight: FontWeight.w600),
                 ),
                 if (information.trim().isNotEmpty) ...[
-                  const SizedBox(height: 6),
-                  Text(information, style: _text(12, secondary)),
+                  const SizedBox(height: 4),
+                  Text(
+                    information.trim(),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: _text(12, ink),
+                  ),
                 ],
               ],
             ),
           ),
           const Spacer(),
           Padding(
-            padding: const EdgeInsets.all(10),
+            padding: const EdgeInsets.all(12),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 Text(
                   price,
                   style: _text(
-                    13,
+                    15,
                     navy,
                     weight: FontWeight.w600,
                   ).copyWith(fontFamilyFallback: const [AppTypography.family]),
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 10),
                 TextButton(
                   onPressed: onDetails,
                   style: TextButton.styleFrom(
                     foregroundColor: navy,
-                    backgroundColor: navy.withValues(alpha: 0.06),
-                    minimumSize: const Size(0, 48),
+                    backgroundColor: paleNavy,
+                    minimumSize: const Size(double.infinity, 48),
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
                       vertical: 12,
                     ),
                     shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(9),
+                      borderRadius: BorderRadius.circular(10),
                     ),
                   ),
                   child: Text(
                     'View Details',
                     textAlign: TextAlign.center,
-                    style: _text(12, navy, weight: FontWeight.w500),
+                    style: _text(14, navy, weight: FontWeight.w600),
                   ),
                 ),
               ],
@@ -169,6 +180,62 @@ class ResourceCatalogCard extends StatelessWidget {
     height: 1.3,
   );
 }
+
+const _openBackground = Color(0xFFE1F5EE);
+const _openForeground = Color(0xFF085041);
+
+/// Compact availability pill shared by facility and service cards.
+class ResourceStatusPill extends StatelessWidget {
+  const ResourceStatusPill({super.key, required this.label, this.open = true});
+  final String label;
+  final bool open;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+    label: 'Status: $label',
+    excludeSemantics: true,
+    child: Container(
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+      decoration: BoxDecoration(
+        // Open = teal (same as the details badge); closed = pale navy.
+        color: open ? _openBackground : ResourceCatalogCard.paleNavy,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        label,
+        style: ResourceCatalogCard._text(
+          12,
+          open ? _openForeground : ResourceCatalogCard.ink,
+          weight: FontWeight.w600,
+        ),
+      ),
+    ),
+  );
+}
+
+/// Display-only Title Case for names stored in ALL CAPS ("FUNCTION HALL" →
+/// "Function Hall"). Mixed-case text is returned unchanged; nothing is saved.
+String displayTitleCase(String value) {
+  final hasLetters = value.toUpperCase() != value.toLowerCase();
+  if (!hasLetters || value != value.toUpperCase()) return value;
+  return value.toLowerCase().replaceAllMapped(
+    RegExp(r"(^|[\s\-/(&])([a-z])"),
+    (m) => '${m[1]}${m[2]!.toUpperCase()}',
+  );
+}
+
+/// Card pill for a facility: only "Open for Booking" is bookable.
+(String, bool) facilityCardStatus(FacilityItem facility) =>
+    facility.status == 'Open for Booking'
+    ? ('Open for Booking', true)
+    : ('Unavailable', false);
+
+/// Card pill for a service; leases take applications, others take requests.
+(String, bool) serviceCardStatus(ServiceItem service) => !service.active
+    ? ('Unavailable', false)
+    : service.kind == 'lease'
+    ? ('Open for Applications', true)
+    : ('Open for Requests', true);
 
 /// The saved location is readable over any photo. Long labels use a two-line
 /// preview; the tooltip and accessible label retain the full recorded value.
@@ -199,7 +266,7 @@ class ResourceLocationLabel extends StatelessWidget {
             const SizedBox(width: 4),
             Flexible(
               child: Text(
-                location.trim(),
+                displayTitleCase(location.trim()),
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
                 style: ResourceCatalogCard._text(11, Colors.white),
@@ -309,7 +376,54 @@ String facilityCardInformation(FacilityItem facility) {
 /// The public service catalog already supplies active prices with billing units.
 /// Only compare analysis fees sharing one unit; do not compare per-sample and
 /// per-analysis fees or infer discounts/eligibility from an account type.
-String serviceCardPrice(ServiceItem service) {
+String serviceCardPrice(ServiceItem service) =>
+    _normalizePesos(_serviceCardPrice(service));
+
+/// "₱1700.00" → "₱1,700"; "₱604.8" → "₱604.80". Matches facility card format.
+String _peso(double amount) {
+  final parts = amount.toStringAsFixed(2).split('.');
+  final whole = parts[0].replaceAllMapped(
+    RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'),
+    (match) => '${match[1]},',
+  );
+  return '₱$whole${parts[1] == '00' ? '' : '.${parts[1]}'}';
+}
+
+String _normalizePesos(String label) =>
+    label.replaceAllMapped(RegExp(r'₱\s*(\d[\d,]*(?:\.\d+)?)'), (match) {
+      final amount = double.tryParse(match[1]!.replaceAll(',', ''));
+      return amount == null || !amount.isFinite ? match[0]! : _peso(amount);
+    });
+
+/// Lease spaces publish `₱rate · method` per configured space.
+const _leaseUnits = {
+  'Per Month': 'month',
+  'Fixed Monthly Rental': 'month',
+  'Per Machine / Month': 'machine / month',
+  'Per sqm / Month': 'm² / month',
+};
+
+String _serviceCardPrice(ServiceItem service) {
+  if (service.kind == 'lease') {
+    final lease = RegExp(r'^₱\s*([\d,]+(?:\.\d+)?) · (.+)$');
+    final rates = <(double, String)>[];
+    for (final entry in service.information) {
+      if (!entry.key.endsWith(' pricing')) continue;
+      final match = lease.firstMatch(entry.value.trim());
+      final unit = match == null ? null : _leaseUnits[match[2]];
+      final amount = match == null
+          ? null
+          : double.tryParse(match[1]!.replaceAll(',', ''));
+      if (unit != null && amount != null && amount.isFinite && amount > 0) {
+        rates.add((amount, unit));
+      }
+    }
+    if (rates.isNotEmpty && rates.map((r) => r.$2).toSet().length == 1) {
+      rates.sort((a, b) => a.$1.compareTo(b.$1));
+      final varies = rates.map((r) => r.$1).toSet().length > 1;
+      return '${varies ? 'From ' : ''}${_peso(rates.first.$1)} / ${rates.first.$2}';
+    }
+  }
   final pattern = RegExp(r'^₱\s*([\d,]+(?:\.\d+)?) per (sample|analysis)$');
   final fees = <(double, String)>[];
   for (final entry in service.information) {
@@ -325,7 +439,7 @@ String serviceCardPrice(ServiceItem service) {
       fees.map((fee) => fee.$2).toSet().length == 1) {
     fees.sort((a, b) => a.$1.compareTo(b.$1));
     final varies = fees.map((fee) => fee.$1).toSet().length > 1;
-    return '${varies ? 'From ' : ''}₱${fees.first.$1.toStringAsFixed(2)} per ${fees.first.$2}';
+    return '${varies ? 'From ' : ''}${_peso(fees.first.$1)} / ${fees.first.$2}';
   }
   for (final entry in service.information) {
     if (entry.key == 'Pricing' && entry.value.trim().isNotEmpty) {

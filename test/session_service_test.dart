@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:campushub/module_app/config/api_config.dart';
 import 'package:campushub/module_app/routes/app_routes.dart';
 import 'package:campushub/module_app/screens/startup_gate.dart';
+import 'package:campushub/module_app/screens/login_screen.dart';
 import 'package:campushub/module_app/services/auth_service.dart';
 import 'package:campushub/module_app/session/session_service.dart';
 import 'package:flutter/material.dart';
@@ -214,6 +215,95 @@ void main() {
       },
     );
   }
+
+  test(
+    'remembered identifier survives logout without restoring authentication',
+    () async {
+      final session = SessionController.instance;
+      await session.saveUser(
+        user(1),
+        chatToken: 'token-1',
+        remember: true,
+        loginIdentifier: ' account-1@example.test ',
+      );
+      await session.clearUser();
+      expect(await session.rememberedLogin(), (
+        enabled: true,
+        identifier: 'account-1@example.test',
+      ));
+      expect(await session.loadUser(), isNull);
+      expect(await session.loadChatToken(), isNull);
+      expect(await session.restoreUser(), isNull);
+      expect(await session.rememberedLogin(), (
+        enabled: true,
+        identifier: 'account-1@example.test',
+      ));
+      final prefs = await SharedPreferences.getInstance();
+      expect(prefs.containsKey('campushub_logged_user'), isFalse);
+      expect(prefs.containsKey('campushub_chat_token'), isFalse);
+    },
+  );
+
+  test('remember preference follows successful login and opt-out', () async {
+    final session = SessionController.instance;
+    await save(1);
+    await save(2);
+    await session.clearUser();
+    expect((await session.rememberedLogin()).identifier, 'account-2');
+    await save(3, remember: false);
+    await session.clearUser();
+    expect(await session.rememberedLogin(), (enabled: false, identifier: ''));
+    await save(4);
+    await session.forgetRememberedLogin();
+    expect(await session.rememberedLogin(), (enabled: false, identifier: ''));
+  });
+
+  test('older remembered session migrates on explicit logout', () async {
+    SharedPreferences.setMockInitialValues({
+      'campushub_logged_user': jsonEncode(identity(1)),
+      'campushub_chat_token': 'token-1',
+      'campushub_remember_login': true,
+    });
+    await SessionService.clearUser();
+    expect(await SessionController.instance.rememberedLogin(), (
+      enabled: true,
+      identifier: 'account-1',
+    ));
+    expect(await SessionService.loadChatToken(), isNull);
+  });
+
+  testWidgets('login after logout pre-fills identifier only', (tester) async {
+    await SessionController.instance.saveUser(
+      user(1),
+      chatToken: 'token-1',
+      loginIdentifier: 'account-1@example.test',
+    );
+    await SessionService.clearUser();
+    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+    await tester.pumpAndSettle();
+    final fields = find.byType(TextFormField);
+    expect(
+      tester.widget<TextFormField>(fields.first).controller!.text,
+      'account-1@example.test',
+    );
+    expect(tester.widget<TextFormField>(fields.last).controller!.text, isEmpty);
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isTrue);
+    await tester.ensureVisible(find.byType(Checkbox));
+    await tester.tap(find.byType(Checkbox));
+    await tester.pumpAndSettle();
+    expect(await SessionController.instance.rememberedLogin(), (
+      enabled: false,
+      identifier: '',
+    ));
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpWidget(const MaterialApp(home: LoginScreen()));
+    await tester.pumpAndSettle();
+    expect(
+      tester.widget<TextFormField>(fields.first).controller!.text,
+      isEmpty,
+    );
+    expect(tester.widget<Checkbox>(find.byType(Checkbox)).value, isFalse);
+  });
 
   test('logout wins over an in-flight startup response', () async {
     await save(1);

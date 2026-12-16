@@ -32,6 +32,7 @@ class ProductTestPicker extends ImagePickerPlatform {
   int singleCalls = 0;
   Object? failure;
   Object? singleFailure;
+  final sources = <ImageSource>[];
   final singleWidths = <double?>[];
   final limits = <int?>[];
   @override
@@ -40,9 +41,13 @@ class ProductTestPicker extends ImagePickerPlatform {
     ImagePickerOptions options = const ImagePickerOptions(),
   }) async {
     singleCalls++;
+    sources.add(source);
     final error = singleFailure;
     if (error != null) throw error;
-    expect(source, ImageSource.gallery);
+    expect(
+      source == ImageSource.gallery || source == ImageSource.camera,
+      isTrue,
+    );
     expect(options.maxWidth == 1280 || options.maxWidth == 800, isTrue);
     if (options.maxWidth == 800) {
       expect(options.maxHeight, 800);
@@ -96,17 +101,18 @@ void main() {
   bool? result;
   String? confirmationDestination;
 
-  String successResponse({int? batches}) => jsonEncode({
-    'product': {
-      'id': 71,
-      'name': 'Confirmed server product',
-      'price': '35.75',
-      'category': 'Snacks',
-      'approval_status': 'pending',
-      'images': ['data:image/png;base64,${base64Encode(png)}'],
-    },
-    'initial_batches_saved': ?batches,
-  });
+  String successResponse({int? batches, String status = 'pending'}) =>
+      jsonEncode({
+        'product': {
+          'id': 71,
+          'name': 'Confirmed server product',
+          'price': '35.75',
+          'category': 'Snacks',
+          'approval_status': status,
+          'images': ['data:image/png;base64,${base64Encode(png)}'],
+        },
+        'initial_batches_saved': ?batches,
+      });
 
   setUpAll(() async {
     // Browser photo checks do not need native screenshot font registration.
@@ -241,14 +247,21 @@ void main() {
     if (key == 'add-product-image' ||
         key.startsWith('replace-product-image-')) {
       // First-frame decoding uses the engine outside the fake test clock.
-      await tester.runAsync(() async {
-        await tester.tap(target);
-        for (var i = 0; i < 250; i++) {
-          await tester.pump();
-          if (find.text('Opening photos…').evaluate().isEmpty) break;
-          await Future<void>.delayed(const Duration(milliseconds: 20));
-        }
-      });
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+      final galleryOption = find.byKey(
+        const ValueKey('product-photo-source-gallery'),
+      );
+      if (galleryOption.evaluate().isNotEmpty) {
+        await tester.runAsync(() async {
+          await tester.tap(galleryOption);
+          for (var i = 0; i < 250; i++) {
+            await tester.pump();
+            if (find.text('Opening photos…').evaluate().isEmpty) break;
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        });
+      }
       expect(find.text('Opening photos…'), findsNothing);
     } else {
       await tester.tap(target);
@@ -284,7 +297,7 @@ void main() {
     }
     await tapKey(tester, 'continue-product');
     // Legacy simple-product workflows intentionally skip the optional step.
-    if (skipOptions && find.text('Options (optional)').evaluate().isNotEmpty) {
+    if (skipOptions && find.text('Options (Optional)').evaluate().isNotEmpty) {
       await tapKey(tester, 'continue-product');
     }
   }
@@ -292,7 +305,7 @@ void main() {
   Future<void> back(WidgetTester tester) async {
     await tester.tap(find.byType(BackButton));
     await tester.pumpAndSettle();
-    if (find.text('Options (optional)').evaluate().isNotEmpty) {
+    if (find.text('Options (Optional)').evaluate().isNotEmpty) {
       await tester.tap(find.byType(BackButton));
       await tester.pumpAndSettle();
     }
@@ -334,26 +347,25 @@ void main() {
         find.descendant(of: item, matching: find.text(stepLabels[i])),
         findsOneWidget,
       );
-      final done = i < step - 1;
-      expect(
-        find.descendant(of: item, matching: find.byIcon(Icons.check)),
-        done ? findsOneWidget : findsNothing,
-      );
       expect(
         find.descendant(of: item, matching: find.text('${i + 1}')),
-        done ? findsNothing : findsOneWidget,
+        findsOneWidget,
       );
+      final number = tester.widget<Text>(
+        find.descendant(of: item, matching: find.text('${i + 1}')),
+      );
+      if (i < step) expect(number.style?.color, Colors.white);
     }
     expect(
-      find.text('Product details'),
+      find.text('Product Details'),
       step == 1 ? findsOneWidget : findsNothing,
     );
     expect(
-      find.text('Price & stock'),
-      step == 2 || step == 5 ? findsOneWidget : findsNothing,
+      find.text('Price & Stock'),
+      findsNWidgets(step == 2 || step == 5 ? 2 : 1),
     );
     expect(
-      find.text('Product photos'),
+      find.text('Product Photos'),
       step == 4 || step == 5 ? findsOneWidget : findsNothing,
     );
     expect(find.text('Review'), findsNWidgets(step == 5 ? 2 : 1));
@@ -592,8 +604,8 @@ void main() {
           );
           await next(tester);
           await next(tester);
-          expect(find.text('Stock method'), findsOneWidget);
-          expect(find.text('Simple stock'), findsOneWidget);
+          expect(find.text('Stock Method'), findsOneWidget);
+          expect(find.text('Standard Stock'), findsOneWidget);
           expect(find.text('20 units'), findsOneWidget);
           await submit(tester);
           expect(posted?['inventory_method'], 'simple');
@@ -614,6 +626,7 @@ void main() {
 
   for (final (width, height, scale) in [
     (390.0, 844.0, 1.0),
+    (375.0, 812.0, 1.0),
     (280.0, 844.0, 2.0),
     (320.0, 844.0, 1.3),
     (640.0, 900.0, 1.0),
@@ -627,6 +640,26 @@ void main() {
           () async {
             await open(tester, width: width, height: height, scale: scale);
             expectStep(tester, 1);
+            expect(
+              tester.widget<AppBar>(find.byType(AppBar)).centerTitle,
+              isFalse,
+            );
+            final name = find.byKey(const ValueKey('product-name'));
+            final nameField = tester.widget<TextField>(
+              find.descendant(of: name, matching: find.byType(TextField)),
+            );
+            expect(nameField.maxLength, 150);
+            expect(nameField.decoration!.counterText, '');
+            expect(nameField.decoration!.hintText, 'Enter product name');
+            expect(nameField.style!.fontFamily, 'Inter');
+            final selectionTheme = Theme.of(
+              tester.element(
+                find.descendant(of: name, matching: find.byType(TextField)),
+              ),
+            ).textSelectionTheme;
+            expect(selectionTheme.cursorColor, ProductFormStyle.navy);
+            expect(selectionTheme.selectionHandleColor, ProductFormStyle.navy);
+            expect(find.text('Continue'), findsOneWidget);
             expect(
               find.byWidgetPredicate(
                 (widget) =>
@@ -664,7 +697,7 @@ void main() {
             expect(
               find.descendant(
                 of: find.byKey(const ValueKey('product-step-0')),
-                matching: find.byIcon(Icons.check),
+                matching: find.text('1'),
               ),
               findsOneWidget,
             );
@@ -1212,6 +1245,66 @@ void main() {
     );
   }
 
+  for (final (width, height, scale) in [
+    (280.0, 844.0, 2.0),
+    (320.0, 844.0, 1.3),
+    (375.0, 812.0, 1.0),
+    (390.0, 844.0, 1.0),
+    (640.0, 900.0, 1.0),
+    (844.0, 390.0, 1.0),
+  ]) {
+    testWidgets(
+      'photo source sheet responsive and cancel $width/$height/$scale',
+      (tester) async {
+        await http.runWithClient(() async {
+          await open(tester, width: width, height: height, scale: scale);
+          await information(tester);
+          await inventory(tester);
+          final upload = find.byKey(const ValueKey('add-product-image'));
+          await tester.ensureVisible(upload);
+          await tester.pumpAndSettle();
+          await tester.tap(upload);
+          await tester.pumpAndSettle();
+          final sheet = find.byKey(
+            const ValueKey('product-photo-source-sheet'),
+          );
+          final title = find.byKey(
+            const ValueKey('product-photo-source-title'),
+          );
+          final close = find.byKey(
+            const ValueKey('product-photo-source-close'),
+          );
+          expect(sheet, findsOneWidget);
+          expect(
+            ModalRoute.of(tester.element(sheet))!.barrierColor,
+            Colors.black45,
+          );
+          expect(title, findsOneWidget);
+          expect(find.text('Use your device camera'), findsOneWidget);
+          expect(find.text('Select existing photos'), findsOneWidget);
+          expect(tester.getRect(sheet).left, greaterThanOrEqualTo(0));
+          expect(tester.getRect(sheet).right, lessThanOrEqualTo(width));
+          for (final key in [
+            'product-photo-source-camera',
+            'product-photo-source-gallery',
+          ]) {
+            final tile = find.byKey(ValueKey(key));
+            expect(tester.getSize(tile).height, greaterThanOrEqualTo(48));
+            await tester.ensureVisible(tile);
+            await tester.pumpAndSettle();
+          }
+          await tester.ensureVisible(close);
+          await tester.pumpAndSettle();
+          await tester.tap(close);
+          await tester.pumpAndSettle();
+          expect(sheet, findsNothing);
+          expect(find.text('0 of 6'), findsOneWidget);
+          expect(tester.takeException(), isNull);
+        }, () => MockClient((_) async => status()));
+      },
+    );
+  }
+
   for (final (width, scale) in [(390.0, 1.0), (280.0, 2.0)]) {
     testWidgets(
       'photo upload area opens gallery from its edges without empty placeholders at $width/$scale',
@@ -1244,9 +1337,10 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.text('Tap to choose photos from your gallery.'),
+            find.text('Take a photo or choose from your gallery.'),
             findsOneWidget,
           );
+          expect(find.text('Add Product Photos'), findsOneWidget);
           expect(
             find.text(
               'JPEG, PNG, WebP, GIF \u2022 Max 6 photos \u2022 5 MB each',
@@ -1291,7 +1385,7 @@ void main() {
           for (var i = 0; i < 6; i++) {
             expect(find.byKey(ValueKey('product-image-slot-$i')), findsNothing);
           }
-          final heading = tester.getRect(find.text('Product photos'));
+          final heading = tester.getRect(find.text('Product Photos'));
           final count = tester.getRect(counter);
           expect(count.center.dy, closeTo(heading.center.dy, .1));
           expect(count.right, closeTo(width - 16, .1));
@@ -1307,6 +1401,10 @@ void main() {
                   : Offset(area.left + 20, area.top + 20),
             );
             await tester.pumpAndSettle();
+            await tester.tap(
+              find.byKey(const ValueKey('product-photo-source-gallery')),
+            );
+            await tester.pumpAndSettle();
             expect(picker.limits.length, previous + 1);
             expect(picker.limits.last, 6);
             expect(
@@ -1320,24 +1418,20 @@ void main() {
           );
           await tapKey(tester, 'add-product-image');
           expect(find.text('3 of 6'), findsOneWidget);
-          final photoCard = find.byKey(const ValueKey('uploaded-photos-card'));
           expect(
-            find.descendant(of: photoCard, matching: find.text('Your photos')),
+            find.byKey(const ValueKey('uploaded-photos-card')),
+            findsNothing,
+          );
+          expect(find.text('Your photos'), findsNothing);
+          expect(
+            find.text('Tap a photo to set it as cover or replace it.'),
             findsOneWidget,
           );
           expect(
-            find.descendant(
-              of: photoCard,
-              matching: find.text(
-                'Tap a photo to set it as cover or replace it.',
-              ),
-            ),
-            findsOneWidget,
+            find.byKey(const ValueKey('product-upload-arrow')),
+            findsNothing,
           );
-          final card = tester.widget<Container>(photoCard);
-          final decoration = card.decoration! as BoxDecoration;
-          expect(decoration.color, Colors.white);
-          expect(decoration.border, Border.all(color: ProductFormStyle.border));
+          expect(find.text('Add Photos'), findsOneWidget);
           expect(find.text('Remove'), findsNothing);
           for (var i = 0; i < 3; i++) {
             final remove = find.byKey(ValueKey('remove-product-image-$i'));
@@ -1370,7 +1464,9 @@ void main() {
                 .ignoring,
             isTrue,
           );
-          await tester.ensureVisible(photoCard);
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('product-image-grid')),
+          );
           await tester.pumpAndSettle();
           await capture(tester, 'product-images-three-${width.toInt()}');
           await tapKey(tester, 'product-image-preview-0');
@@ -1414,18 +1510,8 @@ void main() {
           ];
           await tapKey(tester, 'add-product-image');
           expect(find.text('6 of 6'), findsOneWidget);
-          expect(find.text("You've added 6 photos"), findsOneWidget);
-          expect(find.text('Add product photos'), findsNothing);
-          final disabledUpload = tester.widget<OutlinedButton>(
-            find.byKey(const ValueKey('add-product-image')),
-          );
-          expect(disabledUpload.onPressed, isNull);
-          expect(
-            disabledUpload.style?.backgroundColor?.resolve({
-              WidgetState.disabled,
-            }),
-            Colors.white,
-          );
+          expect(find.text('Add Product Photos'), findsNothing);
+          expect(find.byKey(const ValueKey('add-product-image')), findsNothing);
           await tapKey(tester, 'product-image-preview-2');
           await tapKey(tester, 'primary-product-image-2');
           await capture(tester, 'six-photo-step-3');
@@ -1438,9 +1524,9 @@ void main() {
             expect(
               find.descendant(
                 of: find.byKey(ValueKey('review-photo-card-$i')),
-                matching: find.text(i == 0 ? 'Cover' : 'Photo ${i + 1}'),
+                matching: find.text('Cover'),
               ),
-              findsOneWidget,
+              i == 0 ? findsOneWidget : findsNothing,
             );
           }
           expect(find.text('Cover'), findsOneWidget);
@@ -1493,7 +1579,7 @@ void main() {
               ),
             );
             expect(price.decoration!.prefixText, '₱ ');
-            expect(price.decoration!.prefixStyle!.fontWeight, FontWeight.w700);
+            expect(price.decoration!.prefixStyle!.fontWeight, FontWeight.w400);
             await inventory(tester);
             final nextButton = find.byKey(const ValueKey('continue-product'));
             expect(
@@ -1536,7 +1622,7 @@ void main() {
               find.byKey(const ValueKey('product-image-error')),
               findsNothing,
             );
-            expect(find.text('Your photos'), findsOneWidget);
+            expect(find.text('Your photos'), findsNothing);
             expect(
               find.byKey(const ValueKey('product-cover-0')),
               findsOneWidget,
@@ -2270,6 +2356,12 @@ void main() {
           );
           await field(tester, 'product-tags', 'local, homemade,');
           expect(find.byType(InputChip), findsNWidgets(2));
+          final firstChip = find.byKey(const ValueKey('product-tag-homemade'));
+          final tagEditor = find.byKey(const ValueKey('product-tags'));
+          expect(
+            tester.getCenter(firstChip).dy,
+            closeTo(tester.getCenter(tagEditor).dy, 2),
+          );
           final bounds = tester.getRect(
             find.byKey(const ValueKey('product-tags-container')),
           );
@@ -2374,25 +2466,29 @@ void main() {
         expect(find.byType(ProductTagsHelp), findsNothing);
         expect(find.byKey(const ValueKey('product-tags-info')), findsNothing);
         expect(
-          find.text('Helps buyers find your product in search.'),
+          find.text(
+            'Press Enter or comma to add tags. Tags help buyers find your product.',
+          ),
           findsOneWidget,
         );
-        expect(find.text('e.g. Iced Chocolate'), findsOneWidget);
+        expect(find.text('Enter product name'), findsOneWidget);
         expect(
-          find.text('What it is, size, and anything buyers should know'),
+          find.text('Describe your product, including relevant details'),
           findsOneWidget,
         );
         final helper = tester.widget<Text>(
-          find.text('Helps buyers find your product in search.'),
+          find.text(
+            'Press Enter or comma to add tags. Tags help buyers find your product.',
+          ),
         );
-        expect(helper.style?.color, const Color(0xFF17172A));
+        expect(helper.style?.color, const Color(0xFF515568));
         final nameField = tester.widget<TextField>(
           find.descendant(
             of: find.byKey(const ValueKey('product-name')),
             matching: find.byType(TextField),
           ),
         );
-        expect(nameField.decoration?.hintStyle?.color, const Color(0xFF5A5B6E));
+        expect(nameField.decoration?.hintStyle?.color, const Color(0xFF515568));
         expect(ProductFormStyle.navy, const Color(0xFF1A1851));
 
         await information(tester);
@@ -2665,12 +2761,24 @@ void main() {
     );
   }
 
-  for (final (width, scale) in [(390.0, 1.0), (280.0, 2.0)]) {
+  for (final (width, scale) in [
+    (280.0, 2.0),
+    (320.0, 1.3),
+    (375.0, 1.0),
+    (390.0, 1.0),
+    (640.0, 1.0),
+    (844.0, 1.0),
+  ]) {
     testWidgets(
       'review sections edit existing steps and preserve all drafts at $width/$scale',
       (tester) async {
         await http.runWithClient(() async {
-          await open(tester, width: width, scale: scale);
+          await open(
+            tester,
+            width: width,
+            height: width == 844 ? 390 : 844,
+            scale: scale,
+          );
           await information(tester, selected: 'Snacks');
           await field(tester, 'product-price', '30');
           await field(tester, 'product-quantity', '5');
@@ -2687,6 +2795,22 @@ void main() {
           await next(tester);
           expectStep(tester, 5);
           expect(find.byType(TextFormField), findsNothing);
+          for (var step = 0; step < 4; step++) {
+            final edit = find.byKey(ValueKey('review-edit-$step'));
+            expect(
+              find.descendant(
+                of: edit,
+                matching: find.byIcon(LucideIcons.chevronRight),
+              ),
+              findsOneWidget,
+            );
+            expect(tester.getSize(edit).height, greaterThanOrEqualTo(48));
+          }
+          final agreement = tester.widget<Checkbox>(
+            find.byKey(const ValueKey('review-agree-checkbox')),
+          );
+          expect(agreement.shape, const CircleBorder());
+
           expect(find.text('₱30.00'), findsOneWidget);
           expect(find.text('5 units'), findsOneWidget);
           expect(
@@ -2712,15 +2836,13 @@ void main() {
             of: coverCard,
             matching: find.text('Cover'),
           );
-          expect(
-            tester.getRect(coverLabel).top,
-            greaterThanOrEqualTo(
-              tester
-                  .getRect(find.byKey(const ValueKey('review-product-image-0')))
-                  .bottom,
-            ),
+          final imageRect = tester.getRect(
+            find.byKey(const ValueKey('review-product-image-0')),
           );
-          expect(find.text('Photo 2'), findsOneWidget);
+          final labelRect = tester.getRect(coverLabel);
+          expect(labelRect.top, greaterThanOrEqualTo(imageRect.top));
+          expect(labelRect.bottom, lessThanOrEqualTo(imageRect.bottom));
+          expect(find.text('Photo 2'), findsNothing);
           expect(
             find.descendant(of: coverCard, matching: find.byIcon(Icons.check)),
             findsNothing,
@@ -2733,7 +2855,7 @@ void main() {
             findsNothing,
           );
           const approvalMessage =
-              "An administrator reviews your product before it appears in the marketplace. You'll be notified once it's reviewed.";
+              "Your product will be published after successful validation. Marketplace rules still apply.";
           expect(find.text(approvalMessage), findsOneWidget);
           expect(find.textContaining('Marketplace Admin'), findsNothing);
           final approval = find.byKey(
@@ -2746,7 +2868,7 @@ void main() {
           );
           expect(
             approvalText.top,
-            greaterThan(tester.getRect(find.text('Product Approval')).bottom),
+            greaterThan(tester.getRect(find.text('Product Publishing')).bottom),
           );
           await capture(tester, 'review-top-${width.toInt()}');
           await tester.ensureVisible(
@@ -2986,16 +3108,16 @@ void main() {
               ),
             );
             expect(inner.maxLength, 180);
-            expect(inner.decoration!.hintText, 'e.g. CITC Building Lobby');
+            expect(inner.decoration!.hintText, 'Enter pickup location');
             expect(find.text('Pickup Spot *'), findsOneWidget);
             expect(
               find.text(
-                'Where buyers pick up this item. Your usual spot is filled in.',
+                'Your default pickup location is filled in. You can change it for this product.',
               ),
               findsOneWidget,
             );
             await review(tester);
-            expect(find.text('Pickup spot'), findsOneWidget);
+            expect(find.text('Pickup Spot'), findsOneWidget);
             expect(find.text('CITC Building Lobby'), findsOneWidget);
             expect(find.text('Pickup'), findsNothing);
             expect(
@@ -3029,7 +3151,7 @@ void main() {
             await open(tester);
             await field(tester, 'product-pickup-spot', 'Main Canteen');
             await review(tester);
-            expect(find.text('Pickup spot'), findsOneWidget);
+            expect(find.text('Pickup Spot'), findsOneWidget);
             expect(find.text('Main Canteen'), findsOneWidget);
             await submit(tester);
             expect(posts, ['/api/seller/products/submit/']);
@@ -3059,7 +3181,7 @@ void main() {
             expect(input.controller!.text, isEmpty);
             expect(
               find.text(
-                'Where buyers pick up this item. Saved as your default.',
+                'Buyers will collect orders here. This location will be saved as your default.',
               ),
               findsOneWidget,
             );
@@ -3080,7 +3202,7 @@ void main() {
             await inventory(tester);
             await next(tester);
             expectStep(tester, 5);
-            expect(find.text('Pickup spot'), findsOneWidget);
+            expect(find.text('Pickup Spot'), findsOneWidget);
             expect(find.text('CITC Lobby'), findsOneWidget);
             await submit(tester);
             expect(
@@ -3251,8 +3373,8 @@ void main() {
             await next(tester, skipOptions: false);
             await next(tester);
             expectStep(tester, 5);
-            expect(find.text('Starting price'), findsOneWidget);
-            expect(find.text('Buyers see'), findsNothing);
+            expect(find.text('Starting Price'), findsOneWidget);
+            expect(find.text('Buyers See'), findsNothing);
             expect(find.text('from ₱235.00'), findsNothing);
             await submit(tester);
             expect(payload!['price'], '235.00');
@@ -3434,7 +3556,7 @@ void main() {
           await tester.pumpAndSettle();
           await tapKey(tester, 'option-sheet-0-photo-remove');
           await tapKey(tester, 'option-sheet-cancel');
-          expect(find.text('Discard changes to "Size"?'), findsOneWidget);
+          expect(find.text('Discard Changes?'), findsOneWidget);
           await tester.tap(find.text('Discard'));
           await tester.pumpAndSettle();
           expect(find.byType(OptionImageThumb), findsOneWidget);
@@ -3457,7 +3579,7 @@ void main() {
           await tester.pumpAndSettle();
           expect(note, findsOneWidget);
           expect(
-            find.descendant(of: note, matching: find.text('Option photos (2)')),
+            find.descendant(of: note, matching: find.text('Option Photos (2)')),
             findsOneWidget,
           );
           expect(
@@ -3477,9 +3599,7 @@ void main() {
             findsNWidgets(2),
           );
           expect(
-            find.text(
-              'Shown after your product photos. Not counted in the 6-photo limit.',
-            ),
+            find.text('Option photos are separate from your product gallery.'),
             findsOneWidget,
           );
           expect(find.text('0 of 6'), findsOneWidget);
@@ -3593,7 +3713,7 @@ void main() {
           await field(tester, 'product-quantity', '9');
           await next(tester, skipOptions: false);
           expectStep(tester, 3);
-          expect(find.text('Options (optional)'), findsOneWidget);
+          expect(find.text('Options (Optional)'), findsOneWidget);
           await tapKey(tester, 'add-variant-group');
           await tapKey(tester, 'option-sheet-save');
           expect(find.text('Enter a group name'), findsOneWidget);
@@ -3612,7 +3732,7 @@ void main() {
           expect(
             find.descendant(
               of: find.byKey(const ValueKey('continue-product')),
-              matching: find.text('Next'),
+              matching: find.text('Continue'),
             ),
             findsOneWidget,
           );
@@ -3621,7 +3741,7 @@ void main() {
           await tester.pumpAndSettle();
           expectStep(tester, 2);
           expect(
-            find.text('Stock is set per option in Options.'),
+            find.text('Stock is managed individually for each variant.'),
             findsOneWidget,
           );
           expect(find.byKey(const ValueKey('product-quantity')), findsNothing);
@@ -3634,8 +3754,8 @@ void main() {
           expectStep(tester, 4);
           await next(tester);
           expectStep(tester, 5);
-          expect(find.text('Starting price'), findsOneWidget);
-          expect(find.text('Buyers see'), findsNothing);
+          expect(find.text('Starting Price'), findsOneWidget);
+          expect(find.text('Buyers See'), findsNothing);
           expect(find.byType(OptionListRows), findsOneWidget);
           expect(find.text('Size'), findsOneWidget);
           expect(find.text('S'), findsOneWidget);
@@ -3646,7 +3766,11 @@ void main() {
           expect(find.text('5 left'), findsOneWidget);
           expect(find.text('8 left'), findsOneWidget);
           expect(find.text('4 left'), findsOneWidget);
-          expect(find.text('Required · 17 in stock'), findsOneWidget);
+          expect(find.text('Required'), findsOneWidget);
+          expect(find.text('17 units in stock'), findsOneWidget);
+          expect(find.text('Variant · Choose 1'), findsOneWidget);
+          expect(find.text('Variant Stock'), findsOneWidget);
+          expect(find.text('Total Variant Stock'), findsOneWidget);
           expect(find.text('17 units'), findsOneWidget);
           await tapKey(tester, 'review-edit-2');
           expectStep(tester, 3);
@@ -3663,7 +3787,7 @@ void main() {
           );
           await field(tester, 'option-sheet-0-price', '260.00');
           await tapKey(tester, 'option-sheet-cancel');
-          expect(find.text('Discard changes to "Size"?'), findsOneWidget);
+          expect(find.text('Discard Changes?'), findsOneWidget);
           await tester.tap(find.text('Discard'));
           await tester.pumpAndSettle();
           expect(find.text('S'), findsOneWidget);
@@ -3729,18 +3853,19 @@ void main() {
         await next(tester, skipOptions: false);
         await next(tester);
         expectStep(tester, 5);
-        expect(find.text('Selling price'), findsOneWidget);
-        expect(find.text('Buyers see'), findsNothing);
+        expect(find.text('Selling Price'), findsOneWidget);
+        expect(find.text('Buyers See'), findsNothing);
         expect(find.byType(OptionListRows), findsOneWidget);
         expect(find.text('Add-ons'), findsOneWidget);
         expect(find.text('Extra rice'), findsOneWidget);
         expect(find.text('+\u20b115'), findsOneWidget);
         expect(find.text('Egg'), findsOneWidget);
         expect(find.text('+\u20b112'), findsOneWidget);
-        expect(
-          find.text('Optional · up to 2 · stock not tracked'),
-          findsOneWidget,
-        );
+        expect(find.text('Optional'), findsOneWidget);
+        expect(find.text('Stock not tracked'), findsOneWidget);
+        expect(find.text('Add-ons · Up to 2'), findsOneWidget);
+        expect(find.text('Standard Stock'), findsOneWidget);
+        expect(find.text('Available Stock'), findsOneWidget);
         await submit(tester);
         expect(payload!['stock'], 9);
         final group = (payload!['customization_options'] as List).single;
@@ -3760,6 +3885,122 @@ void main() {
     );
   });
 
+  for (final (width, height, scale) in [
+    (280.0, 844.0, 2.0),
+    (320.0, 844.0, 1.3),
+    (375.0, 812.0, 1.0),
+    (390.0, 844.0, 1.0),
+    (640.0, 900.0, 1.0),
+    (844.0, 390.0, 1.0),
+  ]) {
+    testWidgets('stock summary and restoration $width/$height/$scale', (
+      tester,
+    ) async {
+      await http.runWithClient(() async {
+        await open(tester, width: width, height: height, scale: scale);
+        await information(tester);
+        await field(tester, 'product-price', '25.50');
+        await field(tester, 'product-quantity', '9');
+        await next(tester, skipOptions: false);
+        await tapKey(tester, 'add-addon-group');
+        await field(tester, 'option-sheet-name', 'Extras');
+        await field(tester, 'option-sheet-0-name', 'Gift wrap');
+        await field(tester, 'option-sheet-0-price', '5');
+        await tapKey(tester, 'option-sheet-save');
+        await back(tester);
+        expect(find.byKey(const ValueKey('product-quantity')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('variant-stock-summary')),
+          findsNothing,
+        );
+        await next(tester, skipOptions: false);
+        await tapKey(tester, 'add-variant-group');
+        await field(tester, 'option-sheet-name', 'Size');
+        await field(tester, 'option-sheet-0-name', 'Regular');
+        await field(tester, 'option-sheet-0-stock', '7');
+        await tapKey(tester, 'option-sheet-save');
+        await back(tester);
+        expect(find.byKey(const ValueKey('product-quantity')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('product-inventory-method')),
+          findsNothing,
+        );
+        final summary = find.byKey(const ValueKey('variant-stock-summary'));
+        expect(
+          find.descendant(of: summary, matching: find.text('7 units')),
+          findsOneWidget,
+        );
+        final total = find.descendant(
+          of: summary,
+          matching: find.text('7 units'),
+        );
+        final title = find.descendant(
+          of: summary,
+          matching: find.text('Total Variant Stock'),
+        );
+        final edit = find.byKey(const ValueKey('edit-variant-stock'));
+        final editLabel = find.descendant(
+          of: edit,
+          matching: find.text('Edit Options'),
+        );
+        expect(
+          tester.getRect(total).right,
+          closeTo(tester.getRect(summary).right - 12, 1),
+        );
+        expect(
+          tester.getRect(editLabel).left,
+          closeTo(tester.getRect(title).left, 1),
+        );
+        expect(tester.getSize(edit).height, greaterThanOrEqualTo(48));
+        expect(
+          find.descendant(
+            of: edit,
+            matching: find.byIcon(LucideIcons.chevronRight),
+          ),
+          findsOneWidget,
+        );
+        expect(
+          find.descendant(
+            of: summary,
+            matching: find.text(
+              'Stock is managed individually for each variant.',
+            ),
+          ),
+          findsOneWidget,
+        );
+        await tapKey(tester, 'edit-variant-stock');
+        expectStep(tester, 3);
+        final size = find.text('Size');
+        await tester.ensureVisible(size);
+        await tester.tap(size);
+        await tester.pumpAndSettle();
+        final delete = find.byKey(const ValueKey('option-sheet-delete'));
+        if (delete.evaluate().isEmpty) {
+          final scroll = find
+              .descendant(
+                of: find.byType(ListView),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(delete, 100, scrollable: scroll);
+        }
+        await tapKey(tester, 'option-sheet-delete');
+        await tester.tap(find.text('Delete'));
+        await tester.pumpAndSettle();
+        await back(tester);
+        expect(
+          find.byKey(const ValueKey('variant-stock-summary')),
+          findsNothing,
+        );
+        final quantity = tester.widget<TextFormField>(
+          find.byKey(const ValueKey('product-quantity')),
+        );
+        expect(quantity.controller!.text, '9');
+        expect(tester.takeException(), isNull);
+      }, () => MockClient((_) async => status()));
+    });
+  }
+
   testWidgets(
     'adding variants disables restock tracking without discarding batches',
     (tester) async {
@@ -3778,7 +4019,7 @@ void main() {
         await tapKey(tester, 'option-sheet-save');
         await tapKey(tester, 'product-step-1');
         expect(
-          find.text('Stock is set per option in Options.'),
+          find.text('Stock is managed individually for each variant.'),
           findsOneWidget,
         );
         expect(
@@ -3865,7 +4106,8 @@ void main() {
         await next(tester, skipOptions: false);
         await next(tester);
         expectStep(tester, 5);
-        expect(find.byKey(const ValueKey('review-edit-2')), findsNothing);
+        expect(find.byKey(const ValueKey('review-edit-2')), findsOneWidget);
+        expect(find.text('No variants or add-ons'), findsOneWidget);
         await tapKey(tester, 'product-step-0');
         await tester.tap(find.byType(BackButton));
         await tester.pumpAndSettle();
@@ -3875,7 +4117,7 @@ void main() {
   );
 
   testWidgets(
-    'Step 4 option-photos-note shows Option photos (3), 44px named thumbnails on white, and concise help without plus signs',
+    'Step 4 option-photos-note shows Option Photos (3), 68px thumbnails and reuses distinct images',
     (tester) async {
       await http.runWithClient(() async {
         await open(tester, width: 390);
@@ -3926,7 +4168,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(note, findsOneWidget);
         expect(
-          find.descendant(of: note, matching: find.text('Option photos (3)')),
+          find.descendant(of: note, matching: find.text('Option Photos (3)')),
           findsOneWidget,
         );
         expect(
@@ -3937,7 +4179,7 @@ void main() {
           find.descendant(
             of: note,
             matching: find.text(
-              'Shown after your product photos. Not counted in the 6-photo limit.',
+              'Option photos are separate from your product gallery.',
             ),
           ),
           findsOneWidget,
@@ -3948,7 +4190,7 @@ void main() {
         );
         expect(thumbs, findsNWidgets(3));
         for (var i = 0; i < 3; i++) {
-          expect(tester.getSize(thumbs.at(i)), const Size(44, 44));
+          expect(tester.getSize(thumbs.at(i)), const Size(68, 68));
         }
         for (final label in ['Small', 'Medium', 'Large']) {
           expect(
@@ -3956,93 +4198,195 @@ void main() {
             findsOneWidget,
           );
         }
+        final edit = find.byKey(const ValueKey('edit-option-photos'));
+        expect(
+          find.descendant(
+            of: edit,
+            matching: find.byIcon(LucideIcons.chevronRight),
+          ),
+          findsOneWidget,
+        );
+        expect(tester.getSize(edit).height, greaterThanOrEqualTo(48));
+        expect(
+          tester.getRect(edit).top,
+          closeTo(tester.getRect(note).top + 1, 0.1),
+          reason: 'Only the card border sits above the Option Photos row.',
+        );
+        final heading = find.descendant(
+          of: note,
+          matching: find.text('Option Photos (3)'),
+        );
+        final chevron = find.descendant(
+          of: edit,
+          matching: find.byIcon(LucideIcons.chevronRight),
+        );
+        final label = find.descendant(
+          of: edit,
+          matching: find.text('Edit Options'),
+        );
+        final labelStyle = DefaultTextStyle.of(tester.element(label)).style;
+        expect(labelStyle.fontSize, 14);
+        expect(labelStyle.fontWeight, FontWeight.w500);
+        expect(labelStyle.fontFamily, 'Inter');
+        expect(
+          tester.getRect(chevron).right,
+          closeTo(tester.getRect(note).right - 13, 1),
+        );
+        expect(
+          tester.getRect(thumbs.first).left,
+          closeTo(tester.getRect(heading).left, 2),
+        );
+        expect(
+          tester.getCenter(heading).dy,
+          closeTo(tester.getCenter(label).dy, 2),
+        );
+        await tapKey(tester, 'use-option-photos');
+        // The three sample option photos have identical image bytes.
+        expect(
+          find.byKey(const ValueKey('reuse-option-photo-0')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('reuse-option-photo-1')),
+          findsNothing,
+        );
+        await tapKey(tester, 'reuse-option-photo-0');
+        await tapKey(tester, 'reuse-option-photos-confirm');
+        expect(find.text('1 of 6'), findsOneWidget);
+        expect(find.byKey(const ValueKey('product-cover-0')), findsOneWidget);
+        expect(find.byKey(const ValueKey('use-option-photos')), findsNothing);
+        expect(
+          find.byKey(const ValueKey('product-upload-arrow')),
+          findsNothing,
+        );
+        expect(thumbs, findsNWidgets(3));
+        await tapKey(tester, 'remove-product-image-0');
+        expect(find.text('0 of 6'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('product-upload-arrow')),
+          findsOneWidget,
+        );
+        expect(find.byKey(const ValueKey('use-option-photos')), findsOneWidget);
+        await tapKey(tester, 'edit-option-photos');
+        expectStep(tester, 3);
+        expect(find.text('Size'), findsOneWidget);
+        await next(tester, skipOptions: false);
+        expectStep(tester, 4);
+        expect(find.text('0 of 6'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }, () => MockClient((_) async => status()));
     },
   );
 
   testWidgets(
-    'Step 5 Review uses sentence-case labels, hides matching Buyers see, shows required add-on Buyers see, and shows option photos strip',
+    'Step 5 Review uses Title Case labels, shows Expiry Date and Options cards, hides matching Buyers See, shows required add-on Buyers See, and supports camera photo source',
     (tester) async {
       await http.runWithClient(() async {
-        // Case A: simple perishable product without options
+        // Case A: simple product without expiry or options + camera photo source
         await open(tester, width: 390);
         await information(tester, selected: 'Snacks');
         await field(tester, 'product-price', '100.00');
         await field(tester, 'product-quantity', '12');
-        await expiryDate(tester, 'product-expiry');
         await next(tester);
         expectStep(tester, 4);
+
+        picker.file = XFile.fromData(png, name: 'camera-photo.png');
+        await tester.tap(find.byKey(const ValueKey('add-product-image')));
+        await tester.pumpAndSettle();
+        expect(find.text('Take Photo'), findsOneWidget);
+        expect(find.text('Choose from Gallery'), findsOneWidget);
+        await tester.runAsync(() async {
+          await tester.tap(
+            find.byKey(const ValueKey('product-photo-source-camera')),
+          );
+          for (var i = 0; i < 250; i++) {
+            await tester.pump();
+            if (find.text('Opening photos…').evaluate().isEmpty) break;
+            await Future<void>.delayed(const Duration(milliseconds: 20));
+          }
+        });
+        await tester.pumpAndSettle();
+        expect(picker.sources, contains(ImageSource.camera));
+        picker.file = null;
+
         await next(tester);
         expectStep(tester, 5);
 
         expect(
-          find.text('Check your product before submitting for approval.'),
+          find.text('Check your product before publishing.'),
           findsOneWidget,
         );
         expect(
           find.text(
-            "An administrator reviews your product before it appears in the marketplace. You'll be notified once it's reviewed.",
+            "Your product will be published after successful validation. Marketplace rules still apply.",
           ),
           findsOneWidget,
         );
         expect(find.text('Details'), findsNWidgets(2));
         for (final label in [
-          'Product name',
+          'Product Name',
           'Category',
-          'Pickup spot',
+          'Pickup Spot',
           'Description',
-          'Price & stock',
-          'Selling price',
-          'Stock method',
-          'Simple stock',
-          'Available stock',
-          'Low stock alert',
-          'Expiry date',
-          'Product photos',
+          'Selling Price',
+          'Stock Method',
+          'Standard Stock',
+          'Available Stock',
+          'Low Stock Threshold',
+          'Expiry Date',
+          'None',
+          'No variants or add-ons',
           '1 of 6 photos',
         ]) {
           expect(find.text(label), findsOneWidget);
         }
-        // Category and Pickup spot sit side by side in 2 columns.
+        expect(find.text('Price & Stock'), findsNWidgets(2));
+        expect(find.text('Product Photos'), findsOneWidget);
+        expect(find.text('Options'), findsNWidgets(2));
+        expect(find.byKey(const ValueKey('review-edit-2')), findsOneWidget);
+
+        // Category and Pickup Spot sit side by side in 2 columns.
         expect(
           tester.getTopLeft(find.text('Category')).dy,
-          closeTo(tester.getTopLeft(find.text('Pickup spot')).dy, 1),
+          closeTo(tester.getTopLeft(find.text('Pickup Spot')).dy, 1),
         );
         expect(
-          tester.getTopLeft(find.text('Pickup spot')).dx,
+          tester.getTopLeft(find.text('Pickup Spot')).dx,
           greaterThan(tester.getTopLeft(find.text('Category')).dx),
         );
         // Navy 'Cover' pill on the cover photo tile.
         final coverText = find.text('Cover');
         expect(coverText, findsOneWidget);
-        expect(tester.widget<Text>(coverText).style?.color, Colors.white);
+        expect(
+          tester.widget<Text>(coverText).style?.color,
+          ProductFormStyle.navy,
+        );
         final coverPill = tester.widget<Container>(
           find.ancestor(of: coverText, matching: find.byType(Container)).first,
         );
         final pillDeco = coverPill.decoration! as BoxDecoration;
-        expect(pillDeco.color, ProductFormStyle.navy);
-        expect(pillDeco.borderRadius, BorderRadius.circular(999));
+        expect(pillDeco.color, Colors.white);
+        expect(pillDeco.borderRadius, BorderRadius.circular(4));
 
         for (final oldLabel in [
-          'Product Name',
-          'Pickup Spot',
-          'Selling Price',
+          'Product name',
+          'Pickup spot',
+          'Selling price',
           'Starting price',
           'Buyers see',
+          'Buyers See',
           'Total Available Stock',
-          'Low Stock Threshold',
-          'Expiry Date',
-          'Uploaded Photos',
+          'Low Stock Alert',
+          'Simple stock',
           'Standard',
         ]) {
           expect(find.text(oldLabel), findsNothing);
         }
         expect(find.byType(OptionPhotosStrip), findsNothing);
-        expect(find.textContaining('Option photos'), findsNothing);
+        expect(find.textContaining('Option Photos'), findsNothing);
 
         // Case B: go back to Options and add a required add-on + variant with photos
-        await tapKey(tester, 'product-step-2');
+        await tapKey(tester, 'review-edit-2');
         expectStep(tester, 3);
         await tapKey(tester, 'add-addon-group');
         await field(tester, 'option-sheet-name', 'Sides');
@@ -4087,18 +4431,24 @@ void main() {
         await next(tester);
         expectStep(tester, 5);
 
-        expect(find.text('Starting price'), findsOneWidget);
-        expect(find.text('Selling price'), findsNothing);
-        expect(find.text('Buyers see'), findsOneWidget);
+        expect(find.text('Starting Price'), findsOneWidget);
+        expect(find.text('Selling Price'), findsNothing);
+        expect(find.text('Variant Stock'), findsOneWidget);
+        expect(find.text('Total Variant Stock'), findsOneWidget);
+        expect(find.text('Standard Stock'), findsNothing);
+        expect(find.text('Available Stock'), findsNothing);
+
+        expect(find.text('Buyers See'), findsOneWidget);
         expect(find.text('from \u20b1115.00'), findsOneWidget);
         expect(find.byType(OptionListRows), findsNWidgets(2));
         expect(find.text('Options'), findsNWidgets(2));
+        expect(find.text('No variants or add-ons'), findsNothing);
         expect(find.text('Sides'), findsOneWidget);
         expect(find.text('Rice'), findsOneWidget);
         expect(find.text('+\u20b115'), findsOneWidget);
         expect(find.text('Size'), findsOneWidget);
         expect(find.byType(OptionPhotosStrip), findsOneWidget);
-        expect(find.text('Option photos (2)'), findsOneWidget);
+        expect(find.text('Option Photos (2)'), findsOneWidget);
         expect(
           find.byType(OptionImageThumb),
           findsNWidgets(4), // 2 in OptionListRows + 2 in Option photos strip
@@ -4393,43 +4743,157 @@ void main() {
     WidgetTester tester,
     SellerApplicationService service, {
     Size size = const Size(390, 844),
+    String responseStatus = 'pending',
+    double scale = 1,
+    bool reduceMotion = false,
+    List<Map<String, dynamic>>? confirmedOptions,
   }) async {
-    await http.runWithClient(() async {
-      tester.view.physicalSize = size;
-      tester.view.devicePixelRatio = 1;
-      addTearDown(tester.view.reset);
-      await tester.pumpWidget(
-        MaterialApp(
-          home: Builder(
-            builder: (context) => Scaffold(
-              body: TextButton(
-                onPressed: () {
-                  Navigator.of(context).push(
-                    MaterialPageRoute<ProductSubmissionDestination>(
-                      builder: (_) => SellerAddProductPage(
-                        categories: const ['School Supplies', 'Snacks'],
-                        defaultPickupSpot: 'CITC Building Lobby',
-                        service: service,
+    await http.runWithClient(
+      () async {
+        tester.view.physicalSize = size;
+        tester.view.devicePixelRatio = 1;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(
+          MaterialApp(
+            builder: (context, child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(
+                textScaler: TextScaler.linear(scale),
+                disableAnimations: reduceMotion,
+              ),
+              child: child!,
+            ),
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: TextButton(
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<ProductSubmissionDestination>(
+                        builder: (_) => SellerAddProductPage(
+                          categories: const ['School Supplies', 'Snacks'],
+                          defaultPickupSpot: 'CITC Building Lobby',
+                          service: service,
+                        ),
                       ),
-                    ),
-                  );
-                },
-                child: const Text('Open live form'),
+                    );
+                  },
+                  child: const Text('Open live form'),
+                ),
               ),
             ),
           ),
+        );
+        await tester.tap(find.text('Open live form'));
+        await tester.pumpAndSettle();
+        await information(tester, selected: 'Snacks');
+        await inventory(tester);
+        await next(tester);
+        expectStep(tester, 5);
+        await tapKey(tester, 'review-agree-checkbox');
+        await tapKey(tester, 'submit-product');
+      },
+      () => MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'product': {
+              ...(jsonDecode(successResponse(status: responseStatus))['product']
+                  as Map<String, dynamic>),
+              'customization_options': ?confirmedOptions,
+            },
+          }),
+          201,
         ),
-      );
-      await tester.tap(find.text('Open live form'));
-      await tester.pumpAndSettle();
-      await information(tester, selected: 'Snacks');
-      await inventory(tester);
-      await next(tester);
-      expectStep(tester, 5);
-      await tapKey(tester, 'review-agree-checkbox');
-      await tapKey(tester, 'submit-product');
-    }, () => MockClient((_) async => http.Response(successResponse(), 201)));
+      ),
+    );
   }
+
+  for (final (width, height, scale) in [
+    (280.0, 844.0, 2.0),
+    (320.0, 844.0, 1.3),
+    (375.0, 812.0, 1.0),
+    (390.0, 844.0, 1.0),
+    (640.0, 900.0, 1.0),
+    (844.0, 390.0, 1.0),
+  ]) {
+    testWidgets('published confirmation layout $width/$height/$scale', (
+      tester,
+    ) async {
+      final variant = width != 320 && width != 375;
+      await submitForLiveReview(
+        tester,
+        _FakeReviewSellerService((_) async => []),
+        size: Size(width, height),
+        scale: scale,
+        reduceMotion: width == 280,
+        responseStatus: 'approved',
+        confirmedOptions: width == 320
+            ? null
+            : [
+                {
+                  'selection': variant ? 'single' : 'multiple',
+                  'options': [
+                    {'name': 'Sample'},
+                  ],
+                },
+              ],
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Product Published!'), findsOneWidget);
+      expect(find.text('What happens next?'), findsOneWidget);
+      expect(
+        find.text('Starting Price'),
+        variant ? findsOneWidget : findsNothing,
+      );
+      expect(find.text('\u20b135.75'), findsOneWidget);
+      final burst = tester.widget<SuccessBurst>(
+        find.byKey(const ValueKey('approved-burst')),
+      );
+      expect(burst.assetPath, SuccessBurst.asset);
+      expect(burst.size, 112);
+      final view = find.byKey(const ValueKey('submitted-view-products'));
+      final home = find.byKey(const ValueKey('submitted-back-home'));
+      expect(
+        tester.widget<OutlinedButton>(home).style!.foregroundColor!.resolve({}),
+        ProductFormStyle.navy,
+      );
+      expect(
+        tester.getSize(view).height,
+        closeTo(tester.getSize(home).height, 1),
+      );
+      expect(
+        tester.getSize(view).width,
+        closeTo(tester.getSize(home).width, 1),
+      );
+      expect(tester.getSize(view).height, greaterThanOrEqualTo(52));
+      expect(tester.getRect(home).bottom, lessThanOrEqualTo(height));
+      final before = tester.getRect(view);
+      await tester.ensureVisible(
+        find.text('Track and fulfill incoming orders.'),
+      );
+      await tester.pumpAndSettle();
+      expect(tester.getRect(view), before);
+      expect(tester.takeException(), isNull);
+      await tapKey(tester, 'submitted-back-home');
+    });
+  }
+
+  testWidgets(
+    'direct product publishing confirms immediately without admin polling',
+    (tester) async {
+      final service = _FakeReviewSellerService((_) async => []);
+      await submitForLiveReview(tester, service, responseStatus: 'approved');
+      await tester.pumpAndSettle();
+      expect(find.text('Product Published!'), findsOneWidget);
+      expect(find.text('Published'), findsOneWidget);
+      expect(find.text('Pending Approval'), findsNothing);
+      expect(
+        find.byKey(const ValueKey('submitted-approval-timeline')),
+        findsNothing,
+      );
+      await tester.pump(const Duration(seconds: 10));
+      expect(service.calls, 0);
+      expect(tester.takeException(), isNull);
+    },
+  );
 
   testWidgets(
     'Product Submitted updates live to Approved when admin approves product',
@@ -4451,28 +4915,30 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(service.calls, 1);
-      expect(find.text('Product Approved!'), findsOneWidget);
+      expect(find.text('Product Published!'), findsOneWidget);
       expect(find.text('Product Submitted!'), findsNothing);
       expect(
-        find.text('Your product is now live in the marketplace.'),
-        findsNWidgets(2),
+        find.text('Your product has been published to the marketplace.'),
+        findsOneWidget,
       );
       expect(find.byKey(const ValueKey('approved-burst')), findsOneWidget);
-      expect(find.text('Approved'), findsNWidgets(2));
+      expect(find.text('Published'), findsOneWidget);
       expect(find.text('Pending Approval'), findsNothing);
-      expect(find.text('Reviewed'), findsOneWidget);
-      expect(find.text('Checked by an administrator.'), findsOneWidget);
-      expect(find.text('Live'), findsOneWidget);
+      expect(find.text('Reviewed'), findsNothing);
+      expect(find.text('Checked by an administrator.'), findsNothing);
+      expect(find.text('Live'), findsNothing);
       expect(
-        find.text("If changes are needed, you'll see the reason in My Products."),
+        find.text(
+          "If changes are needed, you'll see the reason in My Products.",
+        ),
         findsNothing,
       );
-      expect(find.text(initialTimeText), findsOneWidget);
+      expect(find.text(initialTimeText), findsNothing);
 
       final pill = tester.widget<Container>(
         find
             .ancestor(
-              of: find.text('Approved').first,
+              of: find.text('Published').first,
               matching: find.byType(Container),
             )
             .first,
@@ -4482,21 +4948,7 @@ void main() {
         const Color(0xFFE1F5EE),
       );
       expect(
-        tester.widget<Text>(find.text('Approved').first).style?.color,
-        const Color(0xFF085041),
-      );
-
-      final liveBadge = tester.widget<Container>(
-        find
-            .ancestor(of: find.text('Live'), matching: find.byType(Container))
-            .first,
-      );
-      expect(
-        (liveBadge.decoration! as BoxDecoration).color,
-        const Color(0xFFE1F5EE),
-      );
-      expect(
-        tester.widget<Text>(find.text('Live')).style?.color,
+        tester.widget<Text>(find.text('Published').first).style?.color,
         const Color(0xFF085041),
       );
 
@@ -4547,11 +4999,12 @@ void main() {
         const Color(0xFF993C1D),
       );
 
-      expect(find.text('Not approved'), findsNWidgets(2));
+      expect(find.text('Not approved'), findsOneWidget);
+      expect(find.text('Restricted'), findsOneWidget);
       final pill = tester.widget<Container>(
         find
             .ancestor(
-              of: find.text('Not approved').first,
+              of: find.text('Restricted').first,
               matching: find.byType(Container),
             )
             .first,
@@ -4561,7 +5014,7 @@ void main() {
         const Color(0xFFFAECE7),
       );
       expect(
-        tester.widget<Text>(find.text('Not approved').first).style?.color,
+        tester.widget<Text>(find.text('Restricted').first).style?.color,
         const Color(0xFF712B13),
       );
 
@@ -4584,7 +5037,9 @@ void main() {
         const Color(0xFF993C1D),
       );
       expect(
-        find.text("If changes are needed, you'll see the reason in My Products."),
+        find.text(
+          "If changes are needed, you'll see the reason in My Products.",
+        ),
         findsNothing,
       );
       expect(tester.takeException(), isNull);
@@ -4632,10 +5087,7 @@ void main() {
         find.byKey(const ValueKey('submitted-confirmation-content')),
       );
       expect(tallContent.top, closeTo(tallViewport.top + 32, .1));
-      expect(
-        tester.getSize(find.byType(SuccessBurst)),
-        const Size(112, 112),
-      );
+      expect(tester.getSize(find.byType(SuccessBurst)), const Size(112, 112));
       await tapKey(tester, 'submitted-view-products');
       await tester.pumpAndSettle();
 

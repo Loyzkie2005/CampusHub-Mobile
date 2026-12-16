@@ -1,8 +1,8 @@
+import '../../screens/how_bundle_suggestions_work_page.dart' show BundleMetrics;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 
-import '../../services/demo_bundle_store.dart';
 import '../../theme/app_typography.dart';
 import '../home/home_preview_cards.dart';
 import '../product_image.dart';
@@ -21,6 +21,8 @@ class SellerBundleCard extends StatefulWidget {
     required this.variant,
     required this.money,
     required this.date,
+    this.preview = false,
+    this.onLearnMore,
     this.onAccept,
     this.onDecline,
     this.onCreate,
@@ -29,6 +31,8 @@ class SellerBundleCard extends StatefulWidget {
 
   final Map<String, dynamic> row;
   final SellerBundleCardVariant variant;
+  final bool preview;
+  final VoidCallback? onLearnMore;
   final String Function(dynamic) money, date;
   final FutureOr<void> Function(Map<String, dynamic>)? onAccept,
       onCreate,
@@ -67,17 +71,50 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
   Map get _explanation => widget.row['explanation'] is Map
       ? widget.row['explanation'] as Map
       : const {};
-  String? _reason({bool demo = false}) {
-    if (!demo && widget.row['can_create'] == false) {
+  String? _reason() {
+    if (widget.row['can_create'] == false) {
       final reason = '${widget.row['creation_reason'] ?? ''}'.trim();
       return reason.isEmpty ? null : reason;
     }
-    if (_explanation.isEmpty) return demo ? 'Example product pair' : null;
+    if (widget.row['source'] == 'admin' && widget.row['origin'] != 'system') {
+      return 'Previously highlighted by Marketplace Admin.';
+    }
+    if (_explanation.isEmpty) return null;
     final together = _explanation['together_count'];
     final orders = _explanation['order_count'];
-    return demo
-        ? 'Bought together in $together of $orders example orders'
-        : 'Bought together in $together of your $orders orders';
+    return 'Bought together in $together of $orders completed, paid baskets.';
+  }
+
+  Future<void> _confirmDismiss() async {
+    if (_screen._busy || widget.onDismiss == null) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: Text(
+          'Dismiss Suggestion?',
+          style: _text(16, weight: 600, color: HomeAppColors.navy),
+        ),
+        content: Text(
+          'This removes the suggestion from your list.',
+          style: _text(13),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            style: _button(height: 40),
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Dismiss'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await _run(widget.onDismiss!, 'Unable to dismiss this bundle. Retry.');
+    }
   }
 
   String get _id => '${widget.row['id']}';
@@ -339,133 +376,6 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
     ),
   );
 
-  Widget _review() => Padding(
-    padding: const EdgeInsets.all(12),
-    child: Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _Body(
-          source: 'From admin',
-          products: _products,
-          reason: _reason(),
-          reasonKey: ValueKey('bundle-explanation-$_id'),
-        ),
-        _actions([
-          OutlinedButton(
-            key: ValueKey('bundle-decline-$_id'),
-            style: _button(outlined: true),
-            onPressed: _screen._busy || widget.onDecline == null
-                ? null
-                : _decline,
-            child: const Text('Decline'),
-          ),
-          FilledButton(
-            key: ValueKey('bundle-accept-$_id'),
-            style: _button(),
-            onPressed:
-                _screen._busy ||
-                    widget.onAccept == null ||
-                    widget.row['can_create'] == false
-                ? null
-                : () => _run(
-                    widget.onAccept!,
-                    'Unable to accept this bundle. Retry.',
-                  ),
-            child: const Text('Accept'),
-          ),
-        ]),
-      ],
-    ),
-  );
-
-  Widget _compact() {
-    final live = widget.row['source'] == 'live';
-    return Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Body(
-            source: live ? 'From your orders' : 'From admin · Accepted',
-            products: _products,
-            reason: _reason(),
-            reasonKey: ValueKey('bundle-explanation-$_id'),
-          ),
-          _actions([
-            if (live)
-              OutlinedButton(
-                style: _button(outlined: true),
-                onPressed: _screen._busy || widget.onDismiss == null
-                    ? null
-                    : () => _run(
-                        widget.onDismiss!,
-                        'Unable to dismiss this bundle. Retry.',
-                      ),
-                child: const Text('Dismiss'),
-              ),
-            FilledButton(
-              key: ValueKey('bundle-create-$_id'),
-              style: _button(),
-              onPressed:
-                  _screen._busy ||
-                      widget.row['can_create'] == false ||
-                      widget.onCreate == null
-                  ? null
-                  : () => _run(
-                      widget.onCreate!,
-                      'Unable to open this bundle. Retry.',
-                    ),
-              child: const Text('Create Bundle'),
-            ),
-          ]),
-        ],
-      ),
-    );
-  }
-
-  Widget _chip(String label) => Container(
-    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-    decoration: BoxDecoration(
-      color: const Color(0xFFFEF3D6),
-      borderRadius: BorderRadius.circular(6),
-    ),
-    child: Text(
-      label,
-      style: _text(11, weight: 700, color: const Color(0xFF4A3300)),
-    ),
-  );
-
-  Widget _demo() => CustomPaint(
-    painter: const _DashedBorder(),
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          _Body(
-            sourceBadge: _chip('Sample Dataset'),
-            products: _products,
-            reason: _reason(demo: true),
-          ),
-          if (DemoBundleStore.validPair(widget.row))
-            _actions([
-              OutlinedButton(
-                key: ValueKey('bundle-demo-create-$_id'),
-                style: _button(outlined: true, height: 44),
-                onPressed: _screen._busy || widget.onCreate == null
-                    ? null
-                    : () => _run(
-                        widget.onCreate!,
-                        'Unable to open the demo. Retry.',
-                      ),
-                child: const Text('Try Sample Bundle'),
-              ),
-            ]),
-        ],
-      ),
-    ),
-  );
-
   Widget _history() {
     final reason =
         SellerBundleCard.declineReasons[widget.row['decline_reason']];
@@ -538,45 +448,298 @@ class _SellerBundleCardState extends State<SellerBundleCard> {
     );
   }
 
-  Widget _buildView(BuildContext context) {
-    if (widget.variant == SellerBundleCardVariant.history) return _history();
-    return Material(
-      color: HomeAppColors.white,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
-        side: widget.variant == SellerBundleCardVariant.demo
-            ? BorderSide.none
-            : const BorderSide(color: HomeAppColors.border),
+  Widget _previewPhotoTile(Map<String, dynamic> product) {
+    final rawName = '${product['name'] ?? ''}'.trim();
+    final initial = rawName.isEmpty
+        ? '?'
+        : rawName.substring(0, 1).toUpperCase();
+    final letterFallback = ColoredBox(
+      color: const Color(0xFFEEF0F8),
+      child: Center(
+        child: Text(
+          initial,
+          style: InterTypography.sized(
+            24,
+            weight: 700,
+            color: HomeAppColors.navy,
+          ),
+        ),
       ),
-      clipBehavior: Clip.antiAlias,
-      child: switch (widget.variant) {
-        SellerBundleCardVariant.review => _review(),
-        SellerBundleCardVariant.compact => _compact(),
-        SellerBundleCardVariant.demo => _demo(),
-        SellerBundleCardVariant.history => _history(),
-      },
+    );
+    return AspectRatio(
+      aspectRatio: 1,
+      child: Container(
+        decoration: BoxDecoration(
+          color: const Color(0xFFEEF0F8),
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: const Color(0xFFE2E8F0)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(11),
+          child: ProductImage(
+            imageUrl: '${product['image_url'] ?? ''}',
+            fit: BoxFit.cover,
+            backgroundColor: const Color(0xFFEEF0F8),
+            fallback: letterFallback,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _previewBadge(String label, {required Color bg, required Color fg}) =>
+      Container(
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+        decoration: BoxDecoration(
+          color: bg,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Text(
+          label,
+          maxLines: 1,
+          softWrap: false,
+          style: _text(11, weight: 600, color: fg),
+        ),
+      );
+
+  Widget _previewCard() {
+    final products = _products;
+    final review = widget.variant == SellerBundleCardVariant.review;
+    final live = widget.row['source'] == 'live';
+    final reason = _reason();
+    final Widget badge = live
+        ? _previewBadge(
+            'Suggested for You',
+            bg: const Color(0xFFE1F5EE),
+            fg: const Color(0xFF085041),
+          )
+        : _previewBadge(
+            'Earlier Recommendation',
+            bg: const Color(0xFFEEF0F8),
+            fg: HomeAppColors.navy,
+          );
+
+    final Widget action = review
+        ? _actions([
+            OutlinedButton(
+              key: ValueKey('bundle-decline-$_id'),
+              style: _button(outlined: true),
+              onPressed: _screen._busy || widget.onDecline == null
+                  ? null
+                  : _decline,
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Decline'),
+              ),
+            ),
+            FilledButton(
+              key: ValueKey('bundle-accept-$_id'),
+              style: _button(),
+              onPressed:
+                  _screen._busy ||
+                      widget.onAccept == null ||
+                      widget.row['can_create'] == false
+                  ? null
+                  : () => _run(
+                      widget.onAccept!,
+                      'Unable to accept this bundle. Retry.',
+                    ),
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Accept'),
+              ),
+            ),
+          ])
+        : _actions([
+            if (live)
+              OutlinedButton(
+                key: ValueKey('bundle-dismiss-$_id'),
+                style: _button(outlined: true),
+                onPressed: _screen._busy || widget.onDismiss == null
+                    ? null
+                    : _confirmDismiss,
+                child: const FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text('Dismiss'),
+                ),
+              ),
+            FilledButton(
+              key: ValueKey('bundle-create-$_id'),
+              style: _button(),
+              onPressed:
+                  _screen._busy ||
+                      widget.row['can_create'] == false ||
+                      widget.onCreate == null
+                  ? null
+                  : () => _run(
+                      widget.onCreate!,
+                      'Unable to open this bundle. Retry.',
+                    ),
+              child: const FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text('Create Bundle'),
+              ),
+            ),
+          ]);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (products.length == 2) ...[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(child: _previewPhotoTile(products[0])),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Container(
+                  width: 24,
+                  height: 24,
+                  alignment: Alignment.center,
+                  decoration: const BoxDecoration(
+                    color: HomeAppColors.gold,
+                    shape: BoxShape.circle,
+                  ),
+                  child: const Icon(Icons.add, size: 15, color: Colors.white),
+                ),
+              ),
+              Expanded(child: _previewPhotoTile(products[1])),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (var i = 0; i < 2; i++) ...[
+                if (i > 0) const SizedBox(width: 36),
+                Expanded(
+                  child: Text(
+                    '${products[i]['name'] ?? ''}',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: InterTypography.sized(
+                      12,
+                      weight: 500,
+                      color: HomeAppColors.navy,
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 12),
+        ],
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Text(
+                _names,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: InterTypography.sized(
+                  14,
+                  weight: 600,
+                  color: HomeAppColors.navy,
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 150),
+              child: FittedBox(fit: BoxFit.scaleDown, child: badge),
+            ),
+          ],
+        ),
+        if (reason != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            reason,
+            key: ValueKey('bundle-explanation-$_id'),
+            style: _text(12, color: HomeAppColors.ink),
+          ),
+          if (!widget.preview && widget.row['source'] == 'live')
+            _liveEvidence(),
+        ],
+        action,
+      ],
+    );
+  }
+
+  Widget _liveEvidence() {
+    final metrics = BundleMetrics.of(widget.row);
+    final antecedent = '${widget.row['antecedent_id']}';
+    final products = _products;
+    if (products.length != 2 ||
+        metrics.confidence == null ||
+        metrics.lift == null) {
+      return const SizedBox.shrink();
+    }
+    final first = '${products[0]['id']}' == antecedent ? 0 : 1;
+    return Padding(
+      padding: const EdgeInsets.only(top: 4),
+      child: Text(
+        'Support ${BundleMetrics.pctText(metrics.support)} · '
+        'Confidence ${BundleMetrics.pctText(metrics.confidence)} '
+        '(${products[first]['name']} to ${products[1 - first]['name']}) · '
+        'Lift ${BundleMetrics.liftText(metrics.lift)}',
+        style: _text(12, color: HomeAppColors.ink),
+      ),
+    );
+  }
+
+  Widget _buildView(BuildContext context) {
+    if (widget.variant == SellerBundleCardVariant.demo ||
+        widget.row['source'] == 'synthetic') {
+      return const SizedBox.shrink();
+    }
+    if (widget.variant == SellerBundleCardVariant.history) return _history();
+    if (widget.preview) {
+      return _previewCard();
+    }
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: HomeAppColors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: _previewCard(),
     );
   }
 }
 
-Widget _thumb(Map<String, dynamic> product, double size) => SizedBox(
-  width: size,
-  height: size,
-  child: ClipRRect(
-    borderRadius: BorderRadius.circular(10),
-    child: ProductImage(
-      imageUrl: '${product['image_url'] ?? ''}',
-      fit: BoxFit.cover,
-      backgroundColor: HomeAppColors.bundleLight,
-      fallbackColor: HomeAppColors.navy,
-      fallbackIcon: Icons.inventory_2_outlined,
-      fallbackSize: 20,
+Widget _thumb(Map<String, dynamic> product, double size) {
+  final rawName = '${product['name'] ?? ''}'.trim();
+  final initial = rawName.isEmpty ? '?' : rawName.substring(0, 1).toUpperCase();
+  final letterFallback = Container(
+    width: size,
+    height: size,
+    alignment: Alignment.center,
+    color: const Color(0xFFEEF0F8),
+    child: Text(
+      initial,
+      style: InterTypography.sized(15, weight: 700, color: HomeAppColors.navy),
     ),
-  ),
-);
+  );
+  return SizedBox(
+    width: size,
+    height: size,
+    child: ClipRRect(
+      borderRadius: BorderRadius.circular(8),
+      child: ProductImage(
+        imageUrl: '${product['image_url'] ?? ''}',
+        fit: BoxFit.cover,
+        backgroundColor: const Color(0xFFEEF0F8),
+        fallback: letterFallback,
+      ),
+    ),
+  );
+}
 
 class _PairPhotos extends StatelessWidget {
-  const _PairPhotos({required this.products, this.size = 44});
+  const _PairPhotos({required this.products, this.size = 42});
   final List<Map<String, dynamic>> products;
   final double size;
 
@@ -603,72 +766,6 @@ class _PairPhotos extends StatelessWidget {
   );
 }
 
-class _Body extends StatelessWidget {
-  const _Body({
-    this.source,
-    this.sourceBadge,
-    required this.products,
-    this.reason,
-    this.reasonKey,
-  });
-  final Widget? sourceBadge;
-  final String? source, reason;
-  final Key? reasonKey;
-  final List<Map<String, dynamic>> products;
-
-  @override
-  Widget build(BuildContext context) => Row(
-    crossAxisAlignment: CrossAxisAlignment.start,
-    children: [
-      _PairPhotos(products: products),
-      const SizedBox(width: 12),
-      Expanded(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (sourceBadge != null) ...[
-              Align(alignment: Alignment.centerLeft, child: sourceBadge!),
-              const SizedBox(height: 4),
-            ] else if (source != null) ...[
-              Text(
-                source!,
-                style: InterTypography.sized(
-                  11.5,
-                  weight: 600,
-                  color: HomeAppColors.navy,
-                ),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-              ),
-              const SizedBox(height: 2),
-            ],
-            Text(
-              products.map((p) => '${p['name']}').join(' + '),
-              style: InterTypography.sized(
-                13.5,
-                weight: 600,
-                color: HomeAppColors.ink,
-              ),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-            ),
-            if (reason != null) ...[
-              const SizedBox(height: 2),
-              Text(
-                reason!,
-                key: reasonKey,
-                style: InterTypography.sized(12, color: HomeAppColors.ink),
-                maxLines: 2,
-                overflow: TextOverflow.ellipsis,
-              ),
-            ],
-          ],
-        ),
-      ),
-    ],
-  );
-}
-
 double _measureText(BuildContext context, String text, TextStyle style) {
   final painter = TextPainter(
     text: TextSpan(text: text, style: style),
@@ -685,29 +782,3 @@ double _longestWord(BuildContext context, String text, TextStyle style) => text
     .split(RegExp(r'\s+'))
     .map((word) => _measureText(context, word, style))
     .fold(0.0, (a, b) => a > b ? a : b);
-
-class _DashedBorder extends CustomPainter {
-  const _DashedBorder();
-  @override
-  void paint(Canvas canvas, Size size) {
-    final path = Path()
-      ..addRRect(
-        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(12)),
-      );
-    final paint = Paint()
-      ..color = HomeAppColors.border
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1;
-    for (final metric in path.computeMetrics()) {
-      for (var offset = 0.0; offset < metric.length; offset += 7) {
-        canvas.drawPath(
-          metric.extractPath(offset, (offset + 4).clamp(0, metric.length)),
-          paint,
-        );
-      }
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _DashedBorder oldDelegate) => false;
-}

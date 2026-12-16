@@ -10,7 +10,6 @@ import 'package:campushub/module_app/screens/product_details_screen.dart';
 import 'package:campushub/module_app/screens/search_page.dart';
 import 'package:campushub/module_app/services/facility_service.dart';
 import 'package:campushub/module_app/services/search_history_service.dart';
-import 'package:campushub/module_app/theme/marketplace_colors.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
@@ -129,16 +128,12 @@ void main() {
     expect(backFinder, findsOneWidget);
     final backButton = tester.widget<IconButton>(
       find.ancestor(
-        of: find.byIcon(LucideIcons.chevronLeft),
+        of: find.byIcon(Icons.arrow_back),
         matching: find.byType(IconButton),
       ),
     );
-    expect((backButton.icon as Icon).icon, LucideIcons.chevronLeft);
-    expect(
-      backButton.style?.backgroundColor?.resolve({}),
-      ProductDetailsColors.headerControlSurface,
-    );
-    expect(backButton.style?.shape?.resolve({}), isA<CircleBorder>());
+    expect((backButton.icon as Icon).icon, Icons.arrow_back);
+    expect(backButton.style?.backgroundColor?.resolve({}), isNull);
 
     await tester.tap(backFinder);
     await tester.pumpAndSettle();
@@ -274,179 +269,24 @@ void main() {
   );
 
   testWidgets(
-    'trending on campus hides with zero orders/bookings and ranks real sales and bookings only',
+    'idle search omits campus trends but sold products remain searchable',
     (tester) async {
-      final zeroCatalog = HomeTestCatalog()
-        ..rows = [
-          ServiceItem.fromJson({
-            'id': 'test-lab',
-            'name': 'Test Laboratory',
-            'status': 'active',
-            'facility_type': 'food_analysis',
-            'category_label': 'Laboratory Service',
-            'booking_count': 0,
-          }),
-        ];
-      await openSearch(
-        tester,
-        products: () async => [
-          ProductItem.fromJson({
-            'id': 1,
-            'name': 'Notebook',
-            'category': 'School Supplies',
-            'price': '30.00',
-            'sold_count': 0,
-          }),
-          ProductItem.fromJson({
-            'id': 2,
-            'name': 'Ballpen',
-            'category': 'School Supplies',
-            'price': '15.00',
-            'sold_count': 0,
-          }),
-        ],
-        facilities: () async => const FacilityServiceResult(
-          success: true,
-          facilities: [
-            {
-              'id': 'test-court',
-              'name': 'Covered Court',
-              'facility_type': 'covered_court',
-              'status': 'available',
-              'booking_count': 0,
-            },
-          ],
-        ),
-        catalog: zeroCatalog,
-      );
+      await openSearch(tester);
       expect(find.text('Trending on campus'), findsNothing);
-      expect(find.text('School Supplies'), findsNothing);
-      expect(find.text('Covered Court'), findsNothing);
-      expect(find.text('Test Laboratory'), findsNothing);
+      expect(find.byIcon(LucideIcons.trendingUp), findsNothing);
+      expect(find.byKey(const ValueKey('trending-icon-badge')), findsNothing);
+      expect(find.text('Test Chocolate'), findsNothing);
+      expect(find.text('Food & Beverages'), findsNothing);
 
-      await tester.pumpWidget(const SizedBox.shrink());
-      final activeCatalog = HomeTestCatalog()
-        ..rows = [
-          ServiceItem.fromJson({
-            'id': 'test-lab',
-            'name': 'Food Testing',
-            'status': 'active',
-            'facility_type': 'food_analysis',
-            'category_label': 'Laboratory Service',
-            'booking_count': 0,
-          }),
-          ServiceItem.fromJson({
-            'id': 'booked-kitchen',
-            'name': 'Baking Workshop',
-            'status': 'active',
-            'facility_type': 'training_kitchen',
-            'category_label': 'Kitchen Service',
-            'booking_count': 2,
-          }),
-        ];
-      await SearchHistoryService.instance.addSearch('Single Sale Term');
-      await openSearch(
-        tester,
-        products: () async => [
-          ProductItem.fromJson({
-            'id': 1,
-            'name': 'Chocolate Ice Cream',
-            'category': 'Desserts',
-            'price': '45.00',
-            'sold_count': 3,
-          }),
-          ProductItem.fromJson({
-            'id': 2,
-            'name': 'Brownie',
-            'category': 'Desserts',
-            'price': '40.00',
-            'sold_count': 0,
-          }),
-          ProductItem.fromJson({
-            'id': 3,
-            'name': 'Lemonade',
-            'category': 'Drinks',
-            'price': '25.00',
-            'sold_count': 1,
-          }),
-        ],
-        facilities: () async => const FacilityServiceResult(
-          success: true,
-          facilities: [
-            {
-              'id': 'court-1',
-              'name': 'Covered Court',
-              'facility_type': 'covered_court',
-              'status': 'available',
-              'booking_count': 2,
-            },
-            {
-              'id': 'room-101',
-              'name': 'Room 101',
-              'facility_type': 'function_hall',
-              'status': 'available',
-              'booking_count': 1,
-            },
-          ],
-        ),
-        catalog: activeCatalog,
-      );
-      expect(find.text('Trending on campus'), findsOneWidget);
-      expect(find.byIcon(LucideIcons.trendingUp), findsOneWidget);
-
-      final iconContainer = tester.widget<Container>(
-        find.byKey(const ValueKey('trending-icon-badge')),
-      );
-      final badgeDecoration = iconContainer.decoration! as BoxDecoration;
-      expect(badgeDecoration.color, Colors.white);
-      expect(badgeDecoration.shape, BoxShape.circle);
-      expect(badgeDecoration.border, isA<Border>());
-      expect(
-        (badgeDecoration.border! as Border).top.color,
-        const Color(0xFFE2E8F0),
-      );
-      final trendingIcon = tester.widget<Icon>(
-        find.byIcon(LucideIcons.trendingUp),
-      );
-      expect(trendingIcon.color, const Color(0xFFB42318));
-
-      expect(find.text('1'), findsNothing);
-      expect(find.text('2'), findsNothing);
-      expect(find.text('Chocolate Ice Cream'), findsOneWidget);
-      expect(find.text('Desserts'), findsOneWidget);
-      expect(find.text('Baking Workshop'), findsOneWidget);
-      expect(find.text('Kitchen Service'), findsOneWidget);
-      expect(find.text('Covered Court'), findsOneWidget);
-      expect(find.text('Brownie'), findsNothing);
-      expect(find.text('Lemonade'), findsNothing);
-      expect(find.text('Drinks'), findsNothing);
-      expect(find.text('Room 101'), findsNothing);
-      expect(find.text('Food Testing'), findsNothing);
-      expect(find.text('Laboratory Service'), findsNothing);
-      // Search history terms must never be promoted into Trending on campus.
-      expect(
-        tester.widgetList<Wrap>(find.byType(Wrap)).where((w) => w.children.any((c) => '$c'.contains('Single Sale Term'))),
-        isEmpty,
-      );
-
-      final topChipMaterial = tester.widget<Material>(
-        find
-            .ancestor(
-              of: find.text('Chocolate Ice Cream'),
-              matching: find.byType(Material),
-            )
-            .first,
-      );
-      expect(topChipMaterial.color, const Color(0xFFEEF0F8));
-
-      await tester.tap(find.text('Chocolate Ice Cream'));
+      await tester.enterText(input, 'Test Chocolate');
+      await tester.testTextInput.receiveAction(TextInputAction.search);
       await tester.pumpAndSettle();
-      expect(find.text('1 result for "Chocolate Ice Cream"'), findsOneWidget);
+      expect(find.text('1 result for "Test Chocolate"'), findsOneWidget);
       expect(find.text('Products · 1'), findsOneWidget);
       expect(
         find.descendant(
           of: find.byKey(const ValueKey('search-content-submitted')),
-          matching: find.text('Chocolate Ice Cream'),
+          matching: find.text('Test Chocolate'),
         ),
         findsOneWidget,
       );
@@ -646,7 +486,8 @@ void main() {
     );
     await tester.tap(find.text('Retry'));
     await tester.pumpAndSettle();
-    expect(find.text('Trending on campus'), findsOneWidget);
+    expect(find.text('Retry'), findsNothing);
+    expect(find.text('Trending on campus'), findsNothing);
     await tester.enterText(input, 'hh');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
@@ -678,7 +519,7 @@ void main() {
       catalog: catalog,
       facilities: () async => const FacilityServiceResult(success: false),
     );
-    expect(find.text('Trending on campus'), findsOneWidget);
+    expect(find.text('Trending on campus'), findsNothing);
     await tester.enterText(input, 'Test');
     await tester.testTextInput.receiveAction(TextInputAction.search);
     await tester.pumpAndSettle();
@@ -790,18 +631,18 @@ void main() {
         ],
       );
 
-      final trendingFinder = find.text('Trending on campus');
       final suggestedFinder = find.byKey(
         const ValueKey('search-suggested-for-you'),
       );
       final viewedFinder = find.byKey(const ValueKey('search-recently-viewed'));
 
-      expect(trendingFinder, findsOneWidget);
+      final idle = find.byKey(const ValueKey('search-content-idle'));
+      expect(find.text('Trending on campus'), findsNothing);
       expect(find.text('Suggested for you'), findsOneWidget);
       expect(viewedFinder, findsOneWidget);
       expect(
         tester.getTopLeft(suggestedFinder).dy,
-        greaterThan(tester.getTopLeft(trendingFinder).dy),
+        closeTo(tester.getTopLeft(idle).dy + 16, 0.1),
       );
       expect(
         tester.getTopLeft(viewedFinder).dy,
@@ -861,7 +702,7 @@ void main() {
       await openSearch(tester, scale: scale, brightness: brightness);
       await captureSearch(tester, '${size.width.toInt()}-discovery');
       expect(find.text('Recent searches'), findsOneWidget);
-      expect(find.text('Trending on campus'), findsOneWidget);
+      expect(find.text('Trending on campus'), findsNothing);
       expect(tester.takeException(), isNull);
       await tester.enterText(input, 'Test');
       await tester.pump(const Duration(milliseconds: 250));

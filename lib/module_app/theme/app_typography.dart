@@ -141,13 +141,18 @@ abstract final class AppTypography {
     );
   }
 
-  /// Changes typography only; component colors, padding and shape stay local.
+  /// Shared typography and neutral modal scrim; component colors, padding and shape stay local.
   static ThemeData theme(ThemeData base) {
     ButtonStyle buttonStyle(ButtonStyle? style) =>
         (style ?? const ButtonStyle()).copyWith(
           textStyle: const WidgetStatePropertyAll(button),
         );
     return base.copyWith(
+      // Shared neutral modal scrim in both light and dark mode.
+      dialogTheme: base.dialogTheme.copyWith(barrierColor: Colors.black45),
+      bottomSheetTheme: base.bottomSheetTheme.copyWith(
+        modalBarrierColor: Colors.black45,
+      ),
       textTheme: textTheme(base.textTheme),
       primaryTextTheme: textTheme(base.primaryTextTheme),
       appBarTheme: base.appBarTheme.copyWith(

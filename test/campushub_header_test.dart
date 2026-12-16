@@ -14,7 +14,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_svg/flutter_svg.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import 'package:lucide_icons/lucide_icons.dart';
 
 void main() {
   setUpAll(() async {
@@ -132,7 +131,7 @@ void main() {
                   .cast<TextSpan>();
               expect(spans.map((span) => span.text).join(), 'CampusHub');
               expect(spans.first.style!.color, Colors.white);
-              expect(spans.last.style!.color, const Color(0xFFFCB316));
+              expect(spans.last.style!.color, const Color(0xFFFCB315));
             } else {
               expect(find.byType(CampusHubBrand), findsNothing);
               if (width == 360 && scale == 1) {
@@ -225,7 +224,7 @@ void main() {
         ),
       ),
     );
-    expect(find.byIcon(LucideIcons.chevronLeft), findsOneWidget);
+    expect(find.byIcon(Icons.arrow_back), findsOneWidget);
     expect(find.byType(MenuIcon), findsNothing);
     expect(find.byTooltip('Back'), findsOneWidget);
   });

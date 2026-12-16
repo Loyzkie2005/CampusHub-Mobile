@@ -38,16 +38,26 @@ Future<OptionGroupSheetResult?> showProductOptionGroupSheet(
   enableDrag:
       false, // the sheet resizes by swiping; closing goes through Cancel/× so edits are never lost
   backgroundColor: Colors.transparent,
-  barrierColor: const Color(0x731A1851),
-  builder: (context) => Padding(
-    padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
-    child: _OptionGroupSheet(
-      draft: draft,
-      isNew: isNew,
-      basePrice: basePrice,
-      threshold: threshold,
-      otherNames: otherNames,
-      pickImage: pickImage,
+  barrierColor: Colors.black45,
+  builder: (context) => Theme(
+    // The modal is a separate route; do not inherit the global gold cursor.
+    data: Theme.of(context).copyWith(
+      textSelectionTheme: const TextSelectionThemeData(
+        cursorColor: ProductFormStyle.navy,
+        selectionHandleColor: ProductFormStyle.navy,
+        selectionColor: Color(0x331A1851),
+      ),
+    ),
+    child: Padding(
+      padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
+      child: _OptionGroupSheet(
+        draft: draft,
+        isNew: isNew,
+        basePrice: basePrice,
+        threshold: threshold,
+        otherNames: otherNames,
+        pickImage: pickImage,
+      ),
     ),
   ),
 );
@@ -186,16 +196,145 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
       ) ??
       false;
 
+  Future<bool> _confirmDiscard() async =>
+      await showDialog<bool>(
+        context: context,
+        builder: (dialogContext) => Dialog(
+          key: const ValueKey('option-discard-dialog'),
+          backgroundColor: Colors.white,
+          surfaceTintColor: Colors.transparent,
+          insetPadding: const EdgeInsets.symmetric(
+            horizontal: 20,
+            vertical: 16,
+          ),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(18),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 380),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.fromLTRB(20, 24, 20, 18),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 56,
+                      height: 56,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: Color(0xFFFDECEA),
+                      ),
+                      child: const Icon(
+                        Icons.warning_amber_rounded,
+                        size: 28,
+                        color: _error,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Text(
+                    'Discard Changes?',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.sectionTitle.copyWith(
+                      color: ProductFormStyle.navy,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'Your unsaved changes to this option group will be lost.',
+                    textAlign: TextAlign.center,
+                    style: AppTypography.helper.copyWith(
+                      color: const Color(0xFF515568),
+                      height: 1.5,
+                    ),
+                  ),
+                  const SizedBox(height: 20),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final keep = OutlinedButton(
+                        key: const ValueKey('option-discard-keep'),
+                        autofocus: true,
+                        onPressed: () => Navigator.pop(dialogContext, false),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: ProductFormStyle.navy,
+                          backgroundColor: Colors.white,
+                          side: const BorderSide(color: ProductFormStyle.navy),
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 12,
+                          ),
+                          textStyle: AppTypography.button,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Keep Editing',
+                          textAlign: TextAlign.center,
+                        ),
+                      );
+                      final discard = FilledButton(
+                        key: const ValueKey('option-discard-confirm'),
+                        onPressed: () => Navigator.pop(dialogContext, true),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: _error,
+                          foregroundColor: Colors.white,
+                          minimumSize: const Size(0, 48),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 12,
+                          ),
+                          textStyle: AppTypography.button,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(12),
+                          ),
+                        ),
+                        child: const Text(
+                          'Discard',
+                          textAlign: TextAlign.center,
+                        ),
+                      );
+                      // Keep actions readable instead of shrinking large text.
+                      if (constraints.maxWidth <
+                          240 * MediaQuery.textScalerOf(context).scale(1)) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [keep, const SizedBox(height: 10), discard],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: keep),
+                          const SizedBox(width: 10),
+                          Expanded(child: discard),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ) ??
+      false;
+
+  bool _discardPromptOpen = false;
+
   Future<void> _close() async {
-    if (_screen._dirty &&
-        !await _confirm(
-          _name.isEmpty
-              ? 'Discard this group?'
-              : 'Discard changes to $_quoted?',
-          'Your changes to this group will not be saved.',
-          'Discard',
-        )) {
-      return;
+    if (_discardPromptOpen) return;
+    if (_screen._dirty) {
+      _discardPromptOpen = true;
+      bool confirmed;
+      try {
+        confirmed = await _confirmDiscard();
+      } finally {
+        _discardPromptOpen = false;
+      }
+      if (!confirmed) return;
     }
     if (mounted) Navigator.of(context).pop();
   }
@@ -229,11 +368,9 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
 
   InputDecoration _decoration(String hint, {String? prefix}) => InputDecoration(
     hintText: hint,
-    hintStyle: AppTypography.input.copyWith(
-      color: ProductFormStyle.placeholder,
-    ),
+    hintStyle: AppTypography.input.copyWith(color: const Color(0xFF515568)),
     prefixText: prefix,
-    prefixStyle: AppTypography.input.copyWith(color: ProductFormStyle.ink),
+    prefixStyle: AppTypography.input.copyWith(color: ProductFormStyle.navy),
     errorStyle: AppTypography.helper.copyWith(color: _error),
     errorMaxLines: 3,
     counterText: '',
@@ -281,7 +418,11 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
       TextFormField(
         key: key,
         controller: controller,
-        style: AppTypography.input.copyWith(color: ProductFormStyle.ink),
+        cursorColor: ProductFormStyle.navy,
+        style: AppTypography.input.copyWith(
+          color: ProductFormStyle.navy,
+          letterSpacing: 0,
+        ),
         textCapitalization: !money && !number
             ? TextCapitalization.sentences
             : TextCapitalization.none,
@@ -353,11 +494,7 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
         child: Switch(
           key: const ValueKey('option-sheet-required'),
           value: g.required,
-          thumbColor: WidgetStateProperty.resolveWith(
-            (s) => s.contains(WidgetState.selected)
-                ? ProductFormStyle.gold
-                : Colors.white,
-          ),
+          thumbColor: const WidgetStatePropertyAll(Colors.white),
           trackColor: WidgetStateProperty.resolveWith(
             (s) => s.contains(WidgetState.selected)
                 ? ProductFormStyle.navy
@@ -503,6 +640,9 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
             style: OutlinedButton.styleFrom(
               backgroundColor: Colors.white,
               foregroundColor: ProductFormStyle.navy,
+              disabledBackgroundColor: Colors.white,
+              disabledForegroundColor: ProductFormStyle.navy,
+              overlayColor: const Color(0x0F1A1851),
               side: BorderSide(
                 color: error == null ? ProductFormStyle.border : _error,
               ),
@@ -517,8 +657,11 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
               children: [
                 SizedBox.square(
                   dimension: 44,
-                  child: ColoredBox(
-                    color: ProductFormStyle.navy,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: ProductFormStyle.navy,
+                      borderRadius: BorderRadius.zero,
+                    ),
                     child: Center(
                       child: picking
                           ? const SizedBox.square(
@@ -555,7 +698,7 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
                             ? 'Choose one photo from your gallery.'
                             : 'Optional · Shown when buyers pick $name.',
                         style: AppTypography.helper.copyWith(
-                          color: ProductFormStyle.ink,
+                          color: const Color(0xFF515568),
                         ),
                       ),
                     ],
@@ -693,15 +836,15 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
           )
         : const SizedBox(width: 48);
     final name = _field(
-      label: 'Option name',
+      label: 'Option Name',
       key: ValueKey('option-sheet-$i-name'),
       controller: option.name,
-      hint: g.isAddon ? 'e.g. Extra rice' : 'e.g. Regular',
+      hint: 'Enter option name',
       validator: (_) => g.optionNameError(option),
       maxLength: 60,
     );
     final price = _field(
-      label: g.isAddon ? 'Add-on price' : 'Price',
+      label: g.isAddon ? 'Add-on Price' : 'Price',
       key: ValueKey('option-sheet-$i-price'),
       controller: option.price,
       hint: '0.00',
@@ -718,65 +861,42 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
           : const BoxDecoration(
               border: Border(top: BorderSide(color: _border)),
             ),
-      child: g.isAddon
-          ? Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: name),
+              if (g.options.length > 1)
+                Padding(padding: const EdgeInsets.only(top: 22), child: remove),
+            ],
+          ),
+          const SizedBox(height: 10),
+          if (g.isAddon)
+            price
+          else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(flex: 3, child: name),
-                    const SizedBox(width: 8),
-                    Expanded(flex: 2, child: price),
-                    g.options.length > 1
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 22),
-                            child: remove,
-                          )
-                        : const SizedBox(width: 48),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _photo(option, i),
-              ],
-            )
-          : Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: name),
-                    g.options.length > 1
-                        ? Padding(
-                            padding: const EdgeInsets.only(top: 22),
-                            child: remove,
-                          )
-                        : const SizedBox(width: 48),
-                  ],
-                ),
-                const SizedBox(height: 10),
-                _photo(option, i),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Expanded(child: price),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: _field(
-                        label: 'Stock',
-                        key: ValueKey('option-sheet-$i-stock'),
-                        controller: option.stock,
-                        hint: '0',
-                        number: true,
-                        validator: ProductFormStyle.quantity,
-                      ),
-                    ),
-                  ],
+                Expanded(child: price),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: _field(
+                    label: 'Stock',
+                    key: ValueKey('option-sheet-$i-stock'),
+                    controller: option.stock,
+                    hint: '0',
+                    number: true,
+                    validator: ProductFormStyle.quantity,
+                  ),
                 ),
               ],
             ),
+          const SizedBox(height: 10),
+          _photo(option, i),
+        ],
+      ),
     );
   }
 
@@ -813,7 +933,9 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
           side: const BorderSide(color: ProductFormStyle.navy),
           minimumSize: const Size(0, 48),
           textStyle: AppTypography.button,
-          shape: const StadiumBorder(),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
         child: const Text('Cancel'),
       );
@@ -825,7 +947,9 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
           foregroundColor: Colors.white,
           minimumSize: const Size(0, 48),
           textStyle: AppTypography.button,
-          shape: const StadiumBorder(),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(12),
+          ),
         ),
         child: Text(g.isAddon ? 'Save Add-ons' : 'Save Variant'),
       );
@@ -934,17 +1058,20 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
                     ],
                   ),
                 ),
-                const Divider(height: 1, color: _border),
                 Expanded(
                   child: ListView(
                     controller: scroll,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
                     padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
                     children: [
                       _field(
-                        label: 'Group name',
+                        label: 'Group Name',
                         key: const ValueKey('option-sheet-name'),
                         controller: g.name,
-                        hint: g.isAddon ? 'e.g. Extras' : 'e.g. Size',
+                        hint: g.isAddon
+                            ? 'Enter add-on group name'
+                            : 'Enter variant group name',
                         maxLength: 60,
                         validator: (raw) {
                           final value = (raw ?? '').trim();
@@ -958,7 +1085,7 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
                       _section(
                         _optionsHeading,
                         subtitle: g.isAddon
-                            ? null
+                            ? 'Enter the additional price for each add-on.'
                             : 'Enter the full price of each option.',
                       ),
                       for (var i = 0; i < g.options.length; i++) _option(i),
@@ -1064,14 +1191,11 @@ class _OptionGroupSheetState extends State<_OptionGroupSheet> {
                 Container(
                   padding: EdgeInsets.fromLTRB(
                     16,
-                    12,
+                    8,
                     16,
-                    12 + MediaQuery.paddingOf(context).bottom,
+                    8 + MediaQuery.paddingOf(context).bottom,
                   ),
-                  decoration: const BoxDecoration(
-                    color: Colors.white,
-                    border: Border(top: BorderSide(color: _border)),
-                  ),
+                  decoration: const BoxDecoration(color: Colors.white),
                   child: _actions(),
                 ),
               ],

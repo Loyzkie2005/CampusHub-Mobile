@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:iconsax_flutter/iconsax_flutter.dart';
-import 'package:lucide_icons/lucide_icons.dart';
 
 import '../../services/auth_service.dart';
 import '../../theme/app_typography.dart';
@@ -26,7 +25,7 @@ class CampusHubHeader extends StatelessWidget {
     this.avatarKey,
   });
 
-  static const accent = Color(0xFFFCB316);
+  static const accent = HomeAppColors.gold;
   static const titleStyle = TextStyle(
     fontFamily: AppTypography.family,
     fontSize: 18,
@@ -104,14 +103,19 @@ class CampusHubHeader extends StatelessWidget {
 
 /// Inner routes retain a Back action instead of gaining another drawer.
 class HeaderBackButton extends StatelessWidget {
-  const HeaderBackButton({super.key, this.onPressed});
+  const HeaderBackButton({
+    super.key,
+    this.onPressed,
+    this.color = HomeAppColors.navy,
+  });
   final VoidCallback? onPressed;
+  final Color color;
 
   @override
   Widget build(BuildContext context) => IconButton(
     tooltip: 'Back',
     constraints: const BoxConstraints.tightFor(width: 48, height: 48),
-    icon: const Icon(LucideIcons.chevronLeft, color: HomeAppColors.navy),
+    icon: Icon(Icons.arrow_back, color: color),
     onPressed: onPressed ?? () => Navigator.of(context).maybePop(),
   );
 }

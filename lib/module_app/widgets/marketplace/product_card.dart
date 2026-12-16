@@ -8,7 +8,7 @@ import '../../controllers/cart_controller.dart';
 import '../../controllers/favorites_controller.dart';
 import '../../theme/app_typography.dart';
 import '../common/cart_plus_icon.dart';
-import '../home/home_preview_cards.dart' show HomeAppColors, OwnProductChip;
+import '../home/home_preview_cards.dart' show HomeAppColors;
 import '../product_image.dart';
 import 'favorite_heart_button.dart';
 import 'package:get/get.dart' show GetBuilder;
@@ -23,11 +23,13 @@ class ProductCard extends StatefulWidget {
     required this.product,
     required this.onOpen,
     this.viewerRef,
+    this.compact = false,
   });
 
   final ProductItem product;
   final VoidCallback onOpen;
   final String? viewerRef;
+  final bool compact;
 
   /// Grid cells reserve enough room for scaled text. The card itself hugs its
   /// content, so products without reviews never get an empty rating row.
@@ -40,9 +42,8 @@ class ProductCard extends StatefulWidget {
       scaler.scale(12) * 1.2,
       scaler.scale(11) * 1.2 + 6,
     );
-    final ratingHeight = product.rating != null && product.reviewsCount > 0
-        ? 4 + math.max(14, scaler.scale(11) * 1.2)
-        : 0;
+    // Every card has the star row, so cards in a row are the same height.
+    final ratingHeight = math.max(16, scaler.scale(11) * 1.2);
     final extraPriceHeight =
         product.isBundle && (product.bundle?.savings ?? 0) > 0
         ? scaler.scale(11) * 1.2 + 2
@@ -50,11 +51,14 @@ class ProductCard extends StatefulWidget {
     return (16 +
             (width - 16) +
             8 +
+            // Seller line above the name.
+            scaler.scale(11) * 1.2 +
+            2 +
             scaler.scale(14) * 1.2 +
             4 +
             identityHeight +
-            4 +
-            math.max(44, scaler.scale(15) * 1.2 + extraPriceHeight) +
+            6 +
+            math.max(36, scaler.scale(15) * 1.2 + extraPriceHeight) +
             ratingHeight +
             2)
         .ceilToDouble();
@@ -83,6 +87,15 @@ class _ProductCardState extends State<ProductCard> {
   }
 
   ProductItem get product => widget.product;
+  bool get _hasRating => product.reviewsCount > 0 && (product.rating ?? 0) > 0;
+
+  IconData _starIcon(int index) {
+    final rating = _hasRating ? product.rating! : 0.0;
+    if (rating >= index) return Icons.star_rounded;
+    if (rating >= index - 0.5) return Icons.star_half_rounded;
+    return Icons.star_border_rounded;
+  }
+
   bool get _isOwn =>
       widget.viewerRef != null && product.sellerRef == widget.viewerRef;
   String get _favoriteKey =>
@@ -192,6 +205,20 @@ class _ProductCardState extends State<ProductCard> {
     ),
   );
 
+  Widget _ownBadge() => Container(
+    key: ValueKey('product-own-${product.id}'),
+    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+    decoration: BoxDecoration(
+      color: const Color(0xFFEEF0F8),
+      borderRadius: BorderRadius.circular(10),
+    ),
+    child: Text(
+      'Your Product',
+      maxLines: 1,
+      style: _text(11, color: HomeAppColors.navy, weight: FontWeight.w600),
+    ),
+  );
+
   Widget _photoContent() {
     if (product.imageUrl.trim().isEmpty && product.isBundle) {
       final previewComps = product.bundle!.components
@@ -233,7 +260,8 @@ class _ProductCardState extends State<ProductCard> {
             child: ClipRRect(
               borderRadius: BorderRadius.circular(8),
               child: ProductImage(
-                imageUrl: '/api/products/${previewComps.first.productId}/image/',
+                imageUrl:
+                    '/api/products/${previewComps.first.productId}/image/',
                 fit: BoxFit.cover,
                 backgroundColor: const Color(0xFFF7F8FC),
               ),
@@ -246,18 +274,25 @@ class _ProductCardState extends State<ProductCard> {
       imageUrl: product.imageUrl,
       fit: BoxFit.cover,
       backgroundColor: HomeAppColors.bundleLight,
-      fallback: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const Icon(
-            LucideIcons.image,
-            size: 28,
-            color: HomeAppColors.navy,
-          ),
-          const SizedBox(height: 6),
-          Text('No photo yet', style: _text(11)),
-        ],
-      ),
+      fallback: widget.compact
+          ? const Icon(
+              LucideIcons.image,
+              size: 28,
+              color: HomeAppColors.navy,
+              semanticLabel: 'No photo yet',
+            )
+          : Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(
+                  LucideIcons.image,
+                  size: 28,
+                  color: HomeAppColors.navy,
+                ),
+                const SizedBox(height: 6),
+                Text('No photo yet', style: _text(11)),
+              ],
+            ),
     );
   }
 
@@ -327,13 +362,22 @@ class _ProductCardState extends State<ProductCard> {
                   child: _badge(stockLabel, stock: true, empty: stock == 0),
                 ),
               ),
+            // Own product: no heart; "Your Product" badge takes its corner.
+            if (_isOwn)
+              Positioned(
+                top: dealLabel != null ? null : 8,
+                bottom: dealLabel != null ? 8 : null,
+                right: 8,
+                child: _ownBadge(),
+              )
             // Move heart to bottom-right when a bundle deal badge sits top-right.
-            Positioned(
-              top: dealLabel != null ? null : FavoriteHeartButton.inset,
-              bottom: dealLabel != null ? FavoriteHeartButton.inset : null,
-              right: FavoriteHeartButton.inset,
-              child: _favorite(),
-            ),
+            else
+              Positioned(
+                top: dealLabel != null ? null : FavoriteHeartButton.inset,
+                bottom: dealLabel != null ? FavoriteHeartButton.inset : null,
+                right: FavoriteHeartButton.inset,
+                child: _favorite(),
+              ),
           ],
         ),
       ),
@@ -350,7 +394,8 @@ class _ProductCardState extends State<ProductCard> {
         onTap: () => _addToCart(context),
         borderRadius: BorderRadius.circular(10),
         child: Padding(
-          padding: const EdgeInsets.all(5),
+          // No bottom padding: the stars sit right under the price row.
+          padding: const EdgeInsets.only(left: 5, top: 2),
           child: Ink(
             width: 34,
             height: 34,
@@ -392,139 +437,179 @@ class _ProductCardState extends State<ProductCard> {
         child: InkWell(
           onTap: widget.onOpen,
           borderRadius: BorderRadius.circular(10),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              _photo(),
-              const SizedBox(height: 8),
-              Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      product.name,
-                      key: ValueKey('product-name-${product.id}'),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: _text(
-                        14,
-                        color: HomeAppColors.navy,
-                        weight: FontWeight.w600,
+          child: widget.compact
+              ? LayoutBuilder(
+                  builder: (context, constraints) => Row(
+                    crossAxisAlignment: CrossAxisAlignment.center,
+                    children: [
+                      SizedBox(
+                        width: math.min(112.0, constraints.maxWidth * .36),
+                        child: _photo(),
                       ),
-                    ),
-                  ),
-                  if (product.soldCount > 0) ...[
-                    const SizedBox(width: 4),
-                    Text(
-                      '${product.soldCount} sold',
-                      key: ValueKey('product-sold-${product.id}'),
-                      style: _text(11),
-                    ),
-                  ],
-                ],
-              ),
-              const SizedBox(height: 4),
-              if (_isOwn)
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OwnProductChip(
-                    key: ValueKey('product-own-${product.id}'),
+                      const SizedBox(width: 12),
+                      Expanded(child: _information(context)),
+                    ],
                   ),
                 )
-              else
-                Text(
-                  product.seller.trim().isEmpty
-                      ? 'Campus Marketplace'
-                      : product.seller,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: _text(12),
-                ),
-              const SizedBox(height: 4),
-              Row(
-                children: [
-                  Expanded(
-                    child:
-                        product.isBundle &&
-                            product.bundle!.savings > 0 &&
-                            product.bundle!.regularPrice != null
-                        ? Wrap(
-                            crossAxisAlignment: WrapCrossAlignment.center,
-                            spacing: 4,
-                            runSpacing: 1,
-                            children: [
-                              Text(
-                                _price,
-                                key: ValueKey('product-price-${product.id}'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: _text(
-                                  15,
-                                  color: HomeAppColors.navy,
-                                  weight: FontWeight.w600,
-                                ),
-                              ),
-                              Text(
-                                ProductItem.formatPeso(
-                                  product.bundle!.regularPrice!,
-                                ),
-                                key: ValueKey(
-                                  'product-regular-price-${product.id}',
-                                ),
-                                maxLines: 1,
-                                style: _text(11).copyWith(
-                                  decoration: TextDecoration.lineThrough,
-                                  decorationColor: HomeAppColors.ink,
-                                ),
-                              ),
-                            ],
-                          )
-                        : Text(
-                            _price,
-                            key: ValueKey('product-price-${product.id}'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: _text(
-                              15,
-                              color: HomeAppColors.navy,
-                              weight: FontWeight.w600,
-                            ),
-                          ),
-                  ),
-                  if (!_isOwn && product.isPurchasable) _cart(context),
-                ],
-              ),
-              if (product.reviewsCount > 0 && product.rating != null) ...[
-                const SizedBox(height: 4),
-                Row(
-                  key: ValueKey('product-rating-${product.id}'),
+              : Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    const Icon(
-                      LucideIcons.star,
-                      size: 14,
-                      color: Color(0xFFFCB316),
-                    ),
-                    const SizedBox(width: 4),
-                    Text(
-                      product.rating!.toStringAsFixed(1),
-                      style: _text(11, weight: FontWeight.w600),
-                    ),
-                    const SizedBox(width: 4),
-                    Flexible(
-                      child: Text(
-                        '(${product.reviewsCount} reviews)',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: _text(11),
-                      ),
-                    ),
+                    _photo(),
+                    const SizedBox(height: 8),
+                    _information(context),
                   ],
                 ),
-              ],
-            ],
-          ),
         ),
       ),
     ),
+  );
+
+  Widget _information(BuildContext context) => Column(
+    mainAxisSize: MainAxisSize.min,
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      // Seller on top of the product name ("Your Product" on your own).
+      // Seller on the left, "N sold" on the right.
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              _isOwn
+                  ? ''
+                  : product.seller.trim().isEmpty
+                  ? 'Campus Marketplace'
+                  : product.seller.trim(),
+              key: ValueKey('product-seller-${product.id}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _text(11, color: const Color(0xFF17172A)),
+            ),
+          ),
+          if (product.soldCount > 0) ...[
+            const SizedBox(width: 4),
+            Text(
+              '${product.soldCount} sold',
+              key: ValueKey('product-sold-${product.id}'),
+              style: _text(11, color: const Color(0xFF17172A)),
+            ),
+          ],
+        ],
+      ),
+      const SizedBox(height: 2),
+      Row(
+        children: [
+          Expanded(
+            child: Text(
+              product.name,
+              key: ValueKey('product-name-${product.id}'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: _text(
+                14,
+                color: HomeAppColors.navy,
+                weight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
+      ),
+      const SizedBox(height: 4),
+      // Category under the name. Always one line so prices stay aligned.
+      Text(
+        product.category.trim(),
+        key: ValueKey('product-category-${product.id}'),
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: _text(12, color: const Color(0xFF17172A)),
+      ),
+      const SizedBox(height: 6),
+      Row(
+        children: [
+          Expanded(
+            child:
+                product.isBundle &&
+                    product.bundle!.savings > 0 &&
+                    product.bundle!.regularPrice != null
+                ? Wrap(
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 4,
+                    runSpacing: 1,
+                    children: [
+                      Text(
+                        _price,
+                        key: ValueKey('product-price-${product.id}'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: _text(
+                          15,
+                          color: HomeAppColors.navy,
+                          weight: FontWeight.w600,
+                        ),
+                      ),
+                      Text(
+                        ProductItem.formatPeso(product.bundle!.regularPrice!),
+                        key: ValueKey('product-regular-price-${product.id}'),
+                        maxLines: 1,
+                        style: _text(11).copyWith(
+                          decoration: TextDecoration.lineThrough,
+                          decorationColor: HomeAppColors.ink,
+                        ),
+                      ),
+                    ],
+                  )
+                : Text(
+                    _price,
+                    key: ValueKey('product-price-${product.id}'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: _text(
+                      15,
+                      color: HomeAppColors.navy,
+                      weight: FontWeight.w600,
+                    ),
+                  ),
+          ),
+          if (!_isOwn && product.isPurchasable) _cart(context),
+        ],
+      ),
+      // 5 stars (gold = rating, half star allowed) right under the
+      // price. Hidden without reviews, but its space is kept so cards
+      // in a row stay the same height.
+      Visibility(
+        visible: _hasRating,
+        maintainSize: true,
+        maintainAnimation: true,
+        maintainState: true,
+        child: Row(
+          key: ValueKey('product-rating-${product.id}'),
+          children: [
+            for (var i = 1; i <= 5; i++)
+              Icon(
+                _starIcon(i),
+                size: 14,
+                color: _hasRating && _starIcon(i) != Icons.star_border_rounded
+                    ? const Color(0xFFFCB316)
+                    : const Color(0xFFD5DAF0),
+              ),
+            const SizedBox(width: 4),
+            Flexible(
+              child: Text(
+                _hasRating
+                    ? '${product.rating!.toStringAsFixed(1)} (${product.reviewsCount})'
+                    : 'No reviews yet',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: _text(
+                  11,
+                  weight: _hasRating ? FontWeight.w600 : FontWeight.w400,
+                  color: const Color(0xFF17172A),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    ],
   );
 }

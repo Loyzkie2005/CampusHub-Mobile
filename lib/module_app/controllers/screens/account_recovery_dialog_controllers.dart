@@ -8,9 +8,11 @@ class AccountRecoveryDialogController extends CampusScreenController {
   late String _purpose = widget.verificationToken == null
       ? 'password'
       : 'email_verification';
+  String _channel = 'email';
   _RecoveryStep _step = _RecoveryStep.email;
   String _code = '', _masked = '', _username = '';
   String? _grant, _error;
+  bool _invalidCode = false;
   bool _busy = false, _showPassword = false, _showConfirmation = false;
-  int _cooldown = 0, _codeVersion = 0;
+  int _cooldown = 0, _codeVersion = 0, _expiry = 0;
 }

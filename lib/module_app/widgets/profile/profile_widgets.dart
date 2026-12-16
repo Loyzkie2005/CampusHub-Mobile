@@ -1,6 +1,7 @@
 import 'package:campushub/module_app/theme/app_typography.dart';
 import 'package:flutter/material.dart';
 import '../../services/auth_service.dart';
+import '../../services/profile_photo_service.dart';
 import '../home/home_preview_cards.dart';
 
 abstract final class ProfileStyle {
@@ -54,7 +55,10 @@ class ProfileTheme extends StatelessWidget {
         appBarTheme: AppBarTheme(
           backgroundColor: Colors.white,
           surfaceTintColor: Colors.transparent,
+          scrolledUnderElevation: 0,
+          elevation: 0,
           foregroundColor: ProfileStyle.navy,
+          iconTheme: const IconThemeData(color: ProfileStyle.navy),
           titleTextStyle: ProfileStyle.text(18, weight: 700),
         ),
         outlinedButtonTheme: OutlinedButtonThemeData(
@@ -73,6 +77,37 @@ class ProfileTheme extends StatelessWidget {
     child: child,
   );
 }
+
+Future<bool?> showLogoutConfirmation(BuildContext context) => showDialog<bool>(
+  context: context,
+  builder: (dialogContext) => ProfileTheme(
+    child: AlertDialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      title: Text('Log Out', style: ProfileStyle.text(20, weight: 700)),
+      content: Text(
+        'Are you sure you want to log out?',
+        style: ProfileStyle.text(14, weight: 400, color: ProfileStyle.secondary),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(dialogContext, false),
+          style: TextButton.styleFrom(foregroundColor: ProfileStyle.navy),
+          child: const Text('Cancel'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(dialogContext, true),
+          style: FilledButton.styleFrom(
+            backgroundColor: ProfileStyle.navy,
+            foregroundColor: Colors.white,
+          ),
+          child: const Text('Log Out'),
+        ),
+      ],
+    ),
+  ),
+);
 
 class ProfileSection extends StatelessWidget {
   const ProfileSection({
@@ -207,116 +242,124 @@ class ProfileIdentityHeader extends StatelessWidget {
     super.key,
     required this.user,
     required this.onChangePhoto,
-    this.changingPhoto = false,
+    required this.onChangeCover,
+    this.changingPhoto,
   });
   final AuthUser user;
   final VoidCallback onChangePhoto;
-  final bool changingPhoto;
+  final VoidCallback onChangeCover;
+  final ProfilePhotoKind? changingPhoto;
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
-        SizedBox(
-          height: 176,
-          child: Stack(
-            alignment: Alignment.topCenter,
-            children: [
-              Container(
-                height: 128,
-                width: double.infinity,
-                decoration: BoxDecoration(
-                  color: ProfileStyle.navy,
-                  borderRadius: BorderRadius.circular(16),
-                ),
-                alignment: Alignment.topLeft,
-                padding: const EdgeInsets.all(20),
-                child: Text.rich(
-                  TextSpan(
-                    children: [
-                      const TextSpan(text: 'Campus'),
-                      const TextSpan(
-                        text: 'Hub',
-                        style: TextStyle(color: ProfileStyle.gold),
-                      ),
-                    ],
-                  ),
-                  style: ProfileStyle.identityText(
-                    17,
-                    weight: 700,
-                    color: Colors.white,
-                  ),
-                ),
-              ),
-              Positioned(
-                top: 80,
-                child: SizedBox(
-                  width: 112,
-                  height: 96,
+        Stack(
+          alignment: Alignment.bottomCenter,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 48),
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(16),
+                child: AspectRatio(
+                  aspectRatio: ProfilePhotoKind.cover.aspectRatio,
                   child: Stack(
-                    alignment: Alignment.topCenter,
+                    fit: StackFit.expand,
                     children: [
-                      Semantics(
-                        label: user.profilePhotoUrl.isEmpty
-                            ? 'Default profile photo'
-                            : 'Profile photo',
-                        image: true,
-                        child: Container(
-                          width: 96,
-                          height: 96,
-                          padding: const EdgeInsets.all(4),
-                          decoration: const BoxDecoration(
-                            color: Colors.white,
-                            shape: BoxShape.circle,
+                      const ColoredBox(color: ProfileStyle.navy),
+                      Positioned(
+                        top: 16,
+                        left: 16,
+                        right: 64,
+                        child: Text.rich(
+                          const TextSpan(
+                            text: 'Campus',
+                            children: [
+                              TextSpan(
+                                text: 'Hub',
+                                style: TextStyle(color: ProfileStyle.gold),
+                              ),
+                            ],
                           ),
-                          child: ClipOval(
-                            child: user.profilePhotoUrl.isEmpty
-                                ? const _DefaultProfilePhoto()
-                                : Image.network(
-                                    user.resolvedProfilePhotoUrl,
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 256,
-                                    errorBuilder: (_, _, _) =>
-                                        const _DefaultProfilePhoto(),
-                                  ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: ProfileStyle.identityText(
+                            17,
+                            weight: 700,
+                            color: Colors.white,
                           ),
                         ),
                       ),
+                      if (user.coverPhotoUrl.isNotEmpty)
+                        Image.network(
+                          user.resolvedCoverPhotoUrl,
+                          semanticLabel: 'Cover photo',
+                          fit: BoxFit.cover,
+                          cacheWidth: ProfilePhotoKind.cover.width,
+                          errorBuilder: (_, _, _) => const SizedBox.shrink(),
+                        ),
                       Positioned(
-                        right: 0,
-                        bottom: 0,
-                        child: IconButton(
-                          key: const ValueKey('profile-change-photo'),
-                          tooltip: changingPhoto
-                              ? 'Updating profile picture'
-                              : 'Change profile picture',
-                          onPressed: changingPhoto ? null : onChangePhoto,
-                          style: IconButton.styleFrom(
-                            backgroundColor: ProfileStyle.gold,
-                            disabledBackgroundColor: ProfileStyle.gold,
-                            foregroundColor: ProfileStyle.navy,
-                            minimumSize: const Size(48, 48),
-                            side: const BorderSide(
-                              color: Colors.white,
-                              width: 3,
-                            ),
-                          ),
-                          icon: changingPhoto
-                              ? const SizedBox.square(
-                                  dimension: 20,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                    color: ProfileStyle.navy,
-                                  ),
-                                )
-                              : const Icon(Icons.edit_outlined, size: 20),
+                        top: 8,
+                        right: 8,
+                        child: _PhotoEditButton(
+                          key: const ValueKey('profile-change-cover'),
+                          kind: ProfilePhotoKind.cover,
+                          changing: changingPhoto,
+                          onPressed: onChangeCover,
+                          icon: Icons.photo_camera_outlined,
                         ),
                       ),
                     ],
                   ),
                 ),
               ),
-            ],
-          ),
+            ),
+            SizedBox(
+              width: 112,
+              height: 96,
+              child: Stack(
+                alignment: Alignment.topCenter,
+                children: [
+                  Semantics(
+                    label: user.profilePhotoUrl.isEmpty
+                        ? 'Default profile photo'
+                        : 'Profile photo',
+                    image: true,
+                    child: Container(
+                      width: 96,
+                      height: 96,
+                      padding: const EdgeInsets.all(4),
+                      decoration: const BoxDecoration(
+                        color: Colors.white,
+                        shape: BoxShape.circle,
+                      ),
+                      child: ClipOval(
+                        child: user.profilePhotoUrl.isEmpty
+                            ? const _DefaultProfilePhoto()
+                            : Image.network(
+                                user.resolvedProfilePhotoUrl,
+                                fit: BoxFit.cover,
+                                cacheWidth: 256,
+                                errorBuilder: (_, _, _) =>
+                                    const _DefaultProfilePhoto(),
+                              ),
+                      ),
+                    ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: _PhotoEditButton(
+                      key: const ValueKey('profile-change-photo'),
+                      kind: ProfilePhotoKind.avatar,
+                      changing: changingPhoto,
+                      onPressed: onChangePhoto,
+                      icon: Icons.edit_outlined,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
         ),
         const SizedBox(height: 12),
         Text(
@@ -366,6 +409,46 @@ class ProfileIdentityHeader extends StatelessWidget {
           ),
         ],
       ],
+    );
+  }
+}
+
+class _PhotoEditButton extends StatelessWidget {
+  const _PhotoEditButton({
+    super.key,
+    required this.kind,
+    required this.changing,
+    required this.onPressed,
+    required this.icon,
+  });
+
+  final ProfilePhotoKind kind;
+  final ProfilePhotoKind? changing;
+  final VoidCallback onPressed;
+  final IconData icon;
+
+  @override
+  Widget build(BuildContext context) {
+    final busy = kind == changing;
+    return IconButton(
+      tooltip: busy ? 'Updating ${kind.label}' : 'Change ${kind.label}',
+      onPressed: changing == null ? onPressed : null,
+      style: IconButton.styleFrom(
+        backgroundColor: ProfileStyle.gold,
+        disabledBackgroundColor: ProfileStyle.gold,
+        foregroundColor: ProfileStyle.navy,
+        minimumSize: const Size(48, 48),
+        side: const BorderSide(color: Colors.white, width: 3),
+      ),
+      icon: busy
+          ? const SizedBox.square(
+              dimension: 20,
+              child: CircularProgressIndicator(
+                strokeWidth: 2,
+                color: ProfileStyle.navy,
+              ),
+            )
+          : Icon(icon, size: 20),
     );
   }
 }

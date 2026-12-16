@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import '../home/home_preview_cards.dart';
 import '../profile/profile_widgets.dart';
 import '../product_image.dart';
+import 'seller_empty_state_card.dart';
 import 'package:get/get.dart' show GetBuilder;
 import '../../controllers/screen_controller.dart';
 
@@ -16,7 +17,7 @@ class SellerRecentOrders extends StatefulWidget {
     required this.onDetails,
     required this.money,
     required this.date,
-    this.emptyTitle = 'No recent orders yet',
+    this.emptyTitle = 'No Recent Orders Yet',
     this.emptyMessage = 'New customer orders will appear here.',
   });
   final List<Map<String, dynamic>> orders;
@@ -460,19 +461,11 @@ class _SellerRecentOrdersState extends State<SellerRecentOrders> {
   Widget _buildView(BuildContext context) {
     final rows = _rows;
     if (rows.isEmpty) {
-      return Padding(
-        padding: const EdgeInsets.symmetric(vertical: 12),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(widget.emptyTitle, style: style(14, weight: 600)),
-            const SizedBox(height: 4),
-            Text(
-              widget.emptyMessage,
-              style: style(12, color: ProfileStyle.secondary),
-            ),
-          ],
-        ),
+      return SellerEmptyStateCard(
+        key: const ValueKey('seller-recent-orders-empty'),
+        icon: Icons.receipt_long_outlined,
+        title: widget.emptyTitle,
+        hint: widget.emptyMessage,
       );
     }
     return LayoutBuilder(

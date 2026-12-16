@@ -1,5 +1,7 @@
 import 'package:get/get.dart';
 import 'controller_registry.dart';
+import 'cart_controller.dart';
+import 'favorites_controller.dart';
 import 'dart:async';
 import 'dart:convert';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -21,6 +23,10 @@ class SessionController extends GetxController {
   static const String _userKey = 'campushub_logged_user';
   static const String _chatTokenKey = 'campushub_chat_token';
   static const String _rememberKey = 'campushub_remember_login';
+  // Login-form preference is separate from authenticated session restoration.
+  static const String _rememberIdentifierKey = 'campushub_remember_identifier';
+  static const String _rememberChoiceKey =
+      'campushub_remember_identifier_enabled';
   Future<void>? _writes;
   int _generation = 0;
 
@@ -60,6 +66,7 @@ class SessionController extends GetxController {
       'contact_number': user.contactNumber,
       'year_section': user.yearSection,
       'profile_photo_url': user.profilePhotoUrl,
+      'cover_photo_url': user.coverPhotoUrl,
       'profile_completed': user.profileCompleted,
       'onboarding_stage': user.onboardingStage,
       'preferred_category_ids': user.preferredCategoryIds,
@@ -67,11 +74,31 @@ class SessionController extends GetxController {
     });
   }
 
+  /// Read only the opted-in identifier; this cannot authenticate an account.
+  Future<({bool enabled, String identifier})> rememberedLogin() async {
+    final pending = _writes;
+    if (pending != null) await pending;
+    final prefs = await SharedPreferences.getInstance();
+    final enabled = prefs.getBool(_rememberChoiceKey) ?? true;
+    return (
+      enabled: enabled,
+      identifier: enabled ? prefs.getString(_rememberIdentifierKey) ?? '' : '',
+    );
+  }
+
+  /// Unchecking Remember me immediately forgets the stored login identifier.
+  Future<void> forgetRememberedLogin() => _write(() async {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setBool(_rememberChoiceKey, false);
+    await prefs.remove(_rememberIdentifierKey);
+  });
+
   /// Save the user after successful login.
   Future<void> saveUser(
     AuthUser user, {
     String? chatToken,
     bool remember = true,
+    String? loginIdentifier,
   }) {
     _generation++;
     return _write(() async {
@@ -83,8 +110,14 @@ class SessionController extends GetxController {
       if (chatToken != null && chatToken.isNotEmpty) {
         await prefs.setString(_chatTokenKey, chatToken);
       }
+      await prefs.setBool(_rememberChoiceKey, remember);
+      await prefs.remove(_rememberIdentifierKey);
+      final identifier = (loginIdentifier ?? user.studentId).trim();
+      if (remember && identifier.isNotEmpty) {
+        await prefs.setString(_rememberIdentifierKey, identifier);
+      }
       await prefs.setBool(_rememberKey, remember);
-      _syncPushSession(user, prefs.getString(_chatTokenKey));
+      _syncSession(user, prefs);
     });
   }
 
@@ -113,7 +146,7 @@ class SessionController extends GetxController {
       if (chatToken != null && chatToken.isNotEmpty) {
         await prefs.setString(_chatTokenKey, chatToken);
       }
-      _syncPushSession(user, prefs.getString(_chatTokenKey));
+      _syncSession(user, prefs);
       return true;
     });
   }
@@ -124,7 +157,7 @@ class SessionController extends GetxController {
     if (pending != null) await pending;
     final prefs = await SharedPreferences.getInstance();
     final user = _readUser(prefs);
-    _publishUser(user);
+    _publishUser(user, prefs);
     return user;
   }
 
@@ -144,6 +177,16 @@ class SessionController extends GetxController {
     _generation++;
     return _write(() async {
       final prefs = await SharedPreferences.getInstance();
+      // Upgrade compatibility: an older opted-in session has no separate
+      // remembered identifier. Preserve its username on explicit logout only.
+      if (!prefs.containsKey(_rememberChoiceKey) &&
+          prefs.getBool(_rememberKey) == true) {
+        final identifier = _readUser(prefs)?.studentId.trim() ?? '';
+        if (identifier.isNotEmpty) {
+          await prefs.setBool(_rememberChoiceKey, true);
+          await prefs.setString(_rememberIdentifierKey, identifier);
+        }
+      }
       await _clearStoredSession(prefs);
     });
   }
@@ -153,8 +196,8 @@ class SessionController extends GetxController {
     await prefs.remove(_userKey);
     await prefs.remove(_chatTokenKey);
     await prefs.remove(_rememberKey);
+    _publishUser(null, prefs);
     await PushNotificationController.instance.clearSession();
-    _publishUser(null);
   }
 
   /// Restore only a complete saved login that Django confirms still belongs to
@@ -191,30 +234,38 @@ class SessionController extends GetxController {
         return null;
       }
       if (user == null) {
-        _syncPushSession(null, null);
+        _syncSession(null, prefs);
         return null;
       }
       await prefs.setString(_userKey, _encodeUser(user));
       if (validation.baseUrl != null) {
         ApiConfig.recordWorkingBaseUrl(validation.baseUrl!);
       }
-      _syncPushSession(user, token);
+      _syncSession(user, prefs);
       return user;
     });
   }
 
   Future<bool> isLoggedIn() async => await restoreUser() != null;
 
-  void _publishUser(AuthUser? user) {
+  void _publishUser(AuthUser? user, SharedPreferences prefs) {
+    if (Get.isRegistered<CartController>()) {
+      final signedIn = prefs.getString(_chatTokenKey)?.isNotEmpty == true;
+      CartController.instance.selectAccount(signedIn ? user?.id : null, prefs);
+    }
     final snapshot = user == null ? null : _encodeUser(user);
     if (_snapshot == snapshot) return;
     _snapshot = snapshot;
     _user = user;
+    if (Get.isRegistered<FavoritesController>()) {
+      FavoritesController.instance.selectAccount(user?.id);
+    }
     update();
   }
 
-  void _syncPushSession(AuthUser? user, String? token) {
-    _publishUser(user);
+  void _syncSession(AuthUser? user, SharedPreferences prefs) {
+    _publishUser(user, prefs);
+    final token = prefs.getString(_chatTokenKey);
     PushNotificationController.instance.setSession(
       user != null && token != null && token.isNotEmpty
           ? PushSession(userId: user.id, token: token)

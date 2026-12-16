@@ -211,6 +211,7 @@ class BookingScaffold extends StatelessWidget {
     this.schedulePresentation = false,
     this.flatAppBar = false,
     this.embedded = false,
+    this.leading,
   });
   final String title;
   final Widget child;
@@ -220,6 +221,7 @@ class BookingScaffold extends StatelessWidget {
   final bool schedulePresentation;
   final bool flatAppBar;
   final bool embedded;
+  final Widget? leading;
 
   @override
   Widget build(BuildContext context) {
@@ -303,39 +305,43 @@ class BookingScaffold extends StatelessWidget {
               backgroundColor: backgroundColor,
               appBar: AppBar(
                 leadingWidth: 56,
-                leading: useFlatAppBar
-                    ? IconButton(
-                        tooltip: MaterialLocalizations.of(
-                          context,
-                        ).backButtonTooltip,
-                        onPressed: () => Navigator.of(context).maybePop(),
-                        icon: const Icon(Icons.arrow_back_ios_new_rounded),
-                      )
-                    : Padding(
-                        padding: const EdgeInsets.only(left: 14),
-                        child: Center(
-                          child: Material(
-                            color: bookingSurfaceLight,
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(11),
-                              side: const BorderSide(color: bookingOutline),
-                            ),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(11),
-                              onTap: () => Navigator.of(context).maybePop(),
-                              child: const SizedBox(
-                                width: 38,
-                                height: 38,
-                                child: Icon(
-                                  Icons.arrow_back_ios_new_rounded,
-                                  size: 16,
-                                  color: bookingNavy,
+                leading:
+                    leading ??
+                    (useFlatAppBar
+                        ? IconButton(
+                            tooltip: MaterialLocalizations.of(
+                              context,
+                            ).backButtonTooltip,
+                            onPressed: () => Navigator.of(context).maybePop(),
+                            icon: schedulePresentation
+                                ? const Icon(Icons.arrow_back, size: 22)
+                                : const Icon(Icons.arrow_back_ios_new_rounded),
+                          )
+                        : Padding(
+                            padding: const EdgeInsets.only(left: 14),
+                            child: Center(
+                              child: Material(
+                                color: bookingSurfaceLight,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(11),
+                                  side: const BorderSide(color: bookingOutline),
+                                ),
+                                child: InkWell(
+                                  borderRadius: BorderRadius.circular(11),
+                                  onTap: () => Navigator.of(context).maybePop(),
+                                  child: const SizedBox(
+                                    width: 38,
+                                    height: 38,
+                                    child: Icon(
+                                      Icons.arrow_back_ios_new_rounded,
+                                      size: 16,
+                                      color: bookingNavy,
+                                    ),
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ),
-                      ),
+                          )),
                 title: Text(
                   title,
                   style: TextStyle(
@@ -494,7 +500,16 @@ class BookingSection extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 8),
-        child,
+        // Body text is ink, never the theme's faded default.
+        DefaultTextStyle.merge(
+          style: const TextStyle(
+            fontFamily: AppTypography.family,
+            fontSize: 14,
+            height: 1.5,
+            color: Color(0xFF17172A),
+          ),
+          child: child,
+        ),
       ],
     ),
   );
@@ -523,93 +538,110 @@ class BookingSteps extends StatelessWidget {
     super.key,
     this.connected = true,
     this.fontFamily = AppTypography.family,
-  });
+    this.labels = const ['Schedule', 'Details', 'Review', 'Submit'],
+    this.onCompletedStepTap,
+    this.stepKeyPrefix,
+  }) : assert(labels.length >= 2);
   final int step;
   final bool connected;
   final String fontFamily;
+  final List<String> labels;
+  final ValueChanged<int>? onCompletedStepTap;
+  final String? stepKeyPrefix;
   @override
   Widget build(BuildContext context) => Padding(
     padding: const EdgeInsets.only(top: 10, bottom: 18),
     child: Row(
-      children: List.generate(
-        4,
-        (index) => Expanded(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: Divider(
-                      color: !connected || index == 0
-                          ? Colors.transparent
-                          : (index <= step ? bookingNavy : bookingOutline),
-                    ),
+      children: List.generate(labels.length, (index) {
+        final canTap = index < step && onCompletedStepTap != null;
+        final content = Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Divider(
+                    color: !connected || index == 0
+                        ? Colors.transparent
+                        : (index <= step ? bookingNavy : bookingOutline),
                   ),
-                  Semantics(
-                    label: 'Step ${index + 1} of 4',
-                    selected: index == step,
-                    child: Container(
-                      width: 30,
-                      height: 30,
-                      alignment: Alignment.center,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: index <= step ? bookingNavy : Colors.white,
-                        border: Border.all(
-                          color: index <= step ? bookingNavy : bookingOutline,
-                        ),
-                      ),
-                      child: Text(
-                        '${index + 1}',
-                        style: TextStyle(
-                          fontFamily: fontFamily,
-                          color: index <= step ? Colors.white : bookingMuted,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w700,
-                          fontVariations: fontFamily == 'Montserrat'
-                              ? const [FontVariation('wght', 700)]
-                              : null,
-                        ),
+                ),
+                Semantics(
+                  label: 'Step ${index + 1} of ${labels.length}',
+                  selected: index == step,
+                  child: Container(
+                    width: 30,
+                    height: 30,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: index <= step ? bookingNavy : Colors.white,
+                      border: Border.all(
+                        color: index <= step ? bookingNavy : bookingOutline,
                       ),
                     ),
-                  ),
-                  Expanded(
-                    child: Divider(
-                      color: !connected || index == 3
-                          ? Colors.transparent
-                          : (index < step ? bookingNavy : bookingOutline),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 2),
-                child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: Text(
-                    ['Schedule', 'Details', 'Review', 'Submit'][index],
-                    maxLines: 1,
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontFamily: fontFamily,
-                      fontSize: 11,
-                      fontWeight: index == step
-                          ? FontWeight.w700
-                          : FontWeight.w500,
-                      fontVariations: fontFamily == 'Montserrat'
-                          ? [FontVariation('wght', index == step ? 700 : 500)]
-                          : null,
-                      color: index <= step ? bookingNavy : bookingMuted,
+                    child: Text(
+                      '${index + 1}',
+                      style: TextStyle(
+                        fontFamily: fontFamily,
+                        color: index <= step ? Colors.white : bookingMuted,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w700,
+                        fontVariations: fontFamily == 'Montserrat'
+                            ? const [FontVariation('wght', 700)]
+                            : null,
+                      ),
                     ),
                   ),
                 ),
+                Expanded(
+                  child: Divider(
+                    color: !connected || index == labels.length - 1
+                        ? Colors.transparent
+                        : (index < step ? bookingNavy : bookingOutline),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: FittedBox(
+                fit: BoxFit.scaleDown,
+                child: Text(
+                  labels[index],
+                  maxLines: 1,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontFamily: fontFamily,
+                    fontSize: 11,
+                    fontWeight: index == step
+                        ? FontWeight.w700
+                        : FontWeight.w500,
+                    fontVariations: fontFamily == 'Montserrat'
+                        ? [FontVariation('wght', index == step ? 700 : 500)]
+                        : null,
+                    color: index <= step ? bookingNavy : bookingMuted,
+                  ),
+                ),
               ),
-            ],
-          ),
-        ),
-      ),
+            ),
+          ],
+        );
+        return Expanded(
+          key: stepKeyPrefix == null ? null : ValueKey('$stepKeyPrefix-$index'),
+          child: canTap
+              ? Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    key: ValueKey('booking-completed-step-$index'),
+                    onTap: () => onCompletedStepTap!(index),
+                    child: content,
+                  ),
+                )
+              : content,
+        );
+      }),
     ),
   );
 }

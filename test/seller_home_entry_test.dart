@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:campushub/module_app/screens/dashboard_screen.dart';
+import 'package:campushub/module_app/screens/notification_inbox_page.dart';
 import 'package:campushub/module_app/screens/profile_details_pages.dart';
 import 'package:campushub/module_app/screens/facilities/facility_booking_history_screen.dart';
 import 'package:campushub/module_app/widgets/navigation/seller_drawer.dart';
@@ -202,13 +203,19 @@ void main() {
         tester.getRect(search).top,
         greaterThanOrEqualTo(tester.getRect(notifications).bottom),
       );
-      expect(find.byTooltip('Cart'), findsNothing);
+      expect(find.bySemanticsLabel('Cart'), findsOneWidget);
       for (final target in [search, notifications]) {
         expect(tester.getSize(target).shortestSide, greaterThanOrEqualTo(48));
       }
       expect(
         tester.getRect(find.byType(SellerShopCard)).top,
-        closeTo(tester.getRect(header).bottom + 8, 1),
+        closeTo(
+          tester
+                  .getRect(find.byKey(const ValueKey('seller-header-gradient')))
+                  .bottom +
+              8,
+          1,
+        ),
       );
       expect(find.bySemanticsLabel('Open profile: $fullName'), findsNothing);
       if (directory != null) {
@@ -247,7 +254,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(notifications);
       await tester.pumpAndSettle();
-      expect(find.text('Enable notifications'), findsOneWidget);
+      expect(find.byType(NotificationInboxPage), findsOneWidget);
       await tester.binding.handlePopRoute();
       await tester.pumpAndSettle();
 
@@ -276,14 +283,22 @@ void main() {
         expect(background.color, const Color(0xFF1A1851));
         expect(
           background.borderRadius,
-          const BorderRadius.vertical(bottom: Radius.circular(20)),
+          const BorderRadius.vertical(bottom: Radius.circular(18)),
         );
         expect(
           tester.getRect(find.byKey(const ValueKey('seller-header-gradient'))),
-          tester.getRect(header),
+          isNot(equals(tester.getRect(header))),
         );
         expect(
-          tester.getRect(header).bottom,
+          tester
+              .getRect(find.byKey(const ValueKey('seller-header-gradient')))
+              .top,
+          closeTo(tester.getRect(header).bottom, 0.1),
+        );
+        expect(
+          tester
+              .getRect(find.byKey(const ValueKey('seller-header-gradient')))
+              .bottom,
           closeTo(tester.getRect(search).bottom + 12, 0.1),
         );
         expect(
@@ -291,7 +306,7 @@ void main() {
           findsNothing,
         );
         expect(find.text('Search CampusHub...'), findsOneWidget);
-        expect(find.byTooltip('Cart'), findsNothing);
+        expect(find.bySemanticsLabel('Cart'), findsOneWidget);
         if (directory != null && width == 390 && scale == 1) {
           await saveHomeReview(
             tester,
@@ -434,7 +449,7 @@ void main() {
         tester.getRect(find.byType(SellerShopCard)).top,
         closeTo(
           tester
-                  .getRect(find.byKey(const ValueKey('dashboard-brand-header')))
+                  .getRect(find.byKey(const ValueKey('seller-header-gradient')))
                   .bottom +
               8,
           1,
@@ -477,10 +492,7 @@ void main() {
       expect(service.reads, initialStatusReads);
       position.jumpTo(position.minScrollExtent);
       await tester.pumpAndSettle();
-      await tester.dragFrom(
-        tester.getTopLeft(scrollable) + const Offset(20, 80),
-        const Offset(0, 400),
-      );
+      await tester.dragFrom(tester.getCenter(scrollable), const Offset(0, 400));
       await tester.pumpAndSettle();
       expect(service.workspaceReads, 2);
       expect(service.reads, greaterThan(initialStatusReads));
@@ -644,7 +656,30 @@ void main() {
                 find.byKey(const ValueKey('header-profile-outline')),
                 findsNothing,
               );
-              expect(find.byTooltip('Search'), findsOneWidget);
+              final searchPrefix = destination == SellerDestination.purchases
+                  ? 'purchases'
+                  : 'bookings';
+              final searchBar = find.byKey(
+                ValueKey('$searchPrefix-search-bar'),
+              );
+              final searchField = find.byKey(
+                ValueKey('$searchPrefix-search-field'),
+              );
+              expect(searchBar, findsOneWidget);
+              expect(searchField, findsNothing);
+              await tester.tap(searchBar);
+              await tester.pumpAndSettle();
+              expect(searchField, findsOneWidget);
+              await tester.enterText(searchField, 'no matching test record');
+              await tester.pumpAndSettle();
+              expect(
+                tester.widget<TextField>(searchField).controller?.text,
+                'no matching test record',
+              );
+              await tester.binding.handlePopRoute();
+              await tester.pumpAndSettle();
+              expect(searchBar, findsOneWidget);
+              expect(searchField, findsNothing);
               expect(find.byTooltip('Notifications'), findsOneWidget);
               if (destination == SellerDestination.purchases) {
                 expect(
@@ -819,7 +854,20 @@ void main() {
           final preferences = await SharedPreferences.getInstance();
           await preferences.setString('campushub_chat_token', 'test-token');
           final entry = find.byKey(const ValueKey('profile-apply-to-sell'));
+          final profileScroll = find
+              .descendant(
+                of: find.byKey(const PageStorageKey('mobile-profile-scroll')),
+                matching: find.byType(Scrollable),
+              )
+              .first;
+          await tester.scrollUntilVisible(
+            entry,
+            250,
+            scrollable: profileScroll,
+          );
           await tester.ensureVisible(entry);
+          await tester.pumpAndSettle();
+          expect(entry.hitTestable(), findsOneWidget);
           await tester.tap(entry);
           await tester.pumpAndSettle();
           expect(find.byType(SellerApplicationForm), findsOneWidget);

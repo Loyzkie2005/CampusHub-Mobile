@@ -48,6 +48,15 @@ Map<String, dynamic> queueRow(
 
 Map<String, dynamic> queueData({bool tasks = true}) {
   final data = sellerWorkspaceFixture();
+  (data['products'] as List).add({
+    'id': 4,
+    'name': 'Test Pencil',
+    'category': 'School Supplies',
+    'price': '5.00',
+    'stock': 6,
+    'approval_status': 'approved',
+    'product_type': 'single',
+  });
   data['recommendation_sections'] = <String, dynamic>{
     'admin': <String, dynamic>{
       'source': 'admin',
@@ -65,7 +74,17 @@ Map<String, dynamic> queueData({bool tasks = true}) {
     'live': <String, dynamic>{
       'source': 'live',
       'error': false,
-      'rows': [if (tasks) queueRow('21', source: 'live')],
+      'rows': [
+        if (tasks)
+          {
+            ...queueRow('21', source: 'live'),
+            'origin': 'system',
+            'products': [
+              {'id': 1, 'name': 'Test Notebook', 'image_url': ''},
+              {'id': 4, 'name': 'Test Pencil', 'image_url': ''},
+            ],
+          },
+      ],
     },
     'synthetic': <String, dynamic>{
       'source': 'synthetic',
@@ -87,6 +106,8 @@ Future<void> mountQueue(
   Future<void> Function(String)? retry,
   Set<String> loading = const {},
   GlobalKey? capture,
+  ValueChanged<SellerDestination>? onNavigate,
+  FutureOr<void> Function(Map<String, dynamic>)? onCreate,
 }) async {
   tester.view.physicalSize = Size(width, 1100);
   tester.view.devicePixelRatio = 1;
@@ -98,9 +119,9 @@ Future<void> mountQueue(
     data: data,
     sellerFirstName: 'Test',
     homeHighlightsOnly: preview,
-    onNavigate: (_) {},
+    onNavigate: onNavigate ?? (_) {},
     onAddProduct: () {},
-    onCreateBundle: (_) {},
+    onCreateBundle: onCreate ?? (_) {},
     onAcceptRecommendation: (_) async {},
     onDeclineRecommendation: decline ?? (_, _) async {},
     onDismissRecommendation: (_) async {},
@@ -158,96 +179,65 @@ Future<void> reach(WidgetTester tester, Finder finder) async {
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  testWidgets('live fetch error is not a genuine empty state', (tester) async {
+    for (final preview in [true, false]) {
+      final data = queueData(tasks: false);
+      ((data['recommendation_sections'] as Map)['live'] as Map)['error'] = true;
+      await mountQueue(tester, data, preview: preview);
+      expect(find.byKey(const ValueKey('bundle-retry-live')), findsOneWidget);
+      expect(find.text('No Bundle Suggestions Yet'), findsNothing);
+    }
+  });
+
   testWidgets(
-    'dashboard picks exactly one review, then ready, then optional demo card',
+    'automatic recommendations need no admin action or duplicate card',
     (tester) async {
-      final data = queueData();
-      await mountQueue(tester, data, preview: true);
-      expect(find.byType(SellerBundleCard), findsOneWidget);
-      expect(
-        tester.widget<SellerBundleCard>(find.byType(SellerBundleCard)).variant,
-        SellerBundleCardVariant.review,
-      );
-      expect(find.text('Needs your review'), findsNothing);
-      expect(find.text('From Marketplace Admin'), findsNothing);
+      final data = queueData(tasks: false);
       final sections = data['recommendation_sections'] as Map;
-      ((sections['admin'] as Map)['rows'] as List).removeAt(0);
-      await mountQueue(tester, data, preview: true);
-      expect(
-        tester.widget<SellerBundleCard>(find.byType(SellerBundleCard)).variant,
-        SellerBundleCardVariant.compact,
-      );
-      await mountQueue(tester, queueData(tasks: false), preview: true);
-      expect(
-        tester.widget<SellerBundleCard>(find.byType(SellerBundleCard)).variant,
-        SellerBundleCardVariant.demo,
-      );
-      expect(find.text('Sample Dataset'), findsOneWidget);
-      expect(
-        find.text('Bought together in 4 of 10 example orders'),
-        findsOneWidget,
-      );
-      expect(find.text('Hide'), findsNothing);
-      expect(find.textContaining('Not for sale'), findsNothing);
+      (sections['live'] as Map)['rows'] = [
+        {...queueRow('21', source: 'live'), 'origin': 'system'},
+      ];
+      await mountQueue(tester, data);
+      expect(find.text('Needs your review'), findsNothing);
+      expect(find.text('Create Bundle'), findsOneWidget);
+      expect(find.text('Dismiss'), findsOneWidget);
+      expect(find.byType(SellerBundleCard), findsOneWidget);
+      (sections['admin'] as Map)['rows'] = [queueRow('17')];
+      await mountQueue(tester, data);
+      expect(find.byType(SellerBundleCard), findsOneWidget);
+      expect(find.byKey(const ValueKey('bundle-card-live-21')), findsNothing);
     },
   );
 
   testWidgets(
-    'live row hides demo on dashboard and See All; unavailable synthetic hides demo; See All lists up to 5 demo cards',
+    'overview and full queue ignore sample data even from an old server',
     (tester) async {
-      final liveAndDemo = queueData(tasks: false);
-      ((liveAndDemo['recommendation_sections'] as Map)['live'] as Map)['rows'] =
-          [queueRow('21', source: 'live')];
-      await mountQueue(tester, liveAndDemo, preview: true);
-      expect(
-        tester.widget<SellerBundleCard>(find.byType(SellerBundleCard)).variant,
-        SellerBundleCardVariant.compact,
-      );
-      expect(find.text('Sample Dataset'), findsNothing);
-      expect(find.textContaining('example orders'), findsNothing);
-      expect(find.text('Try Sample Bundle'), findsNothing);
-
-      await mountQueue(tester, liveAndDemo);
-      expect(find.text('From your orders'), findsOneWidget);
-      expect(find.text('Sample Dataset'), findsNothing);
-      expect(find.textContaining('example orders'), findsNothing);
-      expect(find.text('Try Sample Bundle'), findsNothing);
-
-      for (final status in ['not_generated', 'disabled']) {
-        final unavailable = queueData(tasks: false);
-        ((unavailable['recommendation_sections'] as Map)['synthetic']
-                as Map)['status'] =
-            status;
-        await mountQueue(tester, unavailable, preview: true);
-        expect(find.byType(SellerBundleCard), findsNothing);
-        expect(find.text('No suggestions yet.'), findsOneWidget);
-      }
-
-      final sixDemos = queueData(tasks: false);
-      ((sixDemos['recommendation_sections'] as Map)['synthetic']
-          as Map)['rows'] = [
-        for (var i = 1; i <= 6; i++) queueRow('2$i', source: 'synthetic'),
-      ];
-      await mountQueue(tester, sixDemos);
-      for (var i = 1; i <= 4; i++) {
+      for (final preview in [true, false]) {
+        final data = queueData(tasks: false);
+        await mountQueue(tester, data, preview: preview);
+        expect(find.text('Sample Dataset'), findsNothing);
         expect(
-          find.byKey(ValueKey('bundle-card-synthetic-2$i')),
-          findsOneWidget,
+          find.byKey(const ValueKey('seller-bundle-tab-sample')),
+          findsNothing,
+        );
+        expect(find.byType(SellerBundleCard), findsNothing);
+        expect(find.text('No Bundle Suggestions Yet'), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('bundle-card-synthetic-22')),
+          findsNothing,
         );
       }
-      await tester.scrollUntilVisible(
-        find.byKey(const ValueKey('bundle-card-synthetic-25')),
-        200,
-        scrollable: find.byType(Scrollable).first,
-      );
+      await mountQueue(tester, queueData());
+      expect(find.text('Create Bundle'), findsWidgets);
+      expect(find.text('Sample Dataset'), findsNothing);
+      await reach(tester, find.text('How Bundle Suggestions Work'));
+      await tester.tap(find.text('How Bundle Suggestions Work'));
+      await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('bundle-card-synthetic-25')),
+        find.text('Recommendations from your real orders'),
         findsOneWidget,
       );
-      expect(
-        find.byKey(const ValueKey('bundle-card-synthetic-26')),
-        findsNothing,
-      );
+      expect(find.textContaining('sample', findRichText: true), findsNothing);
     },
   );
 
@@ -265,6 +255,7 @@ void main() {
       await tester.tap(history);
       await tester.pumpAndSettle();
       expect(find.text('Declined · Not sold together'), findsOneWidget);
+      await reach(tester, find.text('Bundle Created'));
       expect(find.text('Bundle Created'), findsOneWidget);
       await tester.tap(history);
       await tester.pumpAndSettle();
@@ -278,12 +269,15 @@ void main() {
     (tester) async {
       await mountQueue(tester, queueData());
       expect(
-        find.text('Bought together in 4 of your 10 orders'),
-        findsNWidgets(3),
+        find.text('Bought together in 4 of 10 completed, paid baskets.'),
+        findsOneWidget,
       );
-      expect(find.text('From admin'), findsOneWidget);
-      expect(find.text('From admin · Accepted'), findsOneWidget);
-      expect(find.text('From your orders'), findsOneWidget);
+      expect(
+        find.text('Previously highlighted by Marketplace Admin.'),
+        findsNWidgets(2),
+      );
+      expect(find.text('Earlier Recommendation'), findsNWidgets(2));
+      expect(find.text('Suggested for You'), findsOneWidget);
       expect(find.byKey(const ValueKey('bundle-why-17')), findsNothing);
       expect(find.text('Why this bundle?'), findsNothing);
       expect(find.text('Strong pair'), findsNothing);
@@ -298,15 +292,18 @@ void main() {
         matching: find.byType(ClipRRect),
       );
       expect(photos, findsNWidgets(2));
-      expect(tester.getSize(photos.first), const Size(44, 44));
-      expect(tester.getSize(photos.last), const Size(44, 44));
+      expect(
+        tester.getSize(photos.first).width,
+        closeTo(tester.getSize(photos.first).height, 0.5),
+      );
+      expect(tester.getSize(photos.first).width, greaterThan(42));
       expect(
         tester.getTopLeft(photos.first).dy,
         tester.getTopLeft(photos.last).dy,
       );
       expect(
-        tester.getRect(find.text('From admin')).left,
-        greaterThan(tester.getRect(photos.last).right),
+        tester.getRect(find.text('Earlier Recommendation').first).top,
+        greaterThan(tester.getRect(photos.last).bottom),
       );
       final decline = tester.getRect(
         find.byKey(const ValueKey('bundle-decline-17')),
@@ -347,7 +344,7 @@ void main() {
       isNull,
     );
     expect(
-      find.text('Bought together in 4 of your 10 orders'),
+      find.text('Previously highlighted by Marketplace Admin.'),
       findsNWidgets(2),
     );
   });
@@ -450,17 +447,12 @@ void main() {
         findsOneWidget,
       );
       expect(find.text('Customers order from your shop'), findsOneWidget);
-      expect(find.byType(SellerBundleCard), findsOneWidget);
-      expect(find.text('Sample Dataset'), findsOneWidget);
+      expect(find.byType(SellerBundleCard), findsNothing);
+      expect(find.text('Sample Dataset'), findsNothing);
       expect(
-        find.text('Bought together in 4 of 10 example orders'),
-        findsOneWidget,
+        find.byKey(const ValueKey('seller-bundle-tab-sample')),
+        findsNothing,
       );
-      expect(find.text('Try Sample Bundle'), findsOneWidget);
-      expect(find.text('Suggested bundle price'), findsNothing);
-      expect(find.text('Hide'), findsNothing);
-      expect(find.textContaining('Not for sale'), findsNothing);
-      expect(find.byKey(const ValueKey('bundle-demo-toggle')), findsNothing);
       await tester.tap(find.byKey(const ValueKey('bundle-group-history')));
       await tester.pumpAndSettle();
       expect(find.text('Declined · Not sold together'), findsOneWidget);
@@ -487,8 +479,11 @@ void main() {
       expect(find.text('Foreign product'), findsNothing);
       expect(find.text('Needs your review'), findsNothing);
       expect(find.text('Ready to create'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey('bundle-retry-synthetic')));
-      expect(retried, 'synthetic');
+      expect(
+        find.byKey(const ValueKey('bundle-retry-synthetic')),
+        findsNothing,
+      );
+      expect(retried, isNull);
       await mountQueue(tester, data, loading: {'admin', 'synthetic'});
       expect(find.byType(LinearProgressIndicator), findsOneWidget);
       expect(find.byType(SellerBundleCard), findsOneWidget);
@@ -606,8 +601,8 @@ void main() {
           scale: scale,
           capture: capture,
         );
-        await reach(tester, find.text('Sample Dataset'));
-        await save('demo');
+        await reach(tester, find.text('No Bundle Suggestions Yet'));
+        await save('live-empty');
         expect(tester.takeException(), isNull);
         await tester.pumpWidget(const SizedBox.shrink());
       }

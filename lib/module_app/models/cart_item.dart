@@ -20,6 +20,7 @@ class CartItem {
     required this.unitPrice,
     this.maxQuantity,
     this.addonGroups = const {},
+    this.needsOptionCheck = false,
   });
 
   factory CartItem.fromJson(Map<String, dynamic> json) {
@@ -58,6 +59,7 @@ class CartItem {
       quantity: int.tryParse('${json['quantity'] ?? '1'}') ?? 1,
       selections: selections,
       summary: summary,
+      needsOptionCheck: selections.isEmpty && json['options_checked'] != true,
       maxQuantity: rawMax != null && rawMax >= 0 ? rawMax : null,
       addonGroups: rawAddon is List
           ? rawAddon.whereType<String>().toSet()
@@ -78,14 +80,8 @@ class CartItem {
     required double basePrice,
     required BuySelection selection,
   }) {
-    final mergeKey = _mergeKey(
-      productId,
-      productName,
-      selection.summary,
-      selection.selections,
-    );
     return CartItem(
-      id: mergeKey,
+      id: selectionId(productId, productName, selection),
       productId: productId,
       productName: productName,
       imageUrl: imageUrl,
@@ -105,6 +101,9 @@ class CartItem {
   }
 
   final String id;
+
+  /// Older quick adds could save a configurable product without its options.
+  final bool needsOptionCheck;
   final int? productId;
   final String productName;
   final String imageUrl;
@@ -149,6 +148,7 @@ class CartItem {
     'base_price': basePrice.toStringAsFixed(2),
     'quantity': quantity,
     'selections': selections.map((row) => row.toJson()).toList(),
+    'options_checked': !needsOptionCheck,
     'summary': summary,
     'max_quantity': maxQuantity,
     'addon_groups': addonGroups.toList()..sort(),
@@ -175,10 +175,17 @@ class CartItem {
       selections: selections,
       summary: summary,
       maxQuantity: maxQuantity ?? this.maxQuantity,
+      needsOptionCheck: needsOptionCheck,
       addonGroups: addonGroups ?? this.addonGroups,
       unitPrice: unitPrice,
     );
   }
+
+  static String selectionId(
+    int? productId,
+    String productName,
+    BuySelection selection,
+  ) => _mergeKey(productId, productName, selection.summary, selection.selections);
 
   static String _mergeKey(
     int? productId,

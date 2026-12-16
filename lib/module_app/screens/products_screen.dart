@@ -102,7 +102,14 @@ class _ProductsScreenState extends State<ProductsScreen>
     init: _screen,
     global: false,
     autoRemove: false,
-    builder: (_) => _buildView(context),
+    builder: (_) => widget.favoritesOnly
+        ? GetBuilder<FavoritesController>(
+            init: FavoritesController.instance,
+            global: false,
+            autoRemove: false,
+            builder: (_) => _buildView(context),
+          )
+        : _buildView(context),
   );
 
   Timer? _productPoll;
@@ -168,7 +175,7 @@ class _ProductsScreenState extends State<ProductsScreen>
       if (!mounted) return;
       await FavoritesController.instance.load();
       if (!mounted) return;
-      final filtered = _filterProducts(products);
+      final filtered = products;
       _screen._productSignature = ProductItem.listSignature(filtered);
       _screen.change(() => _screen._approvedProducts = filtered);
     } catch (_) {
@@ -191,7 +198,7 @@ class _ProductsScreenState extends State<ProductsScreen>
       if (!mounted) return;
       if (widget.favoritesOnly) await FavoritesController.instance.load();
       if (!mounted) return;
-      final filtered = _filterProducts(products);
+      final filtered = products;
       final signature = ProductItem.listSignature(filtered);
       if (signature == _screen._productSignature) return;
       _screen._productSignature = signature;
@@ -203,7 +210,8 @@ class _ProductsScreenState extends State<ProductsScreen>
     }
   }
 
-  List<ProductItem> get _visibleApprovedProducts => _screen._approvedProducts;
+  List<ProductItem> get _visibleApprovedProducts =>
+      _filterProducts(_screen._approvedProducts);
 
   Future<void> _openProduct(ProductItem product) async {
     if (product.id != null && _screen._currentUserId != null) {
@@ -285,51 +293,59 @@ class _ProductsScreenState extends State<ProductsScreen>
     return Scaffold(
       backgroundColor: ProductsScreen.pageBackground,
       appBar: AppBar(
-        automaticallyImplyLeading: false,
+        automaticallyImplyLeading: widget.favoritesOnly,
         backgroundColor: Colors.white,
         elevation: 0,
         toolbarHeight: 56,
         titleSpacing: 16,
-        title: Row(
-          children: [
-            Image.asset(
-              'assets/img/logo.png',
-              width: 34,
-              height: 34,
-              fit: BoxFit.contain,
-              errorBuilder: (context, error, stackTrace) {
-                return Container(
-                  width: 34,
-                  height: 34,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0xFFEAF1FF),
-                  ),
-                  child: const Icon(
-                    Icons.school_outlined,
-                    color: ProductsScreen.primaryBlue,
-                  ),
-                );
-              },
-            ),
-            const SizedBox(width: 10),
-            RichText(
-              text: const TextSpan(
-                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w800),
+        title: widget.favoritesOnly
+            ? const Text(
+                'Favorites',
+                style: TextStyle(color: ProductsScreen.primaryNavy),
+              )
+            : Row(
                 children: [
-                  TextSpan(
-                    text: 'Campus',
-                    style: TextStyle(color: ProductsScreen.campusGold),
+                  Image.asset(
+                    'assets/img/logo.png',
+                    width: 34,
+                    height: 34,
+                    fit: BoxFit.contain,
+                    errorBuilder: (context, error, stackTrace) {
+                      return Container(
+                        width: 34,
+                        height: 34,
+                        decoration: const BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: Color(0xFFEAF1FF),
+                        ),
+                        child: const Icon(
+                          Icons.school_outlined,
+                          color: ProductsScreen.primaryBlue,
+                        ),
+                      );
+                    },
                   ),
-                  TextSpan(
-                    text: 'Hub',
-                    style: TextStyle(color: ProductsScreen.primaryNavy),
+                  const SizedBox(width: 10),
+                  RichText(
+                    text: const TextSpan(
+                      style: TextStyle(
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
+                      children: [
+                        TextSpan(
+                          text: 'Campus',
+                          style: TextStyle(color: ProductsScreen.campusGold),
+                        ),
+                        TextSpan(
+                          text: 'Hub',
+                          style: TextStyle(color: ProductsScreen.primaryNavy),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),
-            ),
-          ],
-        ),
         actions: [
           CartIconButton(
             iconColor: ProductsScreen.primaryNavy,
@@ -364,57 +380,61 @@ class _ProductsScreenState extends State<ProductsScreen>
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 18, 16, 24),
             children: [
-              const Text(
-                'Recently Added',
-                style: TextStyle(
-                  color: Colors.black,
-                  fontSize: 20,
-                  fontWeight: FontWeight.w800,
+              if (!widget.favoritesOnly)
+                const Text(
+                  'Recently Added',
+                  style: TextStyle(
+                    color: Colors.black,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
               const SizedBox(height: 14),
               _buildProductsSection(
                 products: _visibleApprovedProducts,
-                emptyMessage:
-                    'The marketplace is still empty. New products will show up here.',
+                emptyMessage: widget.favoritesOnly
+                    ? 'No saved favorites yet.'
+                    : 'The marketplace is still empty. New products will show up here.',
               ),
             ],
           ),
         ),
       ),
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: 1,
-        type: BottomNavigationBarType.fixed,
-        backgroundColor: Colors.white,
-        selectedItemColor: ProductsScreen.primaryBlue,
-        unselectedItemColor: Colors.black87,
-        selectedFontSize: 11,
-        unselectedFontSize: 11,
-        showUnselectedLabels: true,
-        onTap: (index) {
-          if (index == 0) _openDashboard(context);
-        },
-        items: const [
-          BottomNavigationBarItem(
-            icon: Icon(LucideIcons.home),
-            activeIcon: Icon(LucideIcons.home),
-            label: 'Home',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(LucideIcons.shoppingBag),
-            activeIcon: Icon(LucideIcons.shoppingBag),
-            label: 'Marketplace',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(LucideIcons.building2),
-            label: 'Facilities',
-          ),
-          BottomNavigationBarItem(
-            icon: Icon(LucideIcons.user),
-            label: 'Profile',
-          ),
-        ],
-      ),
+      bottomNavigationBar: widget.favoritesOnly
+          ? null
+          : BottomNavigationBar(
+              currentIndex: 1,
+              type: BottomNavigationBarType.fixed,
+              backgroundColor: Colors.white,
+              selectedItemColor: ProductsScreen.primaryBlue,
+              unselectedItemColor: Colors.black87,
+              selectedFontSize: 11,
+              unselectedFontSize: 11,
+              showUnselectedLabels: true,
+              onTap: (index) {
+                if (index == 0) _openDashboard(context);
+              },
+              items: const [
+                BottomNavigationBarItem(
+                  icon: Icon(LucideIcons.home),
+                  activeIcon: Icon(LucideIcons.home),
+                  label: 'Home',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(LucideIcons.shoppingBag),
+                  activeIcon: Icon(LucideIcons.shoppingBag),
+                  label: 'Marketplace',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(LucideIcons.building2),
+                  label: 'Facilities',
+                ),
+                BottomNavigationBarItem(
+                  icon: Icon(LucideIcons.user),
+                  label: 'Profile',
+                ),
+              ],
+            ),
     );
   }
 }

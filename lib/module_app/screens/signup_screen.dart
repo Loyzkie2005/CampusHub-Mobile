@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../services/auth_service.dart';
 import '../validation/password_policy.dart';
+import '../widgets/common/success_burst.dart';
 import 'components/auth_form_shell.dart';
 import 'components/campus_legal_dialog.dart';
 import 'package:get/get.dart' show GetBuilder;
@@ -38,7 +39,6 @@ class _SignUpScreenState extends State<SignUpScreen> {
   final _confirmPasswordController = TextEditingController();
 
   static const Color primaryNavy = AuthFormStyle.navy;
-  static const Color accentGold = AuthFormStyle.gold;
 
   @override
   void dispose() {
@@ -343,7 +343,13 @@ class _SignUpScreenState extends State<SignUpScreen> {
               },
               obscure: _screen._obscurePassword,
               keyboardType: TextInputType.visiblePassword,
-              supporting: _PasswordChecklist(controller: _passwordController),
+              supporting: Text(
+                PasswordPolicy.requirements,
+                style: AuthFormStyle.text(
+                  size: 12,
+                  color: Theme.of(formContext).colorScheme.onSurfaceVariant,
+                ),
+              ),
               onToggleObscure: () => _screen.change(
                 () => _screen._obscurePassword = !_screen._obscurePassword,
               ),
@@ -519,208 +525,66 @@ class _InitialUppercaseFormatter extends TextInputFormatter {
   }
 }
 
-class _PasswordChecklist extends StatelessWidget {
-  const _PasswordChecklist({required this.controller});
-
-  final TextEditingController controller;
-
-  @override
-  Widget build(BuildContext context) {
-    return ValueListenableBuilder<TextEditingValue>(
-      valueListenable: controller,
-      builder: (context, value, _) {
-        final password = value.text;
-        return AnimatedSwitcher(
-          duration: const Duration(milliseconds: 220),
-          transitionBuilder: (child, animation) => SizeTransition(
-            sizeFactor: animation,
-            alignment: AlignmentDirectional.topStart,
-            child: FadeTransition(opacity: animation, child: child),
-          ),
-          child: password.isEmpty
-              ? const SizedBox.shrink(key: ValueKey('password-rules-hidden'))
-              : Column(
-                  key: const ValueKey('password-rules-visible'),
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    _PasswordRequirement(
-                      label: '8+ characters and no spaces',
-                      isMet:
-                          password.length >= 8 &&
-                          !RegExp(r'\s').hasMatch(password),
-                    ),
-                    _PasswordRequirement(
-                      label: 'Uppercase and lowercase letters',
-                      isMet:
-                          RegExp(r'[A-Z]').hasMatch(password) &&
-                          RegExp(r'[a-z]').hasMatch(password),
-                    ),
-                    _PasswordRequirement(
-                      label: 'Number and special character',
-                      isMet:
-                          RegExp(r'[0-9]').hasMatch(password) &&
-                          RegExp(r'[^A-Za-z0-9]').hasMatch(password) &&
-                          !RegExp(r'\s').hasMatch(password),
-                    ),
-                  ],
-                ),
-        );
-      },
-    );
-  }
-}
-
-class _PasswordRequirement extends StatelessWidget {
-  const _PasswordRequirement({required this.label, required this.isMet});
-
-  final String label;
-  final bool isMet;
-
-  @override
-  Widget build(BuildContext context) {
-    final isLightMode = Theme.of(context).brightness == Brightness.light;
-    final textColor = isMet
-        ? (isLightMode ? _SignUpScreenState.primaryNavy : Colors.white)
-        : const Color(0xFFDC2626);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
-      child: Row(
-        children: [
-          Semantics(
-            label: '$label: ${isMet ? 'complete' : 'incomplete'}',
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 300),
-              curve: Curves.easeOut,
-              width: 18,
-              height: 18,
-              decoration: BoxDecoration(
-                color: isMet
-                    ? _SignUpScreenState.accentGold
-                    : (isLightMode ? Colors.transparent : Colors.white),
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: isMet
-                      ? _SignUpScreenState.accentGold
-                      : const Color(0xFFDC2626),
-                  width: 1.4,
-                ),
-              ),
-              child: AnimatedSwitcher(
-                duration: const Duration(milliseconds: 260),
-                transitionBuilder: (child, animation) => ScaleTransition(
-                  scale: animation,
-                  child: FadeTransition(opacity: animation, child: child),
-                ),
-                child: Icon(
-                  isMet ? Icons.check_rounded : Icons.close_rounded,
-                  key: ValueKey(isMet),
-                  size: 13,
-                  color: isMet
-                      ? _SignUpScreenState.primaryNavy
-                      : const Color(0xFFDC2626),
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 7),
-          Expanded(
-            child: Text(
-              label,
-              style: TextStyle(
-                color: textColor,
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AccountCreatedDialog extends StatefulWidget {
+class _AccountCreatedDialog extends StatelessWidget {
   const _AccountCreatedDialog();
 
   @override
-  State<_AccountCreatedDialog> createState() => _AccountCreatedDialogState();
-}
-
-class _AccountCreatedDialogState extends State<_AccountCreatedDialog> {
-  late final _AccountCreatedDialogController _screen =
-      _AccountCreatedDialogController(() => widget);
-
-  @override
-  Widget build(BuildContext context) =>
-      GetBuilder<_AccountCreatedDialogController>(
-        init: _screen,
-        global: false,
-        autoRemove: false,
-        builder: (_) => _buildView(context),
-      );
-  @override
-  void dispose() {
-    _screen.onDelete();
-    super.dispose();
-  }
-
-  @override
-  void initState() {
-    super.initState();
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      _screen.change(() => _screen._animate = true);
-    });
-
-    Future<void>.delayed(const Duration(milliseconds: 1300), () {
-      if (!mounted) return;
-      Navigator.of(context).pop();
-    });
-  }
-
-  Widget _buildView(BuildContext context) {
+  Widget build(BuildContext context) {
+    final colors = AuthFormStyle.theme(Theme.of(context)).colorScheme;
+    const check = ExcludeSemantics(child: SuccessBurst(size: 112));
+    final title = Semantics(
+      header: true,
+      child: Text(
+        'Account created',
+        textAlign: TextAlign.center,
+        style: AuthFormStyle.text(
+          size: 20,
+          weight: FontWeight.w700,
+          color: colors.onSurface,
+        ),
+      ),
+    );
     return Dialog(
-      insetPadding: const EdgeInsets.symmetric(horizontal: 36),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22)),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 30),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AnimatedScale(
-              scale: _screen._animate ? 1 : 0.2,
-              duration: const Duration(milliseconds: 420),
-              curve: Curves.elasticOut,
-              child: AnimatedOpacity(
-                opacity: _screen._animate ? 1 : 0,
-                duration: const Duration(milliseconds: 220),
-                child: Container(
-                  width: 82,
-                  height: 82,
-                  decoration: const BoxDecoration(
-                    shape: BoxShape.circle,
-                    color: Color(0xFF22C55E),
-                  ),
-                  child: const Icon(
-                    Icons.check_rounded,
-                    color: Colors.white,
-                    size: 54,
+      backgroundColor: colors.surface,
+      elevation: 0,
+      insetPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+      constraints: const BoxConstraints(maxWidth: 360),
+      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final shortAndWide =
+              constraints.maxHeight < 280 && constraints.maxWidth >= 340;
+          return Padding(
+            padding: const EdgeInsets.fromLTRB(20, 12, 20, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Flexible(
+                  child: SingleChildScrollView(
+                    child: shortAndWide
+                        ? Row(
+                            children: [
+                              check,
+                              const SizedBox(width: 12),
+                              Expanded(child: title),
+                            ],
+                          )
+                        : Column(
+                            children: [check, const SizedBox(height: 8), title],
+                          ),
                   ),
                 ),
-              ),
+                const SizedBox(height: 16),
+                FilledButton(
+                  style: AuthFormStyle.primaryButton,
+                  onPressed: () => Navigator.of(context).pop(),
+                  child: const Text('Log In'),
+                ),
+              ],
             ),
-            const SizedBox(height: 22),
-            const Text(
-              'Account Created Successfully',
-              textAlign: TextAlign.center,
-              style: TextStyle(
-                color: _SignUpScreenState.primaryNavy,
-                fontSize: 18,
-                fontWeight: FontWeight.w800,
-              ),
-            ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

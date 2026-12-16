@@ -187,7 +187,7 @@ void main() {
 
     await tester.pumpAndSettle();
 
-    expect(find.text('Campus Store'), findsNWidgets(2));
+    expect(find.textContaining('Campus Store'), findsNWidgets(2));
     expect(find.text('Nike Air Zoom Pegasus'), findsOneWidget);
     expect(find.text('Adidas Predator Elite'), findsOneWidget);
     expect(find.text('Top Picks'), findsOneWidget);

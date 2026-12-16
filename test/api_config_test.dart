@@ -17,25 +17,28 @@ void main() {
       expect(conversationsUri.hasQuery, isFalse);
     });
 
-    test('keeps current LAN and previous Wi-Fi/hotspot API addresses', () {
-      expect(ApiConfig.serverBaseUrls.first, ApiConfig.baseUrl);
-      expect(
-        ApiConfig.serverBaseUrls,
-        containsAll([
-          'http://192.168.1.11:8000',
-          'http://192.168.0.116:8000',
-          'http://192.168.1.187:8000',
-          'http://192.168.0.122:8000',
-          'http://192.168.137.100:8000',
-          'http://192.168.137.1:8000',
-          'http://127.0.0.1:8000',
-          'http://10.0.2.2:8000',
-        ]),
+    test('only uses the selected local host, even after a public URL', () {
+      const origin = 'http://${ApiConfig.hostIp}:8000';
+      ApiConfig.recordWorkingBaseUrl('https://previous-server.invalid');
+      expect(ApiConfig.serverBaseUrls, [origin]);
+      expect(ApiConfig.mobileApiUrls, ['$origin/api/mobile']);
+      expect(ApiConfig.chatWebSocketUrl, 'ws://${ApiConfig.hostIp}:8001/ws');
+    });
+
+    test('catalog failure makes one attempt on the local server', () async {
+      final requested = <Uri>[];
+      await expectLater(
+        ProductService.fetchApproved(
+          client: MockClient((request) async {
+            requested.add(request.url);
+            throw http.ClientException('offline');
+          }),
+        ),
+        throwsA(isA<ProductLoadException>()),
       );
-      expect(
-        ApiConfig.serverBaseUrls.toSet().length,
-        ApiConfig.serverBaseUrls.length,
-      );
+      expect(requested, [
+        Uri.parse('${ApiConfig.baseUrl}/api/products/approved/'),
+      ]);
     });
   }, skip: ApiConfig.usesPublicServer);
 

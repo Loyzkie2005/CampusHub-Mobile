@@ -6,10 +6,14 @@ import 'package:campushub/module_app/screens/components/auth_form_shell.dart';
 import 'package:campushub/module_app/screens/login_screen.dart';
 import 'package:campushub/module_app/screens/signup_screen.dart';
 import 'package:campushub/module_app/services/theme_service.dart';
+import 'package:campushub/module_app/widgets/common/success_burst.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:lottie/lottie.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 Future<void> openForm(
@@ -20,6 +24,7 @@ Future<void> openForm(
   Brightness brightness = Brightness.light,
   GlobalKey? captureKey,
   bool followSavedTheme = false,
+  bool reduceMotion = false,
 }) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
@@ -40,9 +45,10 @@ Future<void> openForm(
         ? ThemeService.instance.themeMode
         : ThemeMode.light,
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(
-        context,
-      ).copyWith(textScaler: TextScaler.linear(textScale)),
+      data: MediaQuery.of(context).copyWith(
+        textScaler: TextScaler.linear(textScale),
+        disableAnimations: reduceMotion,
+      ),
       child: child!,
     ),
     onGenerateRoute: AppRouter.onGenerateRoute,
@@ -68,10 +74,9 @@ Finder submitButton(bool signup) =>
 void main() {
   setUpAll(() async {
     // Measure the actual bundled font, rather than the test framework's Ahem font.
-    await (FontLoader('Montserrat')..addFont(
-          rootBundle.load('assets/fonts/Montserrat-VariableFont_wght.ttf'),
-        ))
-        .load();
+    await (FontLoader(
+      'Inter',
+    )..addFont(rootBundle.load('assets/fonts/inter/InterVariable.ttf'))).load();
   });
   for (final signup in [false, true]) {
     final page = signup ? 'signup' : 'login';
@@ -110,7 +115,7 @@ void main() {
           );
           expect(heading.center.dx, closeTo(size.width / 2, 1));
           final input = tester.widget<TextField>(find.byType(TextField).first);
-          expect(input.style!.fontFamily, 'Montserrat');
+          expect(input.style!.fontFamily, 'Inter');
           expect(
             tester.getSize(find.byType(TextFormField).first).height,
             inInclusiveRange(52, 56),
@@ -286,16 +291,123 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  for (final brightness in Brightness.values) {
+    testWidgets(
+      'Successful signup shows the checkout check in ${brightness.name}',
+      (tester) async {
+        final reduceMotion = brightness == Brightness.dark;
+        await http.runWithClient(
+          () async {
+            await openForm(
+              tester,
+              signup: false,
+              brightness: brightness,
+              textScale: 2,
+              reduceMotion: reduceMotion,
+            );
+            final signupLink = find.widgetWithText(TextButton, 'Sign Up');
+            await tester.ensureVisible(signupLink);
+            await tester.tap(signupLink);
+            await tester.pumpAndSettle();
+
+            const values = [
+              'Jamie',
+              'Reyes',
+              'demo_student',
+              'signup@example.test',
+              'DemoPass123!',
+              'DemoPass123!',
+            ];
+            for (var i = 0; i < values.length; i++) {
+              final field = find.byType(TextFormField).at(i);
+              await tester.enterText(field, values[i]);
+              await tester.pump();
+            }
+            FocusManager.instance.primaryFocus?.unfocus();
+            await tester.pumpAndSettle();
+            final terms = find.byKey(const Key('signup-terms-checkbox'));
+            await Scrollable.ensureVisible(
+              tester.element(terms),
+              alignment: 0.5,
+            );
+            await tester.pump();
+            await tester.tap(terms);
+            await tester.pumpAndSettle();
+            await tester.tap(find.widgetWithText(FilledButton, 'I Agree'));
+            await tester.pumpAndSettle();
+            expect(tester.widget<Checkbox>(terms).value, isTrue);
+            if (reduceMotion) {
+              tester.view.physicalSize = const Size(568, 320);
+              await tester.pumpAndSettle();
+            }
+            final submit = submitButton(true);
+            await Scrollable.ensureVisible(
+              tester.element(submit),
+              alignment: 0.5,
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(submit);
+            await tester.pump();
+            await tester.pump(const Duration(milliseconds: 300));
+            await tester.pump();
+
+            final dialog = find.byType(Dialog);
+            final check = find.byType(SuccessBurst);
+            expect(dialog, findsOneWidget);
+            final lottie = tester.widget<Lottie>(find.byType(Lottie));
+            final controller = lottie.controller! as AnimationController;
+            expect(find.text('Account created'), findsOneWidget);
+            expect(tester.getSize(check), const Size.square(112));
+            expect(
+              tester.widget<Dialog>(dialog).backgroundColor,
+              brightness == Brightness.light
+                  ? AuthFormStyle.surface
+                  : AuthFormStyle.darkSurface,
+            );
+            expect(controller.isAnimating, !reduceMotion);
+            if (reduceMotion) {
+              expect(controller.value, SuccessBurst.finishedFrame);
+            }
+            await tester.pump(const Duration(seconds: 4));
+            expect(dialog, findsOneWidget);
+            expect(controller.isAnimating, isFalse);
+            final logIn = find.descendant(
+              of: dialog,
+              matching: find.widgetWithText(FilledButton, 'Log In'),
+            );
+            expect(logIn.hitTestable(), findsOneWidget);
+            await tester.tap(logIn);
+            await tester.pumpAndSettle();
+            expect(dialog, findsNothing);
+            expect(find.byType(LoginScreen), findsOneWidget);
+            expect(
+              tester
+                  .widget<TextFormField>(find.byType(TextFormField).first)
+                  .controller!
+                  .text,
+              'server_demo_student',
+            );
+            expect(tester.takeException(), isNull);
+          },
+          () => MockClient((request) async {
+            expect(request.method, 'POST');
+            expect(request.url.path, '/api/mobile/signup/');
+            return http.Response(
+              '{"user":{"username":"server_demo_student"}}',
+              201,
+            );
+          }),
+        );
+      },
+    );
+  }
+
   testWidgets('optional actual form renders with bundled fonts and photo', (
     tester,
   ) async {
     final output = Platform.environment['AUTH_LAYOUT_CAPTURE_DIR'];
     if (output == null || output.isEmpty) return;
     await tester.runAsync(() async {
-      await (FontLoader('Montserrat')..addFont(
-            rootBundle.load('assets/fonts/Montserrat-VariableFont_wght.ttf'),
-          ))
-          .load();
       await (FontLoader(
         'MaterialIcons',
       )..addFont(rootBundle.load('fonts/MaterialIcons-Regular.otf'))).load();
@@ -317,7 +429,13 @@ void main() {
         );
         await tester.runAsync(() async {
           final context = capture.currentContext!;
-          await precacheImage(const AssetImage('assets/img/bg.png'), context);
+          final header = find.byKey(
+            Key('${signup ? 'signup' : 'login'}-header-surface'),
+          );
+          final photo = tester.widget<Image>(
+            find.descendant(of: header, matching: find.byType(Image)),
+          );
+          await precacheImage(photo.image, context);
           if (!context.mounted) return;
           await precacheImage(
             AssetImage(
@@ -365,7 +483,9 @@ void main() {
     testWidgets(
       '$page theme toggle changes the actual form and saves the choice',
       (tester) async {
-        SharedPreferences.setMockInitialValues({'campushub_light_theme': true});
+        SharedPreferences.setMockInitialValues({
+          'campushub_light_theme_v2': true,
+        });
         await ThemeService.instance.load();
         await openForm(
           tester,
@@ -389,7 +509,7 @@ void main() {
         );
         expect(find.text('CampusHub', findRichText: true), findsNothing);
         final preferences = await SharedPreferences.getInstance();
-        expect(preferences.getBool('campushub_light_theme'), isFalse);
+        expect(preferences.getBool('campushub_light_theme_v2'), isFalse);
         expect(
           tester
               .widget<TextFormField>(find.byType(TextFormField).first)
@@ -428,7 +548,7 @@ void main() {
           tester.widget<TextField>(find.byType(TextField).first).style!.color,
           AuthFormStyle.navy,
         );
-        expect(preferences.getBool('campushub_light_theme'), isTrue);
+        expect(preferences.getBool('campushub_light_theme_v2'), isTrue);
         expect(
           tester
               .widget<TextFormField>(find.byType(TextFormField).first)

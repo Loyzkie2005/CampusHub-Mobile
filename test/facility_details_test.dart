@@ -429,7 +429,7 @@ void main() {
     );
     expect(find.byType(Divider), findsNothing);
     final back = tester.widget<IconButton>(iconButton('Back'));
-    expect((back.icon as Icon).icon, Icons.chevron_left_rounded);
+    expect((back.icon as Icon).icon, Icons.arrow_back);
     final headerReview = find.byKey(const ValueKey('facility-header-review'));
     expect(
       find.descendant(of: headerReview, matching: find.text('No reviews yet')),
@@ -1258,13 +1258,9 @@ void main() {
       });
       expect(dots, findsNWidgets(5));
       expect(find.text('1 / 23'), findsNothing);
-      expect(
-        tester
-            .widget<IconButton>(iconButton('Previous facility photo'))
-            .onPressed,
-        isNull,
-      );
-      for (final tooltip in ['Back', 'Save facility', 'Next facility photo']) {
+      expect(iconButton('Previous facility photo'), findsNothing);
+      expect(iconButton('Next facility photo'), findsNothing);
+      for (final tooltip in ['Back', 'Save facility']) {
         final control = tester.widget<IconButton>(iconButton(tooltip));
         expect(control.style!.backgroundColor!.resolve({}), Colors.transparent);
         expect(
@@ -1272,12 +1268,12 @@ void main() {
           greaterThanOrEqualTo(48),
         );
       }
-      await tester.tap(iconButton('Next facility photo'));
-      await tester.pumpAndSettle();
-      expect(find.text('2 / 23'), findsNothing);
       final controller = tester
           .widget<PageView>(find.byType(PageView))
           .controller!;
+      await tester.drag(find.byType(PageView), const Offset(-350, 0));
+      await tester.pumpAndSettle();
+      expect(find.text('2 / 23'), findsNothing);
       expect(controller.page, 1);
       controller.jumpToPage(11);
       await tester.pumpAndSettle();
@@ -1292,7 +1288,7 @@ void main() {
         find.byKey(const ValueKey('facility-carousel-dot-0')),
         findsNothing,
       );
-      await tester.tap(iconButton('Previous facility photo'));
+      await tester.drag(find.byType(PageView), const Offset(350, 0));
       await tester.pumpAndSettle();
       expect(find.text('11 / 23'), findsNothing);
       expect(controller.page, 10);
@@ -1300,21 +1296,12 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('23 / 23'), findsNothing);
       expect(controller.page, 22);
-      expect(
-        tester.widget<IconButton>(iconButton('Next facility photo')).onPressed,
-        isNull,
-      );
       final scroll = tester
           .state<ScrollableState>(find.byType(Scrollable).first)
           .position;
       scroll.jumpTo(500);
       await tester.pumpAndSettle();
-      for (final tooltip in [
-        'Back',
-        'Save facility',
-        'Previous facility photo',
-        'Next facility photo',
-      ]) {
+      for (final tooltip in ['Back', 'Save facility']) {
         expect(iconButton(tooltip).hitTestable(), findsNothing);
       }
       expect(find.text('Request Booking').hitTestable(), findsOneWidget);

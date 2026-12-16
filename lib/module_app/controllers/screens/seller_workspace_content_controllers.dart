@@ -7,10 +7,13 @@ class SellerWorkspaceContentController extends CampusScreenController {
   SellerWorkspaceContent get widget => _readWidget();
   bool _showBundleHistory = false;
   bool _showEarlierShares = false;
-  bool _savingDelivery = false;
-  bool? _savedDelivery;
+  String _bundleProduct = '';
+
   String _productSearch = '';
-  String _productFilter = 'all';
+  String _productType = 'all';
+  String _productStatusFilter = 'all';
+  String _productSort = 'newest';
+  String? _inventoryProductId;
   String _inventorySearch = '';
   String _inventoryFilter = 'all';
   String _orderSearch = '';

@@ -9,6 +9,7 @@ class ProductDetailsScreenController extends CampusScreenController {
   int _ownershipVersion = 0;
   bool? _ownsProduct;
   List<ProductItem> _relatedProducts = const [];
+  String _relatedMode = "none";
   bool _sellerOnline = false;
   int _selectedImageIndex = 0;
   bool _isAddingToCart = false;

@@ -155,7 +155,13 @@ class FacilityBookingService {
   static String dayStatus(List<Map<String, dynamic>>? slots) {
     if (slots == null) return 'unknown';
     if (slots.any(isAvailableSlot)) return 'available';
-    for (final status in ['maintenance', 'class', 'blocked', 'reserved']) {
+    for (final status in [
+      'maintenance',
+      'class',
+      'blocked',
+      'pending',
+      'reserved',
+    ]) {
       if (slots.any((slot) => slot['status'] == status)) return status;
     }
     return 'not_bookable';

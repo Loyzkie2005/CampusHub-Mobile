@@ -7,6 +7,12 @@ class MessagesPageController extends CampusScreenController {
   MessagesPage get widget => _readWidget();
   bool _loading = true;
   String? _error;
+  String _tab = 'all';
+
+  void setTab(String tab) {
+    if (_tab == tab) return;
+    change(() => _tab = tab);
+  }
 }
 
 /// Presentation state for [ChatConversationScreen]. Django remains authoritative.
@@ -15,6 +21,11 @@ class ChatConversationScreenController extends CampusScreenController {
   final ChatConversationScreen Function() _readWidget;
   ChatConversationScreen get widget => _readWidget();
   final List<ChatMessage> _messages = [];
+  final Set<String> _hiddenMessageKeys = <String>{};
+  final Set<String> _expandedTimeKeys = <String>{};
+  ChatMessage? _replyingTo;
+  int _clearedUpToId = 0;
+  DateTime? _clearedAt;
   bool _loading = true;
   bool _sending = false;
   bool _typingActive = false;

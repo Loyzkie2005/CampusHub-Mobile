@@ -40,7 +40,7 @@ class ProductTagInput extends StatefulWidget {
     tags.text = items.join(', ');
   }
 
-  /// Next also commits unfinished text so a seller cannot accidentally lose it.
+  /// Continue also commits unfinished text so a seller cannot accidentally lose it.
   static void commit(TextEditingController tags, TextEditingController entry) {
     _add(tags, entry.text.split(RegExp(r'[,\n]')));
     entry.clear();
@@ -92,6 +92,23 @@ class _ProductTagInputState extends State<ProductTagInput> {
     );
   }
 
+  TextStyle get _chipStyle => AppTypography.helper.copyWith(
+    color: ProductFormStyle.navy,
+    fontWeight: FontWeight.w600,
+  );
+
+  double _textWidth(BuildContext context, String text, TextStyle style) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      maxLines: 1,
+    )..layout();
+    final width = painter.width.ceilToDouble();
+    painter.dispose();
+    return width;
+  }
+
   @override
   Widget build(BuildContext context) => GestureDetector(
     onTap: widget.enabled ? _focus.requestFocus : null,
@@ -111,88 +128,120 @@ class _ProductTagInputState extends State<ProductTagInput> {
       child: ConstrainedBox(
         constraints: const BoxConstraints(minHeight: 50),
         child: LayoutBuilder(
-          builder: (context, constraints) => Align(
-            alignment: AlignmentDirectional.centerStart,
-            child: Wrap(
-              spacing: 6,
-              runSpacing: 2,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                for (final tag in ProductTagInput.values(widget.tags))
-                  ConstrainedBox(
-                    constraints: BoxConstraints(maxWidth: constraints.maxWidth),
-                    child: InputChip(
-                      key: ValueKey('product-tag-$tag'),
-                      label: Text(
-                        tag,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                      tooltip: tag,
-                      isEnabled: widget.enabled,
-                      onDeleted: !widget.enabled
-                          ? null
-                          : () {
-                              widget.tags.text = ProductTagInput.values(
-                                widget.tags,
-                              ).where((value) => value != tag).join(', ');
-                            },
-                      deleteIcon: const Icon(LucideIcons.x, size: 16),
-                      deleteButtonTooltipMessage: 'Remove tag $tag',
-                      backgroundColor: const Color(0xFFEEF0F8),
-                      side: const BorderSide(
-                        color: ProductFormStyle.navy,
-                        width: 1,
-                      ),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(999),
-                      ),
-                      labelStyle: AppTypography.helper.copyWith(
-                        color: ProductFormStyle.navy,
-                        fontWeight: FontWeight.w600,
-                      ),
-                      deleteIconColor: ProductFormStyle.navy,
-                      materialTapTargetSize: MaterialTapTargetSize.padded,
-                    ),
-                  ),
-                SizedBox(
-                  width: ProductTagInput.values(widget.tags).isEmpty
-                      ? constraints.maxWidth
-                      : math.min(
-                          160 * MediaQuery.textScalerOf(context).scale(1),
-                          constraints.maxWidth,
-                        ),
-                  child: TextFormField(
-                    key: const ValueKey('product-tags'),
-                    focusNode: _focus,
-                    controller: widget.entry,
-                    style: AppTypography.input,
-                    enabled: widget.enabled,
-                    textInputAction: TextInputAction.done,
-                    onChanged: _changed,
-                    onEditingComplete: () {},
-                    onFieldSubmitted: (_) =>
-                        ProductTagInput.commit(widget.tags, widget.entry),
-                    decoration: InputDecoration(
-                      hintText: ProductTagInput.values(widget.tags).isEmpty
-                          ? 'e.g. homemade, snacks'
-                          : 'Add a tag',
-                      hintStyle: AppTypography.placeholder.copyWith(
-                        color: ProductFormStyle.muted,
-                      ),
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      disabledBorder: InputBorder.none,
-                      filled: false,
-                      isDense: true,
-                      contentPadding: const EdgeInsets.symmetric(vertical: 6),
-                    ),
-                  ),
+          builder: (context, constraints) {
+            final tags = ProductTagInput.values(widget.tags);
+            final available = constraints.maxWidth;
+            const spacing = 6.0;
+            final chipWidths = [
+              for (final tag in tags)
+                math.min(
+                  available,
+                  math.max(56.0, _textWidth(context, tag, _chipStyle) + 48),
                 ),
-              ],
-            ),
-          ),
+            ];
+            var used = 0.0;
+            for (final width in chipWidths) {
+              final next = used == 0 ? width : used + spacing + width;
+              used = next > available ? width : next;
+            }
+            final remaining = math.max(
+              0.0,
+              available - used - (tags.isEmpty ? 0 : spacing),
+            );
+            final minimum = math.min(
+              available,
+              _textWidth(
+                    context,
+                    'Add a tag',
+                    widget.decoration.hintStyle ?? AppTypography.placeholder,
+                  ) +
+                  8,
+            );
+            final entryWidth = remaining >= minimum ? remaining : available;
+            return Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 2,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  for (var i = 0; i < tags.length; i++)
+                    SizedBox(
+                      width: chipWidths[i],
+                      child: InputChip(
+                        key: ValueKey('product-tag-${tags[i]}'),
+                        label: Text(
+                          tags[i],
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                        isEnabled: widget.enabled,
+                        onDeleted: !widget.enabled
+                            ? null
+                            : () {
+                                widget.tags.text = ProductTagInput.values(
+                                  widget.tags,
+                                ).where((value) => value != tags[i]).join(', ');
+                              },
+                        deleteIcon: const Icon(LucideIcons.x, size: 16),
+                        deleteButtonTooltipMessage: 'Remove tag ${tags[i]}',
+                        backgroundColor: const Color(0xFFEEF0F8),
+                        side: const BorderSide(
+                          color: ProductFormStyle.navy,
+                          width: 1,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        labelStyle: _chipStyle,
+                        padding: EdgeInsets.zero,
+                        labelPadding: const EdgeInsets.symmetric(horizontal: 6),
+                        visualDensity: VisualDensity.standard,
+                        deleteIconColor: ProductFormStyle.navy,
+                        materialTapTargetSize: MaterialTapTargetSize.padded,
+                      ),
+                    ),
+                  SizedBox(
+                    width: entryWidth,
+                    child: TextFormField(
+                      key: const ValueKey('product-tags'),
+                      focusNode: _focus,
+                      controller: widget.entry,
+                      style: AppTypography.input.copyWith(
+                        color: ProductFormStyle.navy,
+                        letterSpacing: 0,
+                        fontVariations: const [FontVariation('wght', 400)],
+                      ),
+                      enabled: widget.enabled,
+                      textInputAction: TextInputAction.done,
+                      onChanged: _changed,
+                      onEditingComplete: () {},
+                      onFieldSubmitted: (_) =>
+                          ProductTagInput.commit(widget.tags, widget.entry),
+                      decoration: InputDecoration(
+                        hintText: ProductTagInput.values(widget.tags).isEmpty
+                            ? (widget.decoration.hintText ??
+                                  'Enter product tags')
+                            : 'Add a tag',
+                        hintStyle:
+                            widget.decoration.hintStyle ??
+                            AppTypography.placeholder.copyWith(
+                              color: const Color(0xFF515568),
+                            ),
+                        border: InputBorder.none,
+                        enabledBorder: InputBorder.none,
+                        focusedBorder: InputBorder.none,
+                        disabledBorder: InputBorder.none,
+                        filled: false,
+                        isDense: true,
+                        contentPadding: const EdgeInsets.symmetric(vertical: 6),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            );
+          },
         ),
       ),
     ),

@@ -7,6 +7,9 @@ import '../config/api_config.dart';
 import 'seller_application_service.dart';
 import '../models/product_item.dart';
 import '../session/session_service.dart';
+import '../controllers/favorites_controller.dart';
+import 'search_history_service.dart';
+import 'buyer_recommendation_signals.dart';
 
 class ProductLoadException implements Exception {
   const ProductLoadException(this.message);
@@ -17,10 +20,15 @@ class ProductLoadException implements Exception {
 
 /// Optional Home feed with the server's recommendation source.
 class RecommendedFeed {
-  const RecommendedFeed({required this.products, required this.personalized});
+  const RecommendedFeed({
+    required this.products,
+    required this.personalized,
+    this.mode = "none",
+  });
 
   final List<ProductItem> products;
   final bool personalized;
+  final String mode;
 }
 
 /// Category name and expiry flag supplied by the shared Django registry.
@@ -225,6 +233,31 @@ class ProductService {
     }
   }
 
+  static Future<http.Response> _recommendationRequest(
+    Uri uri,
+    Map<String, String> headers,
+    int? userId, {
+    required bool useBehavior,
+  }) async {
+    if (useBehavior &&
+        userId != null &&
+        headers.containsKey('Authorization') &&
+        (await SessionService.loadUser())?.id == userId) {
+      final searches = await SearchHistoryService.instance.searchesFor(userId);
+      final carts = await BuyerRecommendationSignals.cartIdsFor(userId);
+      if (searches.isNotEmpty || carts.isNotEmpty) {
+        return http
+            .post(
+              uri,
+              headers: {...headers, 'Content-Type': 'application/json'},
+              body: jsonEncode({'search_terms': searches, 'cart_ids': carts}),
+            )
+            .timeout(const Duration(seconds: 6));
+      }
+    }
+    return http.get(uri, headers: headers).timeout(const Duration(seconds: 6));
+  }
+
   /// GET /api/products/recommended/ — scikit-learn TF-IDF recommendations.
   static Future<List<Map<String, dynamic>>> fetchRecommended({
     int? userId,
@@ -232,6 +265,14 @@ class ProductService {
     int? seedProductId,
     bool personalizedOnly = false,
   }) async {
+    final favoriteIds = userId == null || seedProductId != null
+        ? <int>[]
+        : await FavoritesController.instance.productIdsFor(userId);
+    final token = await SessionService.loadChatToken();
+    final headers = {
+      'Accept': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
     for (final baseUrl in _baseUrls) {
       try {
         final query = <String, String>{
@@ -239,20 +280,26 @@ class ProductService {
           if (userId != null) 'user_id': '$userId',
           if (seedProductId != null) 'product_id': '$seedProductId',
           if (personalizedOnly) 'personalized_only': '1',
+          if (favoriteIds.isNotEmpty) 'favorite_ids': favoriteIds.join(','),
         };
         final uri = Uri.parse(
           '$baseUrl/api/products/recommended/',
         ).replace(queryParameters: query);
 
-        final response = await http
-            .get(uri, headers: const {'Accept': 'application/json'})
-            .timeout(const Duration(seconds: 6));
+        final response = await _recommendationRequest(
+          uri,
+          headers,
+          userId,
+          useBehavior: seedProductId == null,
+        );
 
         if (response.statusCode >= 200 && response.statusCode < 300) {
           ApiConfig.recordWorkingBaseUrl(baseUrl);
           final decoded = jsonDecode(response.body) as Map<String, dynamic>;
           // An older server may ignore the new flag and return general items.
-          if (personalizedOnly && decoded['personalized_only'] != true) {
+          if (personalizedOnly &&
+              (decoded['personalized_only'] != true ||
+                  decoded['personalized'] != true)) {
             return [];
           }
           final rows = decoded['products'] as List<dynamic>? ?? [];
@@ -270,22 +317,50 @@ class ProductService {
   static Future<RecommendedFeed> fetchRecommendedFeed({
     required int? userId,
     int limit = 8,
+    int? seedProductId,
+    String feed = 'default',
+    bool personalizedOnly = false,
   }) async {
+    final favoriteIds =
+        userId == null || seedProductId != null || feed != 'default'
+        ? <int>[]
+        : await FavoritesController.instance.productIdsFor(userId);
+    final token = await SessionService.loadChatToken();
+    final headers = {
+      'Accept': 'application/json',
+      if (token != null && token.isNotEmpty) 'Authorization': 'Bearer $token',
+    };
     for (final baseUrl in _baseUrls) {
       try {
         final uri = Uri.parse('$baseUrl/api/products/recommended/').replace(
           queryParameters: {
             'limit': '$limit',
             if (userId != null) 'user_id': '$userId',
+            if (seedProductId != null) 'product_id': '$seedProductId',
+            if (feed != 'default') 'feed': feed,
+            if (personalizedOnly) 'personalized_only': '1',
+            if (favoriteIds.isNotEmpty) 'favorite_ids': favoriteIds.join(','),
           },
         );
-        final response = await http
-            .get(uri, headers: const {'Accept': 'application/json'})
-            .timeout(const Duration(seconds: 6));
+        final response = await _recommendationRequest(
+          uri,
+          headers,
+          userId,
+          useBehavior: seedProductId == null && feed == 'default',
+        );
         if (response.statusCode < 200 || response.statusCode >= 300) continue;
         final decoded = jsonDecode(response.body) as Map<String, dynamic>;
+        if (personalizedOnly &&
+            (decoded['personalized_only'] != true ||
+                decoded['personalized'] != true)) {
+          return const RecommendedFeed(products: [], personalized: false);
+        }
+        if (feed != 'default' &&
+            (decoded['feed'] != feed || decoded['mode'] != feed)) {
+          return const RecommendedFeed(products: [], personalized: false);
+        }
         final rows = decoded['products'] as List;
-        final feed = RecommendedFeed(
+        final result = RecommendedFeed(
           products: rows
               .map(
                 (row) =>
@@ -293,9 +368,10 @@ class ProductService {
               )
               .toList(growable: false),
           personalized: decoded['personalized'] == true,
+          mode: decoded['mode'] is String ? decoded['mode'] as String : 'none',
         );
         ApiConfig.recordWorkingBaseUrl(baseUrl);
-        return feed;
+        return result;
       } catch (_) {
         // Optional data: try the next configured host before hiding the section.
       }
@@ -324,7 +400,7 @@ class ProductService {
     if (token == null || token.isEmpty) return;
     for (final baseUrl in _baseUrls) {
       try {
-        await http
+        final response = await http
             .post(
               Uri.parse('$baseUrl/api/products/interaction/'),
               headers: {
@@ -339,7 +415,11 @@ class ProductService {
               }),
             )
             .timeout(const Duration(seconds: 4));
-        return;
+        if (response.statusCode >= 200 && response.statusCode < 300) {
+          BuyerRecommendationSignals.changed(userId);
+          return;
+        }
+        if (response.statusCode >= 400 && response.statusCode < 500) return;
       } catch (_) {}
     }
   }

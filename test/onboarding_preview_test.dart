@@ -20,22 +20,21 @@ void main() {
         await tester.pumpAndSettle();
         expect(find.byType(ProfileSetupScreen), findsOneWidget);
         expect(find.text('LOCAL PREVIEW — nothing is saved'), findsOneWidget);
-        expect(find.text('Additional Information'), findsOneWidget);
-        await tester.tap(find.byType(DropdownButtonFormField<String>));
-        await tester.pumpAndSettle();
-        await tester.tap(find.text('Guest / Visitor').last);
+        expect(find.text('Set Up Profile'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey('account-type-guest')));
         await tester.pumpAndSettle();
         await tester.tap(find.text('Next'));
         await tester.pumpAndSettle();
-        await tester.enterText(find.byType(TextFormField), '09170000000');
-        await tester.tap(find.text('Finish'));
+        await tester.enterText(find.byType(TextFormField), '9170000000');
         await tester.pumpAndSettle();
-        expect(find.text('Personalize'), findsOneWidget);
-        await tester.scrollUntilVisible(find.text('Skip for Now'), 180);
+        await tester.tap(find.text('Next'));
+        await tester.pumpAndSettle();
+        expect(find.text('Set Up Profile'), findsOneWidget);
+        expect(tester.widget<OnboardingStepProgressBar>(find.byType(OnboardingStepProgressBar)).step, 4);
         await tester.tap(find.text('Skip for Now'));
         await tester.pumpAndSettle();
-        expect(find.text('Welcome to CampusHub! 🎉'), findsOneWidget);
-        await tester.tap(find.text('Get Started'));
+        expect(find.text("You're All Set, Preview!"), findsOneWidget);
+        await tester.tap(find.text('Start Exploring'));
         await tester.pumpAndSettle();
         expect(find.text('Preview complete'), findsOneWidget);
         expect(
@@ -47,7 +46,7 @@ void main() {
         expect(previousStore.getString('real-session-fixture'), 'preserve');
         await tester.tap(find.text('Preview Additional Information Again'));
         await tester.pumpAndSettle();
-        expect(find.text('Additional Information'), findsOneWidget);
+        expect(find.text('Set Up Profile'), findsOneWidget);
         expect(tester.takeException(), isNull);
       }, () => backend.client());
     },

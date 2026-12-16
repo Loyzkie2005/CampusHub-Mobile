@@ -39,6 +39,174 @@
       "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/618x618/1F34B.png",
       "sha256": "d2f2bc2bdf10ba4e10f73631cf3ff8a134ce6ebb42b6b5b9e1683ca958d7a1db",
       "bytes": 8695
+    },
+    {
+      "asset": "om-P07.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F34C.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "0d38821369f32bf88f39df7f7b2aba9d3c9fdfefc5246854f8e8d28ef5b95096",
+      "bytes": 66606
+    },
+    {
+      "asset": "om-P08.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1FAD7.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "5838a6b3df03f659cf47547b558b19287794368215a4a7618665614dad28554f",
+      "bytes": 79563
+    },
+    {
+      "asset": "om-P09.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F32F.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "19077663cdce3725167c476d4469bf1197e45f342774113e288c8498d92d9bcf",
+      "bytes": 68018
+    },
+    {
+      "asset": "om-P10.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F964.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "575f2e9bc0563cfe0b75f479f72aadafc9e2431f4ca6f7b23d9444627fcd9e2e",
+      "bytes": 27183
+    },
+    {
+      "asset": "om-P11.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F359.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "c4a202fe9ae3998b4e486e8ce500c1db9c2208f08498e57d7481fc68ee385f92",
+      "bytes": 32126
+    },
+    {
+      "asset": "om-P12.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F9CA.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "2a97d60b3bfe6b37b1ff1d20e86708a1be271c674bd36c321415573ed1711a3d",
+      "bytes": 59458
+    },
+    {
+      "asset": "om-P13.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F362.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "23689bd2eac42e00101616c565aa0fc1e78c8fa9111842b446d1a5434f9813bb",
+      "bytes": 78568
+    },
+    {
+      "asset": "om-P14.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F365.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "4f91bf66b14b2fa979b88f5ee05401ae015221304c892a74dc60e11c9609bea7",
+      "bytes": 124567
+    },
+    {
+      "asset": "om-P15.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F9C0.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "ecac8c0b7b81e708de53065c0e2661de49b0d3001966e0778e5fe7071484812d",
+      "bytes": 86598
+    },
+    {
+      "asset": "om-P16.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F965.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "b91e99075e07313b7a27df2298b7467324d7fdd58e4956e1d4208645a2835882",
+      "bytes": 129148
+    },
+    {
+      "asset": "om-P17.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F32D.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "33e1917a801b1e2e395119b98e74558f633171e715971db0b15900d57cc403fd",
+      "bytes": 117554
+    },
+    {
+      "asset": "om-P18.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/2615.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "4e0a024dfbd16c165b61e128322f0aaceb5f54b67acfee00df5db7649f6b4d8e",
+      "bytes": 36803
+    },
+    {
+      "asset": "om-P19.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F35E.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "d5c1597c45577caab8739c76f5383f86e972e9074e4050c03469eb0aaf0eb351",
+      "bytes": 22299
+    },
+    {
+      "asset": "om-P20.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F963.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "10a9179a75e23033ab807a398c0bb8aafc0931f82c05e4dbacbc152214141852",
+      "bytes": 70607
+    },
+    {
+      "asset": "om-P21.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F36E.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "fcf1122e60062d4147d58cd977c0e3d58f3bac231b1970a0db98e9d5a462e38e",
+      "bytes": 97137
+    },
+    {
+      "asset": "om-P22.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F9C1.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "ed7b170eada03372dbc94590aacfe70be1b1b6779944527aecdb514c56150504",
+      "bytes": 130516
+    },
+    {
+      "asset": "om-P23.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F364.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "8c64e46ebb8a1d5e827d29261615cb5b74c2c1b0b7e6cc2c763fccf866d24f59",
+      "bytes": 98430
+    },
+    {
+      "asset": "om-P24.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F35A.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "6ac9ca2e902585a5072f24786e783246d27146ec8e1e7b9ae7a797dddbd64b1d",
+      "bytes": 58756
+    },
+    {
+      "asset": "om-P25.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F357.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "8526504ba54b2879e293056a7cb3ae646ed73ca9b5d9875bc3eec2dd5fd35677",
+      "bytes": 35158
+    },
+    {
+      "asset": "om-P26.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F991.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "c84aa5e6f4fadc03a06e637420fc31a118203dd9005570c811f874f07ded739d",
+      "bytes": 85478
+    },
+    {
+      "asset": "om-P27.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F96D.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "b5cf8aaaf6cb3df61712f088f3520a7967ff743cdf1f426fdea48eabc59bc93e",
+      "bytes": 78945
+    },
+    {
+      "asset": "om-P28.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F35F.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "4cbccbba202ca970b27d7af49a8c398aaa55550375bf461e5108d4ce4682c2df",
+      "bytes": 61370
+    },
+    {
+      "asset": "om-P29.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F95E.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "d48cd95f63c9cff047454e633d222778a140bde6c3eadfe493a0f3289672d222",
+      "bytes": 127674
+    },
+    {
+      "asset": "om-P30.png",
+      "source": "https://raw.githubusercontent.com/hfg-gmuend/openmoji/17.0.0/color/svg/1F9CB.svg",
+      "changes": "Rendered from the original SVG to a 618x618 PNG; artwork unchanged.",
+      "sha256": "81097cbd6a267271957da88fdff81c515c62762fb69309e6e3b35676e467bf2f",
+      "bytes": 97380
     }
   ]
 }

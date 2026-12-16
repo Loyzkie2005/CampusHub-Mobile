@@ -42,6 +42,23 @@ final masters = {
 };
 http.Client client() => MockClient((request) async {
   expect(request.method, 'GET');
+  if (request.url.path.endsWith('/api/orders/')) {
+    return http.Response(
+      jsonEncode({
+        'orders': [
+          {
+            'id': 91,
+            'product_name': 'Saved notebook',
+            'quantity': 2,
+            'total_price': '50.00',
+            'status': 'pending',
+          },
+        ],
+      }),
+      200,
+      headers: const {'content-type': 'application/json'},
+    );
+  }
   return http.Response(
     jsonEncode(
       request.url.path.contains('academic-options')
@@ -124,8 +141,7 @@ void main() {
           'ACCOUNT',
           'SHOPPING & SELLING',
           'COMMUNICATION',
-          'SETTINGS & PRIVACY',
-          'HELP & SUPPORT',
+          'SETTINGS & SUPPORT',
         ]) {
           expect(find.text(title), findsOneWidget);
         }
@@ -189,9 +205,146 @@ void main() {
           Colors.white,
         );
         expect(find.text('2026001234'), findsNWidgets(2));
-        expect(find.text('Contact Number'), findsOneWidget);
+        expect(find.text('Identity'), findsOneWidget);
+        expect(find.text('Academic information'), findsOneWidget);
+        expect(find.text('Phone number'), findsOneWidget);
+        expect(find.text('+63 917 123 4567'), findsOneWidget);
+        expect(find.text('Verified'), findsOneWidget);
+        expect(find.text('Verify'), findsNothing);
+        expect(find.text('SMS Ready'), findsNothing);
+        expect(find.text('CONTACT & VERIFICATION'), findsNothing);
         expect(tester.takeException(), isNull);
       }, client);
+    },
+  );
+
+  testWidgets(
+    'inline Verify displays the backend result and keeps raw contact',
+    (tester) async {
+      final pendingUser = {
+        ...user,
+        'email_verified': false,
+        'contact_number': '+63 (917) 123-4567',
+      };
+      SharedPreferences.setMockInitialValues({
+        'campushub_logged_user': jsonEncode(pendingUser),
+        'campushub_chat_token': 'test-token',
+      });
+      final calls = <String>[];
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: PersonalInformationPage(
+                user: AuthUser.fromJson(pendingUser),
+              ),
+            ),
+          );
+          expect(find.text('Unverified'), findsOneWidget);
+          expect(find.text('Verified'), findsNothing);
+          expect(find.text('+63 917 123 4567'), findsOneWidget);
+          final verify = find.widgetWithText(TextButton, 'Verify');
+          expect(tester.getSize(verify).shortestSide, greaterThanOrEqualTo(48));
+
+          await tap(tester, 'Verify');
+          final dialog = tester.widget<AccountRecoveryDialog>(
+            find.byType(AccountRecoveryDialog),
+          );
+          expect(dialog.initialEmail, pendingUser['email']);
+          expect(dialog.initialPhone, pendingUser['contact_number']);
+          expect(dialog.verificationToken, 'test-token');
+          await tap(tester, 'Send Verification Code');
+          await tester.enterText(find.byType(TextField).first, '123456');
+          await tester.pumpAndSettle();
+          await tap(tester, 'Verify Code');
+          await tap(tester, 'Continue');
+
+          expect(calls, [
+            '/api/mobile/password-reset/',
+            '/api/mobile/password-reset/verify/',
+          ]);
+          expect(find.text('Verified'), findsOneWidget);
+          expect(find.text('Verify'), findsNothing);
+          expect(find.text('Unverified'), findsNothing);
+          expect(
+            (await SessionService.loadUser())!.contactNumber,
+            pendingUser['contact_number'],
+          );
+        },
+        () => MockClient((request) async {
+          calls.add(request.url.path);
+          expect(request.headers['Authorization'], 'Bearer test-token');
+          final payload = jsonDecode(request.body) as Map<String, dynamic>;
+          expect(payload['purpose'], 'email_verification');
+          expect(payload['email'], pendingUser['email']);
+          final verifying = request.url.path.endsWith('/verify/');
+          if (verifying) expect(payload['code'], '123456');
+          return http.Response(
+            jsonEncode(
+              verifying
+                  ? {
+                      'user': {...pendingUser, 'email_verified': true},
+                    }
+                  : {'email_sent': true, 'masked_email': 'a***@example.test'},
+            ),
+            200,
+          );
+        }),
+      );
+    },
+  );
+
+  testWidgets(
+    'personal information fits large text and expands help on demand',
+    (tester) async {
+      const size = Size(320, 720);
+      tester.view.physicalSize = size;
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      final profile = AuthUser.fromJson({
+        ...user,
+        'email': 'long.campus.email.address@students.example.test',
+        'email_verified': false,
+        'institutional_id': 'TEST-ID-01',
+        'major': 'Information Systems',
+      });
+      await tester.pumpWidget(
+        MaterialApp(
+          home: MediaQuery(
+            data: const MediaQueryData(
+              size: size,
+              textScaler: TextScaler.linear(2),
+            ),
+            child: PersonalInformationPage(user: profile),
+          ),
+        ),
+      );
+      final scrollable = find.byType(Scrollable).first;
+      final help = find.text('About account verification');
+      final explanation = find.textContaining('CampusHub uses six-digit codes');
+      expect(find.text('Institutional ID: TEST-ID-01'), findsOneWidget);
+      await tester.scrollUntilVisible(
+        find.text(profile.email),
+        200,
+        scrollable: scrollable,
+      );
+      expect(tester.getRect(find.text(profile.email)).right, lessThan(300));
+      await tester.scrollUntilVisible(
+        find.text('Major: Information Systems'),
+        200,
+        scrollable: scrollable,
+      );
+      await tester.scrollUntilVisible(help, 200, scrollable: scrollable);
+      expect(explanation, findsNothing);
+      expect(
+        tester.getSize(find.byType(ExpansionTile)).height,
+        greaterThanOrEqualTo(48),
+      );
+      await tap(tester, 'About account verification');
+      expect(explanation, findsOneWidget);
+      await tap(tester, 'About account verification');
+      expect(explanation, findsNothing);
+      expect(tester.takeException(), isNull);
     },
   );
 
@@ -217,7 +370,7 @@ void main() {
         await tap(tester, 'Edit Profile');
         expect(find.byType(ProfileSetupScreen), findsOneWidget);
         expect(find.text('2026001234'), findsOneWidget);
-        expect(find.text('BSIT'), findsOneWidget);
+        expect(find.text('BS Information Technology (BSIT)'), findsOneWidget);
         expect(tester.takeException(), isNull);
         await tester.tap(find.byTooltip('Back'));
         await tester.pumpAndSettle();
@@ -251,16 +404,18 @@ void main() {
                 .first,
           );
           await tap(tester, 'Edit Profile');
+          await tester.enterText(
+            find.byKey(const ValueKey('profile-year-section-input')),
+            '3-B',
+          );
+          await tester.pumpAndSettle();
           await tap(tester, 'Next');
           await tester.enterText(
             find.byType(TextFormField).first,
             '09991234567',
           );
-          await tester.enterText(
-            find.byKey(const ValueKey('profile-year-section-input')),
-            '3-B',
-          );
-          await tap(tester, 'Save Changes');
+          await tester.pumpAndSettle();
+          await tap(tester, 'Finish');
           expect(posts, 1);
           expect(find.byType(ProfileSetupScreen), findsNothing);
           await tester.pageBack();
@@ -312,6 +467,115 @@ void main() {
   );
 
   testWidgets(
+    'phone-only Edit Profile sends contact_only and works even with short existing ID',
+    (tester) async {
+      final legacyStudent = {
+        ...user,
+        'username': 'ana',
+        'student_id': 'ana',
+        'contact_number': '09171234567',
+        'year_section': '3-A',
+        'profile_completed': true,
+      };
+      SharedPreferences.setMockInitialValues({
+        'campushub_logged_user': jsonEncode(legacyStudent),
+        'campushub_chat_token': 'test-token',
+      });
+      Map<String, dynamic>? posted;
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: ProfileSetupScreen(
+                editingUser: AuthUser.fromJson(legacyStudent),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tap(tester, 'Next');
+          await tester.enterText(
+            find.byType(TextFormField).first,
+            '9991234567',
+          );
+          await tester.pumpAndSettle();
+          await tap(tester, 'Finish');
+          expect(posted?['contact_only'], true);
+          expect(posted?['contact_number'], '+639991234567');
+          expect(
+            (await SessionService.loadUser())!.contactNumber,
+            '+639991234567',
+          );
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((request) async {
+          if (request.method == 'POST') {
+            posted = jsonDecode(request.body) as Map<String, dynamic>;
+            return http.Response(
+              jsonEncode({
+                'user': {...legacyStudent, 'contact_number': '+639991234567'},
+              }),
+              200,
+            );
+          }
+          return http.Response(jsonEncode(masters), 200);
+        }),
+      );
+    },
+  );
+
+  testWidgets(
+    'Student ID error on save returns to Student Details instead of showing under Phone Number',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({
+        'campushub_logged_user': jsonEncode(user),
+        'campushub_chat_token': 'test-token',
+      });
+      await http.runWithClient(
+        () async {
+          await tester.pumpWidget(
+            MaterialApp(
+              home: ProfileSetupScreen(editingUser: AuthUser.fromJson(user)),
+            ),
+          );
+          await tester.pumpAndSettle();
+          await tester.enterText(
+            find.byType(TextFormField).first,
+            '2026999999',
+          );
+          await tester.pumpAndSettle();
+          await tap(tester, 'Next');
+          expect(find.byKey(const ValueKey('contact-section')), findsOneWidget);
+          await tester.enterText(
+            find.byType(TextFormField).first,
+            '9991234567',
+          );
+          await tester.pumpAndSettle();
+          await tap(tester, 'Finish');
+          expect(
+            find.byKey(const ValueKey('institutional-id-section')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const ValueKey('contact-section')), findsNothing);
+          expect(
+            find.text('This student ID is already in use.'),
+            findsOneWidget,
+          );
+          expect(tester.takeException(), isNull);
+        },
+        () => MockClient((request) async {
+          if (request.method == 'POST') {
+            return http.Response(
+              jsonEncode({'error': 'This student ID is already in use.'}),
+              400,
+            );
+          }
+          return http.Response(jsonEncode(masters), 200);
+        }),
+      );
+    },
+  );
+
+  testWidgets(
     'My Orders reuses saved order history and security opens existing owner recovery',
     (tester) async {
       final prefs = await SharedPreferences.getInstance();
@@ -330,7 +594,7 @@ void main() {
           const MaterialApp(home: Scaffold(body: ProfilePage())),
         );
         await tester.pumpAndSettle();
-        await tap(tester, 'My Orders');
+        await tap(tester, 'My Purchases');
         expect(find.text('Saved notebook'), findsOneWidget);
         expect(find.text('₱50.00'), findsOneWidget);
         await tester.pageBack();

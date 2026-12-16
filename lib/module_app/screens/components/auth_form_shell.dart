@@ -84,11 +84,13 @@ class AuthFormShell extends StatelessWidget {
     required this.page,
     required this.child,
     this.onBack,
+    this.headerPhoto,
   });
 
   final String page;
   final Widget child;
   final VoidCallback? onBack;
+  final Widget? headerPhoto;
 
   @override
   Widget build(BuildContext context) {
@@ -136,7 +138,11 @@ class AuthFormShell extends StatelessWidget {
                       child: Stack(
                         fit: StackFit.expand,
                         children: [
-                          Image.asset('assets/img/bg.png', fit: BoxFit.cover),
+                          headerPhoto ??
+                              Image.asset(
+                                'assets/img/bg.png',
+                                fit: BoxFit.cover,
+                              ),
                           ColoredBox(
                             color: AuthFormStyle.navy.withValues(alpha: 0.12),
                           ),
@@ -152,7 +158,7 @@ class AuthFormShell extends StatelessWidget {
                                       tooltip: 'Back to login',
                                       onPressed: onBack,
                                       icon: const Icon(
-                                        Icons.arrow_back_ios_new_rounded,
+                                        Icons.arrow_back,
                                         size: 20,
                                       ),
                                       style: IconButton.styleFrom(

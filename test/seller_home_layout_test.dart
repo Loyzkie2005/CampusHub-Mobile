@@ -15,7 +15,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:lucide_icons/lucide_icons.dart';
 import 'home_test_fixtures.dart';
 import 'seller_test_fixtures.dart';
 
@@ -647,23 +646,19 @@ void main() {
       ('Sales Overview', FontWeight.w600),
       ('Total Sales', FontWeight.w600),
       ('₱80.00', FontWeight.w700),
+      ('Recent Orders', FontWeight.w600),
+      ('Inventory Alerts', FontWeight.w600),
     ]) {
       final style = tester.widget<Text>(find.text(label).first).style!;
       expect(style.fontFamily, 'Inter');
       expect(style.fontWeight, weight);
       expect(style.fontVariations!.single.value, weight.value.toDouble());
     }
-    for (final label in [
-      'Recent Orders',
-      'Latest orders received from buyers.',
-      'Inventory Alerts',
-      'SKU: STOCK-0',
-    ]) {
-      expect(
-        tester.widget<Text>(find.text(label)).style!.fontFamily,
-        'Montserrat',
-      );
-    }
+    expect(find.text('Latest orders received from buyers.'), findsNothing);
+    expect(
+      tester.widget<Text>(find.text('SKU: STOCK-0')).style!.fontFamily,
+      'Montserrat',
+    );
     expect(tester.takeException(), isNull);
   });
   testWidgets(
@@ -684,7 +679,7 @@ void main() {
       expect(find.byTooltip('Order 5 of 5'), findsOneWidget);
       expect(find.byTooltip('Order 6 of 5'), findsNothing);
       expect(find.text('Recent Orders'), findsOneWidget);
-      expect(find.text('Latest orders received from buyers.'), findsOneWidget);
+      expect(find.text('Latest orders received from buyers.'), findsNothing);
       expect(find.text('Orders Requiring Action'), findsNothing);
       final header = find.byKey(const ValueKey('seller-section-orders'));
       final seeAll = find.descendant(
@@ -694,12 +689,6 @@ void main() {
       expect(
         tester.getRect(seeAll).right,
         closeTo(tester.getRect(header).right, 1),
-      );
-      expect(
-        tester.getRect(seeAll).top,
-        lessThan(
-          tester.getRect(find.text('Latest orders received from buyers.')).top,
-        ),
       );
       final firstCard = find.byKey(const ValueKey('recent-order-100'));
       for (final value in [
@@ -798,7 +787,7 @@ void main() {
       await show(tester, content(layoutData(orders: count)));
       expect(find.byKey(const ValueKey('recent-order-dot-0')), findsNothing);
       expect(
-        find.text('No recent orders yet'),
+        find.text('No Recent Orders Yet'),
         count == 0 ? findsOneWidget : findsNothing,
       );
       expect(
@@ -843,7 +832,7 @@ void main() {
       expect(find.text('Order #ORDER-100'), findsOneWidget);
       await show(tester, carousel([]));
       expect(find.byType(PageView), findsNothing);
-      expect(find.text('No recent orders yet'), findsOneWidget);
+      expect(find.text('No Recent Orders Yet'), findsOneWidget);
       expect(
         find.text('New customer orders will appear here.'),
         findsOneWidget,
@@ -872,7 +861,7 @@ void main() {
           scale: scale,
           capture: capture,
         );
-        final labels = ['Completed', 'Cancelled', 'Pending now'];
+        final labels = ['Pending Now', 'Completed', 'Cancelled'];
         final heights = <double>[];
         for (final label in labels) {
           final text = tester.widget<Text>(find.text(label));
@@ -893,7 +882,7 @@ void main() {
           greaterThan(banner.bottom),
         );
         expect(tester.getTopLeft(find.text(labels[0])).dx, banner.left + 12);
-        expect(find.text('Last 30 Days'), findsOneWidget);
+        expect(find.text('Last 30 Days'), findsNothing);
         final directory = Platform.environment['SELLER_HOME_REVIEW_DIR'];
         if (directory != null) {
           await tester.runAsync(() async {
@@ -975,20 +964,31 @@ void main() {
       content(layoutData(), onNavigate: (value) => destination = value),
     );
     final sections = [
+      'To Do',
       'Sales Overview',
-      'Suggested Product Bundles',
+      'Sales Trend',
       'Recent Orders',
       'Inventory Alerts',
-      'Sales Trend',
+      'Suggested Product Bundles',
     ];
     final positions = sections
         .map((label) => tester.getTopLeft(find.text(label)).dy)
         .toList();
     expect(positions, orderedEquals([...positions]..sort()));
+    expect(
+      find.byKey(const ValueKey('seller-section-analytics')),
+      findsNothing,
+    );
     await tester.tap(find.text('Total Sales'));
     expect(destination, SellerDestination.analytics);
     await tester.tap(find.text('Completed').first);
     expect(destination, SellerDestination.orders);
+    final trendCard = find.byKey(const ValueKey('seller-sales-trend-card'));
+    await reach(tester, trendCard);
+    await tester.tap(
+      find.descendant(of: trendCard, matching: find.byType(TextButton)),
+    );
+    expect(destination, SellerDestination.analytics);
     for (final target in [
       SellerDestination.orders,
       SellerDestination.inventory,
@@ -1010,11 +1010,11 @@ void main() {
     final data = layoutData(orders: 0);
     (data['recommendations'] as Map)['rows'] = [];
     await show(tester, content(data));
-    expect(find.text('No suggestions yet.'), findsOneWidget);
+    expect(find.text('No Live Suggestions Yet'), findsOneWidget);
     (data['recommendations'] as Map)['error'] = true;
     await show(tester, content(data));
     expect(find.text('Unable to load your suggestions.'), findsOneWidget);
-    expect(find.text('No suggestions yet.'), findsOneWidget);
+    expect(find.text('No Live Suggestions Yet'), findsOneWidget);
     await show(
       tester,
       const SellerSalesTrend(
@@ -1056,22 +1056,26 @@ void main() {
           final bounds = tester.getRect(empty);
           final icon = find.descendant(
             of: empty,
-            matching: find.byIcon(LucideIcons.package),
+            matching: find.byIcon(Icons.lightbulb_outline),
           );
-          final title = find.text('No suggestions yet.');
+          final title = find.text('No Live Suggestions Yet');
           expect(icon, findsOneWidget);
           final textBounds = tester.getRect(title);
-          expect(textBounds.left, greaterThan(tester.getRect(icon).right));
+          expect(textBounds.top, greaterThan(tester.getRect(icon).bottom));
+          expect(textBounds.left, greaterThanOrEqualTo(bounds.left + 12));
           expect(textBounds.right, lessThanOrEqualTo(bounds.right - 12));
           expect(textBounds.bottom, lessThanOrEqualTo(bounds.bottom - 12));
           expect(
             tester.renderObject<RenderParagraph>(title).didExceedMaxLines,
             isFalse,
           );
+          final previewCard = find.byKey(
+            const ValueKey('seller-bundle-preview-card'),
+          );
           final decoration =
-              tester.widget<Container>(empty).decoration! as BoxDecoration;
-          expect(decoration.color, HomeAppColors.bundleLight);
-          expect(decoration.border, isNull);
+              tester.widget<Container>(previewCard).decoration! as BoxDecoration;
+          expect(decoration.color, Colors.white);
+          expect(decoration.border, Border.all(color: HomeAppColors.border));
           expect(decoration.borderRadius, BorderRadius.circular(12));
           expect(tester.widget<Icon>(icon).color, HomeAppColors.navy);
           expect(find.text('Retry'), findsNothing);
@@ -1112,7 +1116,7 @@ void main() {
     (data['recommendations'] as Map)['error'] = true;
     await show(tester, content(data, onReload: () => reloads++));
     expect(find.text('Unable to load your suggestions.'), findsOneWidget);
-    expect(find.text('No suggestions yet.'), findsOneWidget);
+    expect(find.text('No Live Suggestions Yet'), findsOneWidget);
     expect(find.text('Retry'), findsOneWidget);
     expect(find.text('Create Bundle'), findsNothing);
     expect(find.text('Dismiss'), findsNothing);
@@ -1134,7 +1138,7 @@ void main() {
       tester,
       content(data, onNavigate: (value) => destination = value),
     );
-    expect(find.text('No suggestions yet.'), findsOneWidget);
+    expect(find.text('No Live Suggestions Yet'), findsOneWidget);
     final header = find.byKey(const ValueKey('seller-section-recommendations'));
     await reach(tester, header);
     await tester.tap(
@@ -1144,7 +1148,7 @@ void main() {
     recommendations['rows'] = [sellerPairFixture()];
     data['saved_suggestions'] = [];
     await show(tester, content(data));
-    expect(find.text('No suggestions yet.'), findsNothing);
+    expect(find.text('No Live Suggestions Yet'), findsNothing);
     expect(find.text('View Suggestion'), findsNothing);
     expect(find.text('Create Bundle'), findsOneWidget);
     recommendations['rows'] = [
@@ -1157,7 +1161,7 @@ void main() {
       },
     ];
     await show(tester, content(data));
-    expect(find.text('No suggestions yet.'), findsOneWidget);
+    expect(find.text('No Live Suggestions Yet'), findsOneWidget);
     expect(find.text('Create Bundle'), findsNothing);
     expect(tester.takeException(), isNull);
   });
@@ -1212,7 +1216,7 @@ void main() {
       expect(find.text('Order #COMPLETED-RECENT'), findsOneWidget);
       data['recent_orders'] = <Map<String, dynamic>>[];
       await show(tester, content(data));
-      expect(find.text('No recent orders yet'), findsOneWidget);
+      expect(find.text('No Recent Orders Yet'), findsOneWidget);
       expect(
         find.text('New customer orders will appear here.'),
         findsOneWidget,
@@ -1391,6 +1395,68 @@ void main() {
         }
         expect(tester.takeException(), isNull);
       }
+    },
+  );
+
+  testWidgets(
+    'inventory alerts and recent orders render standard empty states',
+    (tester) async {
+      final data = layoutData(orders: 0);
+      data['inventory'] = [
+        {
+          'product_id': 1,
+          'product_name': 'Test Notebook',
+          'name': 'Default',
+          'sku': 'NB-01',
+          'on_hand': 12,
+          'reserved': 0,
+          'available': 12,
+          'threshold': 3,
+          'status': 'in_stock',
+          'status_label': 'In Stock',
+        },
+      ];
+      await show(tester, content(data));
+      final recentEmpty = find.byKey(
+        const ValueKey('seller-recent-orders-empty'),
+      );
+      await reach(tester, recentEmpty);
+      expect(find.text('No Recent Orders Yet'), findsOneWidget);
+      expect(find.byIcon(Icons.receipt_long_outlined), findsOneWidget);
+
+      final invEmpty = find.byKey(const ValueKey('seller-inventory-empty'));
+      await reach(tester, invEmpty);
+      expect(find.text('All Products Well Stocked'), findsOneWidget);
+      expect(
+        find.text('No products are low or out of stock right now.'),
+        findsOneWidget,
+      );
+      expect(
+        tester.widget<Text>(find.text('All Products Well Stocked')).style?.color,
+        const Color(0xFF085041),
+      );
+      expect(
+        find.descendant(of: invEmpty, matching: find.byIcon(Icons.check)),
+        findsOneWidget,
+      );
+
+      data['products'] = <Map<String, dynamic>>[];
+      data['inventory'] = <Map<String, dynamic>>[];
+      await show(tester, content(data));
+      await reach(tester, invEmpty);
+      expect(find.text('No Products Yet'), findsOneWidget);
+      expect(
+        find.text('Add a product to start tracking stock.'),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: invEmpty,
+          matching: find.byIcon(Icons.inventory_2_outlined),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
     },
   );
 }

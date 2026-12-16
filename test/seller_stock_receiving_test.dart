@@ -59,13 +59,25 @@ void main() {
             find.byType(TextFormField).at(1),
             'Actual test receipt',
           );
-          await tester.tap(find.text('Record Receipt'));
+          await tester.tap(find.byKey(const ValueKey('receive-stock-submit')));
           await tester.pumpAndSettle();
           expect(posts.length, 1);
           expect(reloads, 0);
+          tester.testTextInput.hide();
+          await tester.ensureVisible(find.text('Cancel'));
+          await tester.pumpAndSettle();
           await tester.tap(find.text('Cancel'));
           await tester.pumpAndSettle();
-          await tester.tap(find.text('Receive Stock'));
+          expect(
+            find.byKey(const ValueKey('receive-stock-submit')),
+            findsNothing,
+          );
+          await tester.ensureVisible(
+            find.widgetWithText(OutlinedButton, 'Receive Stock'),
+          );
+          await tester.tap(
+            find.widgetWithText(OutlinedButton, 'Receive Stock'),
+          );
           await tester.pumpAndSettle();
           expect(
             tester
@@ -74,16 +86,21 @@ void main() {
                 .text,
             '3',
           );
-          await tester.tap(find.text('Record Receipt'));
+          await tester.tap(find.byKey(const ValueKey('receive-stock-submit')));
           await tester.pumpAndSettle();
           expect(posts.length, 2);
           expect(posts[1], posts[0]);
           expect(posts[0]['inventory_method'], 'simple');
           expect(reloads, 1);
-          expect(find.byType(AlertDialog), findsNothing);
+          expect(
+            find.byKey(const ValueKey('receive-stock-submit')),
+            findsNothing,
+          );
           expect(tester.takeException(), isNull);
           final prefs = await SharedPreferences.getInstance();
           expect(prefs.containsKey('campushub.receipt.1.1'), isFalse);
+          // Let the existing close-animation controller disposal finish.
+          await tester.pump(const Duration(milliseconds: 650));
         },
         () => MockClient((request) async {
           expect(request.url.path, '/api/mobile/seller/inventory/receive/');

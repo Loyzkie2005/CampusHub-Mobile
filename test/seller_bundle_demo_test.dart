@@ -7,7 +7,6 @@ import 'package:campushub/module_app/widgets/product_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
-import 'package:lucide_icons/lucide_icons.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'seller_home_layout_test.dart' as layout;
@@ -33,8 +32,8 @@ void main() {
         'error': state == 'error',
       };
       await layout.show(tester, layout.content(data));
-      expect(find.text('No suggestions yet.'), findsOneWidget);
-      expect(find.byIcon(LucideIcons.package), findsOneWidget);
+      expect(find.text('No Live Suggestions Yet'), findsOneWidget);
+      expect(find.byIcon(Icons.lightbulb_outline), findsOneWidget);
       expect(
         find.byKey(const ValueKey('bundle-retry-synthetic')),
         state == 'error' ? findsOneWidget : findsNothing,

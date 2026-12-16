@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:lucide_icons/lucide_icons.dart';
 import '../../theme/app_typography.dart';
 
 import 'product_inventory_fields.dart';
@@ -56,7 +57,6 @@ class ProductExpiryField extends StatelessWidget {
             _ExpiryHelp(id: id),
           ],
         ),
-        const SizedBox(height: 8),
         FormField<DateTime>(
           initialValue: value,
           validator: (_) => ProductFormStyle.expiryDate(value),
@@ -80,7 +80,7 @@ class ProductExpiryField extends StatelessWidget {
                 ),
                 cancelText: 'Cancel',
                 confirmText: 'OK',
-                barrierColor: Colors.black54,
+                barrierColor: Colors.black45,
                 builder: (context, child) => Theme(
                   data: Theme.of(context).copyWith(
                     datePickerTheme: Theme.of(context).datePickerTheme.copyWith(
@@ -109,8 +109,6 @@ class ProductExpiryField extends StatelessWidget {
                     hintText: '',
                     enabled: enabled,
                     errorText: state.errorText,
-                    helperText: 'Leave blank if not applicable.',
-                    helperMaxLines: 3,
                     suffixIcon: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
@@ -124,16 +122,15 @@ class ProductExpiryField extends StatelessWidget {
                                     state.didChange(null);
                                     onChanged(null);
                                   },
-                            icon: const Icon(Icons.close, size: 18),
+                            color: ProductFormStyle.navy,
+                            icon: const Icon(LucideIcons.x, size: 18),
                           ),
                         IconButton(
                           key: ValueKey('$id-calendar'),
                           tooltip: 'Select expiry date',
                           onPressed: enabled ? choose : null,
-                          icon: const Icon(
-                            Icons.calendar_today_outlined,
-                            size: 18,
-                          ),
+                          color: ProductFormStyle.navy,
+                          icon: const Icon(LucideIcons.calendarDays, size: 18),
                         ),
                       ],
                     ),
@@ -142,7 +139,7 @@ class ProductExpiryField extends StatelessWidget {
                     value == null ? 'Select expiry date' : format(value!),
                     style: AppTypography.input.copyWith(
                       color: value == null
-                          ? ProductFormStyle.muted
+                          ? const Color(0xFF515568)
                           : ProductFormStyle.navy,
                     ),
                   ),
@@ -150,6 +147,11 @@ class ProductExpiryField extends StatelessWidget {
               ),
             );
           },
+        ),
+        const SizedBox(height: 6),
+        Text(
+          'Leave blank if not applicable.',
+          style: AppTypography.helper.copyWith(color: const Color(0xFF515568)),
         ),
       ],
     ),

@@ -81,33 +81,53 @@ void main() {
             const MaterialApp(home: ProfileSetupScreen()),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.byType(DropdownButtonFormField<String>));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Student').last);
+          expect(find.text('Set Up Profile'), findsOneWidget);
+          expect(tester.widget<OnboardingStepProgressBar>(find.byType(OnboardingStepProgressBar)).step, 1);
+          await tester.tap(find.byKey(const ValueKey('account-type-student')));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Next'));
           await tester.pumpAndSettle();
-          await tester.enterText(find.byType(TextFormField), '2026001234');
-          await tester.tap(find.byType(DropdownButtonFormField<int>).first);
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('BTLED').last);
-          await tester.pumpAndSettle();
-          expect(find.byType(DropdownButtonFormField<int>), findsNWidgets(2));
-          await tester.ensureVisible(find.text('Next'));
-          await tester.tap(find.text('Next'));
-          await tester.pumpAndSettle();
-          expect(find.text('Select your BTLED major.'), findsOneWidget);
-          await tester.ensureVisible(
-            find.byType(DropdownButtonFormField<int>).last,
+          expect(tester.widget<OnboardingStepProgressBar>(find.byType(OnboardingStepProgressBar)).step, 2);
+          expect(find.text('Your Student Details'), findsOneWidget);
+          await tester.enterText(
+            find.byType(TextFormField).first,
+            '2026001234',
           );
-          await tester.tap(find.byType(DropdownButtonFormField<int>).last);
+          await tester.pumpAndSettle();
+          await tester.tap(find.byKey(const ValueKey('profile-program-picker')));
+          await tester.pumpAndSettle();
+          expect(
+            find.text('BS Information Technology (BSIT)'),
+            findsOneWidget,
+          );
+          await tester.tap(
+            find.text('Bachelor of Technology and Livelihood Education (BTLED)'),
+          );
+          await tester.pumpAndSettle();
+          expect(
+            find.byKey(const ValueKey('profile-major-picker')),
+            findsOneWidget,
+          );
+          final nextBtnBeforeMajor = tester.widget<FilledButton>(
+            find.byKey(const ValueKey('profile-setup-primary-action')),
+          );
+          expect(nextBtnBeforeMajor.onPressed, isNull);
+          await tester.ensureVisible(
+            find.byKey(const ValueKey('profile-major-picker')),
+          );
+          await tester.tap(find.byKey(const ValueKey('profile-major-picker')));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Home Economics').last);
           await tester.pumpAndSettle();
-          await tester.ensureVisible(find.text('Next'));
+          await tester.enterText(
+            find.byKey(const ValueKey('profile-year-section-input')),
+            '4-A',
+          );
+          await tester.pumpAndSettle();
           await tester.tap(find.text('Next'));
           await tester.pumpAndSettle();
-          expect(find.text('Enter your phone number'), findsOneWidget);
+          expect(tester.widget<OnboardingStepProgressBar>(find.byType(OnboardingStepProgressBar)).step, 3);
+          expect(find.text('Your Contact Number'), findsOneWidget);
           expect(tester.takeException(), isNull);
         },
         () => MockClient(
@@ -123,9 +143,7 @@ void main() {
     await http.runWithClient(() async {
       await tester.pumpWidget(const MaterialApp(home: ProfileSetupScreen()));
       await tester.pumpAndSettle();
-      await tester.tap(find.byType(DropdownButtonFormField<String>));
-      await tester.pumpAndSettle();
-      await tester.tap(find.text('Student').last);
+      await tester.tap(find.byKey(const ValueKey('account-type-student')));
       await tester.pumpAndSettle();
       await tester.tap(find.text('Next'));
       await tester.pumpAndSettle();
@@ -223,28 +241,34 @@ void main() {
             );
             await tester.pumpAndSettle();
             await checkAction('account-type');
-            await tester.tap(find.text('Next'));
-            await tester.pumpAndSettle();
             expect(
-              find.text('Select an account type to continue.'),
-              findsOneWidget,
+              tester
+                  .widget<FilledButton>(
+                    find.byKey(const ValueKey('profile-setup-primary-action')),
+                  )
+                  .onPressed,
+              isNull,
             );
-            await tester.tap(find.byType(DropdownButtonFormField<String>));
+            await tester.ensureVisible(
+              find.byKey(const ValueKey('account-type-guest')),
+            );
             await tester.pumpAndSettle();
-            await tester.tap(find.text('Guest / Visitor').last);
+            await tester.tap(find.byKey(const ValueKey('account-type-guest')));
             await tester.pumpAndSettle();
             await tester.tap(find.text('Next'));
             await tester.pumpAndSettle();
             tester.view.viewInsets = FakeViewPadding(bottom: keyboard);
             await tester.pumpAndSettle();
             await checkAction('contact');
-            await tester.tap(find.text('Finish'));
+            expect(find.text('Your Contact Number'), findsOneWidget);
+            expect(find.text('+63 '), findsOneWidget);
+            expect(find.text('9XX XXX XXXX'), findsOneWidget);
+            await tester.enterText(find.byType(TextFormField), '123');
             await tester.pumpAndSettle();
             expect(
               find.text('Enter a valid Philippine mobile number.'),
               findsOneWidget,
             );
-            expect(find.text('Enter your phone number'), findsOneWidget);
             await tester.pumpWidget(const SizedBox.shrink());
           },
           () => MockClient(

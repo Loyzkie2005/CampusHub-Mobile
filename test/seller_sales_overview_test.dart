@@ -115,7 +115,7 @@ void main() {
           expect(destination, SellerDestination.orders);
           await tester.tap(find.text('Completed'));
           expect(destination, SellerDestination.orders);
-          await tester.tap(find.text('Pending now'));
+          await tester.tap(find.text('Pending Now'));
           expect(destination, SellerDestination.orders);
 
           gate = Completer<http.Response>();
@@ -175,8 +175,11 @@ void main() {
             findsOneWidget,
           );
           expect(
-            find.text('No completed paid sales in this period.'),
-            findsWidgets,
+            find.descendant(
+              of: banner,
+              matching: find.text('No completed paid sales in this period.'),
+            ),
+            findsNothing,
           );
 
           failure = 403;

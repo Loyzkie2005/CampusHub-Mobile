@@ -91,6 +91,30 @@ class SellerApplicationService {
         .toList();
   }
 
+  Future<Map<String, dynamic>> manageProduct(
+    int productId,
+    Map<String, dynamic> payload,
+  ) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse(
+              '${ApiConfig.effectiveBaseUrl}/api/mobile/seller/products/$productId/manage/',
+            ),
+            headers: await _headers(),
+            body: jsonEncode(payload),
+          )
+          .timeout(const Duration(seconds: 15));
+      return _decode(response);
+    } on SellerApplicationException {
+      rethrow;
+    } catch (_) {
+      throw const SellerApplicationException(
+        'Unable to confirm the listing change. Close and refresh My Products before retrying.',
+      );
+    }
+  }
+
   Future<Map<String, dynamic>> workspace({
     String period = '30',
     int ordersPage = 1,
@@ -108,6 +132,27 @@ class SellerApplicationService {
     return _decode(response);
   }
 
+  /// Seller Sales Statement PDF for the selected period (completed and paid orders only).
+  Future<List<int>> salesStatement(String start, String end) async {
+    final headers = await _headers();
+    headers['Accept'] = 'application/pdf';
+    final response = await http
+        .get(
+          Uri.parse(
+            '${ApiConfig.effectiveBaseUrl}/api/mobile/seller/sales-statement/',
+          ).replace(queryParameters: {'start': start, 'end': end}),
+          headers: headers,
+        )
+        .timeout(const Duration(seconds: 30));
+    if (response.statusCode != 200) {
+      _decode(response);
+      throw const SellerApplicationException(
+        'Unable to download statement. Try again.',
+      );
+    }
+    return response.bodyBytes;
+  }
+
   Future<void> suggestionChoice(String pairId, String action) async {
     // As with product submission, a POST must never be automatically retried.
     final response = await http
@@ -123,6 +168,11 @@ class SellerApplicationService {
   }
 
   Future<Map<String, dynamic>> recommendations(String source) async {
+    if (!{'live', 'admin'}.contains(source)) {
+      throw const SellerApplicationException(
+        'Only real-order recommendations are available.',
+      );
+    }
     final response = await http
         .get(
           Uri.parse(
@@ -139,6 +189,11 @@ class SellerApplicationService {
     String action, {
     String? reason,
   }) async {
+    if (!{'live', 'admin'}.contains(row['source'] ?? 'live')) {
+      throw const SellerApplicationException(
+        'Only real-order recommendations are available.',
+      );
+    }
     final response = await http
         .post(
           Uri.parse(
@@ -277,6 +332,34 @@ class SellerApplicationService {
     _decode(response);
   }
 
+  /// Completes a ready order: cash received + handover, with a proof photo.
+  Future<void> completeOrder(int orderId, List<int>? photo) async {
+    final headers = await _headers();
+    final request =
+        http.MultipartRequest(
+            'POST',
+            Uri.parse(
+              '${ApiConfig.effectiveBaseUrl}/api/mobile/seller/orders/$orderId/complete/',
+            ),
+          )
+          ..headers['Authorization'] = headers['Authorization']!
+          ..headers['Accept'] = 'application/json';
+    if (photo != null) {
+      request.files.add(
+        http.MultipartFile.fromBytes('photo', photo, filename: 'proof.jpg'),
+      );
+    }
+    final client = http.Client();
+    try {
+      final response = await (() async => http.Response.fromStream(
+        await client.send(request),
+      ))().timeout(const Duration(seconds: 40));
+      _decode(response);
+    } finally {
+      client.close();
+    }
+  }
+
   Future<Map<String, dynamic>> createProduct(
     Map<String, dynamic> fields,
   ) async {
@@ -326,6 +409,29 @@ class SellerApplicationService {
     } catch (_) {
       throw const SellerApplicationException(
         'Unable to confirm product submission. Refresh My Products before trying again.',
+      );
+    }
+  }
+
+  Future<Map<String, dynamic>> surrenderSellerAccess({
+    String reason = '',
+  }) async {
+    try {
+      final response = await http
+          .post(
+            Uri.parse(
+              '${ApiConfig.effectiveBaseUrl}/api/mobile/seller/surrender/',
+            ),
+            headers: await _headers(),
+            body: jsonEncode({'reason': reason.trim()}),
+          )
+          .timeout(const Duration(seconds: 15));
+      return _decode(response);
+    } on SellerApplicationException {
+      rethrow;
+    } catch (_) {
+      throw const SellerApplicationException(
+        'Unable to surrender seller access. Check your connection and retry.',
       );
     }
   }

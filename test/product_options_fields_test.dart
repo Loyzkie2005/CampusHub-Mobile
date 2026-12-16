@@ -1,9 +1,15 @@
 import 'package:campushub/module_app/widgets/seller/product_inventory_fields.dart';
 import 'package:campushub/module_app/widgets/seller/product_options_fields.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUpAll(() async {
+    await (FontLoader(
+      'Inter',
+    )..addFont(rootBundle.load('assets/fonts/inter/InterVariable.ttf'))).load();
+  });
   const tinyPng =
       'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAAAXNSR0IArs4c6QAAAARnQU1BAACxjwv8YQUAAAAJcEhZcwAADsMAAA7DAcdvqGQAAAALSURBVBhXY2AAAgAABQABqtXIUQAAAABJRU5ErkJggg==';
 
@@ -144,7 +150,8 @@ void main() {
       );
       addTearDown(plainGroup.dispose);
       plainGroup.name.text = 'Flavor';
-      plainGroup.options.single.name.text = 'Classic Very Long Option Name That Ellipsizes';
+      plainGroup.options.single.name.text =
+          'Classic Very Long Option Name That Ellipsizes';
       plainGroup.options.single.price.text = '180';
       plainGroup.options.single.stock.text = '0';
 
@@ -187,21 +194,54 @@ void main() {
         ('Medium', '\u20b1225', '10 left'),
         ('Large', '\u20b1250', '5 left'),
       ]) {
-        final nameFinder = find.descendant(of: sizeCard, matching: find.text(label));
-        final priceFinder = find.descendant(of: sizeCard, matching: find.text(price));
-        final row = find.ancestor(of: nameFinder, matching: find.byType(Row)).first;
-        final thumb = find.descendant(of: row, matching: find.byType(OptionImageThumb));
+        final nameFinder = find.descendant(
+          of: sizeCard,
+          matching: find.text(label),
+        );
+        final priceFinder = find.descendant(
+          of: sizeCard,
+          matching: find.text(price),
+        );
+        final row = find.descendant(
+          of: sizeCard,
+          matching: find.byKey(ValueKey('option-summary-row-$label')),
+        );
+        final thumb = find.descendant(
+          of: row,
+          matching: find.byType(OptionImageThumb),
+        );
         expect(nameFinder, findsOneWidget);
         expect(priceFinder, findsOneWidget);
-        expect(find.descendant(of: row, matching: find.text(stock)), findsOneWidget);
+        expect(
+          find.descendant(of: row, matching: find.text(stock)),
+          findsOneWidget,
+        );
         expect(thumb, findsOneWidget);
         expect(tester.getSize(thumb), const Size(30, 30));
-        expect(tester.getRect(thumb).right, lessThan(tester.getRect(nameFinder).left));
+        expect(
+          tester.getRect(thumb).right,
+          lessThan(tester.getRect(nameFinder).left),
+        );
         expect(tester.getRect(priceFinder).right, lessThanOrEqualTo(360));
       }
-      expect(find.descendant(of: sizeCard, matching: find.text('10 left')), findsNWidgets(2));
-      expect(find.descendant(of: sizeCard, matching: find.text('5 left')), findsOneWidget);
-      expect(find.text('Required \u00b7 25 in stock'), findsOneWidget);
+      expect(
+        find.descendant(of: sizeCard, matching: find.text('10 left')),
+        findsNWidgets(2),
+      );
+      expect(
+        find.descendant(of: sizeCard, matching: find.text('5 left')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: sizeCard, matching: find.text('Required')),
+        findsOneWidget,
+      );
+      final total = find.descendant(
+        of: sizeCard,
+        matching: find.text('25 units in stock'),
+      );
+      expect(total, findsOneWidget);
+      expect(tester.widget<Text>(total).textAlign, TextAlign.end);
 
       final plainCard = find.byKey(ObjectKey(plainGroup));
       final plainName = find.descendant(
@@ -213,12 +253,16 @@ void main() {
       expect(
         tester.getTopLeft(plainName).dx,
         closeTo(
-          tester.getTopLeft(
-            find.descendant(
-              of: sizeCard,
-              matching: find.byType(OptionImageThumb),
-            ).first,
-          ).dx,
+          tester
+              .getTopLeft(
+                find
+                    .descendant(
+                      of: sizeCard,
+                      matching: find.byType(OptionImageThumb),
+                    )
+                    .first,
+              )
+              .dx,
           1,
         ),
       );
@@ -228,10 +272,48 @@ void main() {
       );
 
       final addonsCard = find.byKey(ObjectKey(addonsGroup));
-      expect(find.descendant(of: addonsCard, matching: find.text('Extra rice')), findsOneWidget);
-      expect(find.descendant(of: addonsCard, matching: find.text('+\u20b115')), findsOneWidget);
-      expect(find.descendant(of: addonsCard, matching: find.textContaining('left')), findsNothing);
-      expect(find.descendant(of: addonsCard, matching: find.text('Out of stock')), findsNothing);
+      for (final card in [sizeCard, addonsCard]) {
+        final badge = find.descendant(
+          of: card,
+          matching: find.byType(OptionGroupBadge),
+        );
+        final text = find.descendant(of: badge, matching: find.byType(Text));
+        expect(tester.widget<Text>(text).style!.color, ProductFormStyle.navy);
+        final surface = find.descendant(
+          of: badge,
+          matching: find.byType(Container),
+        );
+        expect(
+          (tester.widget<Container>(surface).decoration as BoxDecoration).color,
+          const Color(0xFFEEF0F8),
+        );
+        final edit = find.descendant(of: card, matching: find.text('Edit'));
+        expect(
+          tester.getCenter(badge).dy,
+          closeTo(tester.getCenter(edit).dy, 1),
+        );
+        expect(
+          tester.getRect(badge).right,
+          lessThan(tester.getRect(edit).left),
+        );
+      }
+
+      expect(
+        find.descendant(of: addonsCard, matching: find.text('Extra rice')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: addonsCard, matching: find.text('+\u20b115')),
+        findsOneWidget,
+      );
+      expect(
+        find.descendant(of: addonsCard, matching: find.textContaining('left')),
+        findsNothing,
+      );
+      expect(
+        find.descendant(of: addonsCard, matching: find.text('Out of stock')),
+        findsNothing,
+      );
 
       for (final card in [sizeCard, plainCard, addonsCard]) {
         expect(tester.getRect(card).right, lessThanOrEqualTo(360));
@@ -274,6 +356,102 @@ void main() {
       }
     },
   );
+
+  for (final width in [280.0, 320.0, 375.0, 390.0, 640.0, 844.0]) {
+    testWidgets('summary badge wraps only when needed at $width', (
+      tester,
+    ) async {
+      final variant = ProductOptionGroupDraft(
+        isAddon: false,
+        basePrice: '20',
+        threshold: 5,
+      );
+      final addon = ProductOptionGroupDraft(
+        isAddon: true,
+        basePrice: '20',
+        threshold: 5,
+      );
+      addTearDown(variant.dispose);
+      addTearDown(addon.dispose);
+      variant.name.text = 'Flavor';
+      addon.name.text = 'Extras';
+      variant.options.single.name.text = 'Cheese';
+      variant.options.single.stock.text = '15';
+      addon.options.single.name.text = 'Rice';
+      tester.view.physicalSize = Size(width, 844);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ProductOptionsFields(
+                groups: [variant, addon],
+                basePrice: '20',
+                onAdd: (_) {},
+                onEdit: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      for (final group in [variant, addon]) {
+        final card = find.byKey(ObjectKey(group));
+        final name = find.descendant(
+          of: card,
+          matching: find.text(group.name.text),
+        );
+        final badge = find.descendant(
+          of: card,
+          matching: find.byType(OptionGroupBadge),
+        );
+        final edit = find.descendant(of: card, matching: find.text('Edit'));
+        final nameRect = tester.getRect(name);
+        final badgeRect = tester.getRect(badge);
+        expect(badgeRect.right, lessThanOrEqualTo(tester.getRect(edit).left));
+        if (width >= 375) {
+          expect(badgeRect.center.dy, closeTo(nameRect.center.dy, 1));
+          expect(badgeRect.left, greaterThan(nameRect.right));
+        }
+        expect(tester.takeException(), isNull);
+      }
+      variant.name.text = 'A particularly long variant group name for wrapping';
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              padding: const EdgeInsets.all(16),
+              child: ProductOptionsFields(
+                groups: [variant, addon],
+                basePrice: '20',
+                onAdd: (_) {},
+                onEdit: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final card = find.byKey(ObjectKey(variant));
+      final name = find.descendant(
+        of: card,
+        matching: find.text(variant.name.text),
+      );
+      final badge = find.descendant(
+        of: card,
+        matching: find.byType(OptionGroupBadge),
+      );
+      if (width <= 390) {
+        expect(
+          tester.getRect(badge).top,
+          greaterThan(tester.getRect(name).bottom),
+        );
+      }
+      expect(tester.takeException(), isNull);
+    });
+  }
 
   test('summary badges and prices come from saved draft values', () {
     final group = ProductOptionGroupDraft(

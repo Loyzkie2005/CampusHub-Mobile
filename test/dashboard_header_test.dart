@@ -2,6 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 import 'package:campushub/module_app/screens/dashboard_screen.dart';
+import 'package:campushub/module_app/screens/notification_inbox_page.dart';
 import 'package:campushub/module_app/screens/profile_page.dart';
 import 'package:campushub/module_app/widgets/home/home_preview_cards.dart';
 import 'package:campushub/module_app/widgets/product_image.dart';
@@ -176,7 +177,7 @@ void main() {
         find.byKey(const ValueKey('dashboard-profile-avatar')),
         findsNothing,
       );
-      expect(find.byIcon(LucideIcons.shoppingCart), findsNothing);
+      expect(find.byIcon(LucideIcons.shoppingCart), findsOneWidget);
       expect(
         find.byKey(const ValueKey('seller-header-gradient')),
         findsOneWidget,
@@ -186,18 +187,26 @@ void main() {
           tester.widget<DecoratedBox>(navyBlock).decoration as BoxDecoration;
       expect(background.color, HomeAppColors.navy);
       expect(background.gradient, isNull);
+      expect(background.boxShadow, const [
+        BoxShadow(color: HomeAppColors.gold, offset: Offset(0, 4)),
+      ]);
       expect(
         background.borderRadius,
-        const BorderRadius.vertical(bottom: Radius.circular(20)),
+        const BorderRadius.vertical(bottom: Radius.circular(18)),
       );
-      expect(tester.getRect(navyBlock), tester.getRect(header));
+      expect(
+        tester.getRect(navyBlock).top,
+        closeTo(tester.getRect(header).bottom, 0.1),
+      );
+      expect(tester.getRect(navyBlock).left, 0);
+      expect(tester.getRect(navyBlock).right, width);
       expect(
         tester.getRect(navyBlock).bottom,
         closeTo(tester.getRect(searchButton).bottom + 12, 0.1),
       );
       expect(tester.getRect(searchButton).left, 20);
       expect(tester.getRect(searchButton).right, width - 20);
-      expect(find.byTooltip('Cart'), findsNothing);
+      expect(find.bySemanticsLabel('Cart'), findsOneWidget);
       expect(
         tester.getSize(notificationButton).shortestSide,
         greaterThanOrEqualTo(48),
@@ -229,6 +238,14 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
+      expect(header, findsNothing);
+      expect(searchButton, findsOneWidget);
+      await tester.drag(
+        find.byKey(const PageStorageKey('home-scroll')),
+        const Offset(0, 140),
+      );
+      await tester.pumpAndSettle();
+      expect(header, findsOneWidget);
       await tester.scrollUntilVisible(
         find.text('Test Laboratory'),
         220,
@@ -240,10 +257,15 @@ void main() {
             .first,
       );
       await tester.pumpAndSettle();
+      await tester.drag(
+        find.byKey(const PageStorageKey('home-scroll')),
+        const Offset(0, 140),
+      );
+      await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
       await tester.tap(find.byTooltip('Notifications'));
       await tester.pumpAndSettle();
-      expect(find.text('Enable notifications'), findsOneWidget);
+      expect(find.byType(NotificationInboxPage), findsOneWidget);
       expect(tester.takeException(), isNull);
       tester.state<NavigatorState>(find.byType(Navigator).first).pop();
       await tester.pumpAndSettle();

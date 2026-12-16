@@ -2,15 +2,16 @@ import 'dart:convert';
 
 import 'package:campushub/module_app/controllers/chat_controller.dart';
 import 'package:campushub/module_app/screens/dashboard_screen.dart';
-import 'package:campushub/module_app/screens/help_support_page.dart';
 import 'package:campushub/module_app/screens/profile_details_pages.dart';
 import 'package:campushub/module_app/screens/facilities/facility_booking_history_screen.dart';
 import 'package:campushub/module_app/screens/messages_screen.dart';
 import 'package:campushub/module_app/screens/profile_page.dart';
+import 'package:campushub/module_app/screens/settings_page.dart';
 import 'package:campushub/module_app/screens/seller_application_form.dart';
 import 'package:campushub/module_app/screens/seller_application_page.dart';
 import 'package:campushub/module_app/screens/seller_dashboard_page.dart';
 import 'package:campushub/module_app/services/seller_application_service.dart';
+import 'package:campushub/module_app/widgets/navigation/campushub_header.dart';
 import 'package:campushub/module_app/widgets/navigation/floating_bottom_navbar.dart';
 import 'package:campushub/module_app/widgets/navigation/seller_drawer.dart';
 import 'package:flutter/material.dart';
@@ -124,7 +125,7 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  testWidgets('first Home visit shows menu hint only once after Got It', (
+  testWidgets('first Home visit does not show drawer menu hint overlay', (
     tester,
   ) async {
     savedStudent();
@@ -132,22 +133,9 @@ void main() {
     expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
     expect(
       find.text('Tap here for your purchases, bookings, and shop.'),
-      findsOneWidget,
-    );
-    await tester.tap(find.text('Got It'));
-    await tester.pumpAndSettle();
-    expect(
-      find.text('Tap here for your purchases, bookings, and shop.'),
       findsNothing,
     );
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool('campushub_drawer_hint_seen_921'), isTrue);
-    await tester.pumpWidget(const SizedBox.shrink());
-    await studentHome(tester);
-    expect(
-      find.text('Tap here for your purchases, bookings, and shop.'),
-      findsNothing,
-    );
+    expect(find.text('Got It'), findsNothing);
   });
 
   Future<void> openHeaderProfile(WidgetTester tester) async {
@@ -155,7 +143,11 @@ void main() {
     await tester.pumpAndSettle();
     final header = find.descendant(
       of: find.byType(CampusHubDrawer),
-      matching: find.byTooltip('Open Profile'),
+      matching: find.byWidgetPredicate(
+        (widget) =>
+            widget is Tooltip && widget.message == 'Open Profile' ||
+            widget.key == const ValueKey('regular-drawer-profile'),
+      ),
     );
     await tester.ensureVisible(header);
     await tester.pumpAndSettle();
@@ -164,16 +156,17 @@ void main() {
   }
 
   testWidgets(
-    'student Profile opens tab 4 without Settings drawer row, Account & Security remains in Profile',
+    'student Profile opens tab 4 and Account & Security remains in Profile',
     (tester) async {
       savedStudent();
       await studentHome(tester);
       await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
-      expect(find.text('Settings'), findsNothing);
+      expect(find.text('Help & Support'), findsNothing);
+      expect(find.text('Settings'), findsOneWidget);
       final header = find.descendant(
         of: find.byType(CampusHubDrawer),
-        matching: find.byTooltip('Open Profile'),
+        matching: find.byKey(const ValueKey('regular-drawer-profile')),
       );
       await tester.ensureVisible(header);
       await tester.pumpAndSettle();
@@ -209,72 +202,116 @@ void main() {
     },
   );
 
-  testWidgets(
-    'drawer menu stays accessible in purchases, bookings and messages',
-    (tester) async {
-      savedStudent();
-      await studentHome(tester);
-      await select(tester, SellerDestination.purchases);
-      expect(find.byType(ProfileOrdersPage), findsOneWidget);
-      expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
-      await select(tester, SellerDestination.bookings);
-      expect(find.byType(FacilityBookingHistoryScreen), findsOneWidget);
-      expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
-      await select(tester, SellerDestination.messages);
-      expect(find.byType(MessagesPage), findsOneWidget);
-      expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
-      await select(tester, SellerDestination.home);
-      expect(find.byType(DashboardScreen), findsOneWidget);
-    },
-  );
+  testWidgets('drawer menu stays accessible in purchases, bookings and messages', (
+    tester,
+  ) async {
+    savedStudent();
+    await studentHome(tester);
+    await select(tester, SellerDestination.purchases);
+    expect(find.byType(ProfileOrdersPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
+    expect(find.byType(HeaderBackButton), findsNothing);
+    final samePurchasesState = tester.state(find.byType(ProfileOrdersPage));
+    await select(tester, SellerDestination.purchases);
+    expect(
+      tester.state(find.byType(ProfileOrdersPage)),
+      same(samePurchasesState),
+    );
+    await select(tester, SellerDestination.bookings);
+    expect(find.byType(FacilityBookingHistoryScreen), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
+    expect(find.byType(HeaderBackButton), findsNothing);
+    await select(tester, SellerDestination.messages);
+    expect(find.byType(MessagesPage), findsOneWidget);
+    expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
+    expect(find.byType(HeaderBackButton), findsNothing);
+    // pushReplacement kept Home directly underneath Messages so Android back returns to Home.
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(DashboardScreen), findsOneWidget);
+    expect(find.byType(MessagesPage), findsNothing);
+    expect(find.byType(ProfileOrdersPage), findsNothing);
+    expect(find.byType(FacilityBookingHistoryScreen), findsNothing);
+
+    // Re-open purchases via drawer and verify tapping Home pops back cleanly too.
+    await select(tester, SellerDestination.purchases);
+    expect(find.byType(ProfileOrdersPage), findsOneWidget);
+    await select(tester, SellerDestination.home);
+    expect(find.byType(DashboardScreen), findsOneWidget);
+  });
+
+  testWidgets('seller header opens Profile, Settings opens SettingsPage', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'campushub_logged_user': jsonEncode({
+        'id': user.id,
+        'username': 'test-seller',
+        'full_name': user.fullName,
+        'first_name': user.firstName,
+        'user_type': 'student',
+        'profile_completed': true,
+      }),
+    });
+    await tester.pumpWidget(
+      MaterialApp(
+        home: SellerDashboardPage(user: user, service: WorkspaceService()),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
+    await openHeaderProfile(tester);
+    expect(find.byType(ProfilePage), findsOneWidget);
+    expect(find.text('Account & Security'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
+    await tester.pumpAndSettle();
+    final drawer = find.byType(CampusHubDrawer);
+    await tester.scrollUntilVisible(
+      find.byKey(const ValueKey('seller-menu-settings')),
+      120,
+      scrollable: find
+          .descendant(of: drawer, matching: find.byType(Scrollable))
+          .first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Help & Support'), findsNothing);
+    expect(find.text('Settings'), findsOneWidget);
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    await select(tester, SellerDestination.settings);
+    expect(find.byType(SettingsPage), findsOneWidget);
+    expect(find.text('Settings'), findsOneWidget);
+    for (final item in [
+      'Account & Security',
+      'App Settings',
+      'Help & FAQ',
+      'Report a Problem',
+      'About CampusHub',
+    ]) {
+      expect(find.text(item), findsOneWidget);
+    }
+    await tester.tap(find.text('Account & Security'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AccountSecurityPage), findsOneWidget);
+  });
 
   testWidgets(
-    'seller header opens Profile with Account & Security, no Settings row, and Help & Support opens FAQ',
-    (tester) async {
-      SharedPreferences.setMockInitialValues({
-        'campushub_logged_user': jsonEncode({
-          'id': user.id,
-          'username': 'test-seller',
-          'full_name': user.fullName,
-          'first_name': user.firstName,
-          'user_type': 'student',
-          'profile_completed': true,
-        }),
-      });
-      await tester.pumpWidget(
-        MaterialApp(
-          home: SellerDashboardPage(user: user, service: WorkspaceService()),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.byKey(const ValueKey('drawer-menu-button')), findsOneWidget);
-      await openHeaderProfile(tester);
-      expect(find.byType(ProfilePage), findsOneWidget);
-      expect(find.text('Account & Security'), findsOneWidget);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
-      await tester.pumpAndSettle();
-      expect(find.text('Settings'), findsNothing);
-      await tester.binding.handlePopRoute();
-      await tester.pumpAndSettle();
-      await select(tester, SellerDestination.help);
-      expect(find.byType(HelpSupportPage), findsOneWidget);
-      expect(find.text('Help & Support'), findsOneWidget);
-      expect(find.text('Still need help?'), findsOneWidget);
-    },
-  );
-
-  testWidgets(
-    'Apply to Sell opens intro for none, form for pending/rejected, and Help opens HelpSupportPage',
+    'Apply to Sell opens intro for none, form for pending/rejected, and Settings opens Settings',
     (tester) async {
       for (final (status, cardTitle, cardSubtitle, expectsIntro) in [
-        ('none', 'Apply to Sell', 'Sell your products on campus', true),
-        ('pending', 'Seller application', 'Waiting for admin review', false),
+        ('none', 'Apply to Sell', 'Start selling on campus', true),
+        (
+          'pending',
+          'Application Pending',
+          'View your application status',
+          false,
+        ),
         (
           'rejected',
-          'Apply to Sell',
-          'Not approved yet. You can reapply.',
+          'Application Unsuccessful',
+          'View details or reapply',
           false,
         ),
       ]) {
@@ -317,36 +354,39 @@ void main() {
 
       savedStudent();
       await studentHome(tester);
-      await select(tester, SellerDestination.help);
-      expect(find.byType(HelpSupportPage), findsOneWidget);
-      expect(find.byType(ProfileFaqPage), findsOneWidget);
-      expect(find.text('Help & Support'), findsOneWidget);
-      expect(find.byType(ExpansionTile), findsNWidgets(7));
-      expect(find.text('How do I pay for orders?'), findsOneWidget);
-      expect(
-        find.text("Pickup or campus meet-up \u2014 what's the difference?"),
-        findsOneWidget,
-      );
-      await tester.tap(find.text('How do I pay for orders?'));
+      await tester.tap(find.byKey(const ValueKey('drawer-menu-button')));
       await tester.pumpAndSettle();
-      final answer = tester.widget<Text>(
-        find.text(
-          'All marketplace orders are paid in cash. You pay the seller when you pick up the item or at the campus meet-up spot. There is no online payment.',
-        ),
+      final drawer = find.byType(CampusHubDrawer);
+      await tester.scrollUntilVisible(
+        find.byKey(const ValueKey('seller-menu-settings')),
+        120,
+        scrollable: find
+            .descendant(of: drawer, matching: find.byType(Scrollable))
+            .first,
       );
-      expect(answer.style?.color, const Color(0xFF17172A));
-      expect(find.textContaining('on delivery'), findsNothing);
-      final tile = tester.widget<ExpansionTile>(
-        find.byType(ExpansionTile).first,
-      );
-      expect(tile.iconColor, const Color(0xFF1A1851));
-      expect(tile.collapsedIconColor, const Color(0xFF1A1851));
-      expect(find.text('Still need help?'), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(find.text('Help & Support'), findsNothing);
+      expect(find.text('Settings'), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      await select(tester, SellerDestination.settings);
+      expect(find.byType(SettingsPage), findsOneWidget);
+      expect(find.text('Settings'), findsOneWidget);
       expect(
-        find.text(
-          'Contact the USTP Oroquieta campus office responsible for your concern.',
-        ),
-        findsOneWidget,
+        tester.getTopLeft(find.text('Account & Security')).dy,
+        lessThan(tester.getTopLeft(find.text('App Settings')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('App Settings')).dy,
+        lessThan(tester.getTopLeft(find.text('Help & FAQ')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Help & FAQ')).dy,
+        lessThan(tester.getTopLeft(find.text('Report a Problem')).dy),
+      );
+      expect(
+        tester.getTopLeft(find.text('Report a Problem')).dy,
+        lessThan(tester.getTopLeft(find.text('About CampusHub')).dy),
       );
     },
   );
@@ -381,12 +421,12 @@ void main() {
       expect(service.statusCalls, 2);
       expect(find.text('MY SHOP'), findsOneWidget);
       expect(find.byKey(const ValueKey('drawer-apply-to-sell')), findsNothing);
+      expect(find.byKey(const ValueKey('seller-menu-bundles')), findsNothing);
       for (final key in [
         'seller-menu-overview',
+        'seller-menu-orders',
         'seller-menu-products',
         'seller-menu-inventory',
-        'seller-menu-orders',
-        'seller-menu-bundles',
         'seller-menu-recommendations',
         'seller-menu-analytics',
       ]) {

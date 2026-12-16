@@ -88,21 +88,15 @@ void main() {
     await tester.enterText(find.byType(TextFormField).first, 'lester');
     expect(find.text('Lester'), findsOneWidget);
 
+    expect(find.text('Use at least 8 characters.'), findsOneWidget);
+    await tester.enterText(
+      find.byType(TextFormField).at(4),
+      'lantern meadow river',
+    );
+    await tester.pumpAndSettle();
     expect(find.text('8+ characters and no spaces'), findsNothing);
     expect(find.text('Uppercase and lowercase letters'), findsNothing);
     expect(find.text('Number and special character'), findsNothing);
-
-    await tester.enterText(find.byType(TextFormField).at(4), 'a');
-    await tester.pumpAndSettle();
-
-    expect(find.text('8+ characters and no spaces'), findsOneWidget);
-    expect(find.text('Uppercase and lowercase letters'), findsOneWidget);
-    expect(find.text('Number and special character'), findsOneWidget);
-    expect(find.byIcon(Icons.close_rounded), findsNWidgets(3));
-
-    await tester.enterText(find.byType(TextFormField).at(4), 'CampusHub1!');
-    await tester.pump();
-
-    expect(find.byIcon(Icons.check_rounded), findsNWidgets(3));
+    expect(find.text('Use at least 8 characters.'), findsOneWidget);
   });
 }

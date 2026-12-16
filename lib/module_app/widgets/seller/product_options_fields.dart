@@ -258,8 +258,8 @@ class ProductOptionsFields extends StatelessWidget {
   static const border = Color(0xFFE2E8F0);
   static const rowBorder = Color(0xFFEEF0F4);
   static const variantSurface = Color(0xFFEEF0F8);
-  static const addonSurface = Color(0xFFFEF3D6);
-  static const addonInk = Color(0xFF4A3300);
+  static const addonSurface = variantSurface;
+  static const addonInk = ProductFormStyle.navy;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -430,15 +430,36 @@ class ProductOptionsFields extends StatelessWidget {
                   ),
                 ],
               ),
+              const SizedBox(height: 12),
+              OptionListRows(group: group, showHeader: true),
               const SizedBox(height: 10),
-              OptionListRows(group: group),
-              const SizedBox(height: 8),
-              Text(
-                group.metaLine,
-                style: AppTypography.helper.copyWith(
-                  color: ProductFormStyle.ink,
-                  fontSize: 12,
-                ),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Text(
+                      group.required ? 'Required' : 'Optional',
+                      style: AppTypography.helper.copyWith(
+                        color: const Color(0xFF515568),
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      group.isAddon
+                          ? 'Stock not tracked'
+                          : '${group.stock} units in stock',
+                      textAlign: TextAlign.end,
+                      style: AppTypography.helper.copyWith(
+                        color: ProductFormStyle.navy,
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
@@ -449,9 +470,14 @@ class ProductOptionsFields extends StatelessWidget {
 }
 
 class OptionListRows extends StatelessWidget {
-  const OptionListRows({super.key, required this.group});
+  const OptionListRows({
+    super.key,
+    required this.group,
+    this.showHeader = false,
+  });
 
   final ProductOptionGroupDraft group;
+  final bool showHeader;
 
   @override
   Widget build(BuildContext context) {
@@ -462,12 +488,46 @@ class OptionListRows extends StatelessWidget {
       ),
       child: Column(
         children: [
+          if (showHeader)
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              child: Row(
+                children: [
+                  Expanded(flex: 3, child: Text('Option', style: _columnStyle)),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      'Price',
+                      textAlign: TextAlign.end,
+                      style: _columnStyle,
+                    ),
+                  ),
+                  if (!group.isAddon) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      flex: 2,
+                      child: Text(
+                        'Stock',
+                        textAlign: TextAlign.end,
+                        style: _columnStyle,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
           for (var i = 0; i < group.options.length; i++)
-            _optionRow(group.options[i], first: i == 0),
+            _optionRow(group.options[i], first: i == 0 && !showHeader),
         ],
       ),
     );
   }
+
+  TextStyle get _columnStyle => AppTypography.helper.copyWith(
+    color: const Color(0xFF515568),
+    fontSize: 12,
+  );
 
   Widget _optionRow(ProductOptionDraft option, {required bool first}) {
     final name = option.name.text.trim();
@@ -482,57 +542,113 @@ class OptionListRows extends StatelessWidget {
                 top: BorderSide(color: ProductOptionsFields.rowBorder),
               ),
       ),
-      child: Row(
-        children: [
-          if (option.image.isNotEmpty) ...[
-            ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: SizedBox.square(
-                dimension: 30,
-                child: OptionImageThumb(option: option),
-              ),
-            ),
-            const SizedBox(width: 10),
-          ],
-          Expanded(
-            child: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: AppTypography.helper.copyWith(
-                color: ProductFormStyle.ink,
-                fontSize: 13,
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          Text(
-            group.isAddon ? '+\u20b1$price' : '\u20b1$price',
-            style: AppTypography.helper.copyWith(
-              color: ProductFormStyle.navy,
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-          if (!group.isAddon)
-            SizedBox(
-              width: 76,
-              child: Text(
-                stock <= 0 ? 'Out of stock' : '$stock left',
-                textAlign: TextAlign.right,
-                style: AppTypography.helper.copyWith(
-                  color: ProductFormStyle.ink,
-                  fontSize: 12,
+      child: showHeader
+          ? Row(
+              key: ValueKey('option-summary-row-$name'),
+              children: [
+                Expanded(
+                  flex: 3,
+                  child: Row(
+                    children: [
+                      if (option.image.isNotEmpty) ...[
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(6),
+                          child: SizedBox.square(
+                            dimension: 30,
+                            child: OptionImageThumb(option: option),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                      ],
+                      Expanded(
+                        child: Text(
+                          name,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: AppTypography.helper.copyWith(
+                            color: ProductFormStyle.navy,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ),
+                const SizedBox(width: 8),
+                Expanded(
+                  flex: 2,
+                  child: Text(
+                    group.isAddon ? '+\u20b1$price' : '\u20b1$price',
+                    textAlign: TextAlign.end,
+                    style: AppTypography.helper.copyWith(
+                      color: ProductFormStyle.navy,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+                if (!group.isAddon) ...[
+                  const SizedBox(width: 8),
+                  Expanded(
+                    flex: 2,
+                    child: Text(
+                      stock <= 0 ? 'Out of stock' : '$stock left',
+                      textAlign: TextAlign.end,
+                      style: _columnStyle,
+                    ),
+                  ),
+                ],
+              ],
+            )
+          : Row(
+              children: [
+                if (option.image.isNotEmpty) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(6),
+                    child: SizedBox.square(
+                      dimension: 30,
+                      child: OptionImageThumb(option: option),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Text(
+                    name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: AppTypography.helper.copyWith(
+                      color: ProductFormStyle.ink,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  group.isAddon ? '+\u20b1$price' : '\u20b1$price',
+                  style: AppTypography.helper.copyWith(
+                    color: ProductFormStyle.navy,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                if (!group.isAddon)
+                  SizedBox(
+                    width: 76,
+                    child: Text(
+                      stock <= 0 ? 'Out of stock' : '$stock left',
+                      textAlign: TextAlign.right,
+                      style: AppTypography.helper.copyWith(
+                        color: ProductFormStyle.ink,
+                        fontSize: 12,
+                      ),
+                    ),
+                  ),
+              ],
             ),
-        ],
-      ),
     );
   }
 }
 
-/// Navy tint = variant (choose 1). Pale gold = add-ons (choose any / up to N).
+/// Both option types use the navy palette; wording distinguishes their selection rules.
 class OptionGroupBadge extends StatelessWidget {
   const OptionGroupBadge({super.key, required this.group});
 
@@ -580,11 +696,16 @@ class OptionImageThumb extends StatelessWidget {
   }
 }
 
-/// Shared 44px option thumbnails with option names for Step 4 Photos and Step 5 Review.
+/// Named option thumbnails, compact in Review and larger in the Photos step.
 class OptionPhotosStrip extends StatelessWidget {
-  const OptionPhotosStrip({super.key, required this.options});
+  const OptionPhotosStrip({
+    super.key,
+    required this.options,
+    this.thumbnailSize = 44,
+  });
 
   final List<ProductOptionDraft> options;
+  final double thumbnailSize;
 
   @override
   Widget build(BuildContext context) => Wrap(
@@ -593,7 +714,7 @@ class OptionPhotosStrip extends StatelessWidget {
     children: [
       for (final option in options)
         SizedBox(
-          width: 56,
+          width: thumbnailSize + (thumbnailSize > 44 ? 2 : 12),
           child: Column(
             children: [
               Container(
@@ -604,7 +725,7 @@ class OptionPhotosStrip extends StatelessWidget {
                 ),
                 clipBehavior: Clip.antiAlias,
                 child: SizedBox.square(
-                  dimension: 44,
+                  dimension: thumbnailSize,
                   child: OptionImageThumb(option: option),
                 ),
               ),
@@ -618,7 +739,7 @@ class OptionPhotosStrip extends StatelessWidget {
                 textAlign: TextAlign.center,
                 style: AppTypography.helper.copyWith(
                   color: ProductFormStyle.ink,
-                  fontSize: 11,
+                  fontSize: thumbnailSize > 44 ? 12 : 11,
                 ),
               ),
             ],

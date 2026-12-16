@@ -453,7 +453,7 @@ void main() {
           (widget) => widget is IconButton && widget.tooltip == 'Back',
         ),
       );
-      expect((back.icon as Icon).icon, LucideIcons.chevronLeft);
+      expect((back.icon as Icon).icon, Icons.arrow_back);
       expect(find.text('Details'), findsNothing);
       // "Clothing" is shown by its canonical name.
       expect(find.text('Clothing and Merch'), findsOneWidget);
@@ -1005,7 +1005,7 @@ void main() {
   );
 
   testWidgets(
-    'cart requires Size, adds quantity 1 per tap, and merges repeat taps to quantity 2',
+    'cart requires Size and warns about the same selection without adding twice',
     (tester) async => withCatalog(() async {
       await showProduct(tester);
       // Required Size blocks Add to Cart until chosen.
@@ -1031,11 +1031,13 @@ void main() {
       await tester.pumpAndSettle();
       expect(CartService.instance.items.single.quantity, 1);
 
-      // Tapping Add to Cart a second time increases cart quantity to 2.
+      // The same selection is already in the cart. Only the stepper adds units.
       await tester.tap(find.text('Add to Cart'));
       await tester.pumpAndSettle();
       final item = CartService.instance.items.single;
-      expect(item.quantity, 2);
+      expect(item.quantity, 1);
+      expect(find.text('Campus Shirt is already in your cart.'), findsOneWidget);
+      expect(find.text('Undo'), findsNothing);
       expect(item.category, 'Clothing and Merch');
       expect(item.unitPrice, 250);
       expect(item.selections.single.option, 'S');
@@ -2464,9 +2466,7 @@ void main() {
         lessThanOrEqualTo(tester.getRect(stockFinder).left),
       );
       expect(
-        tester
-            .getRect(find.byKey(const ValueKey('product-sold-count')))
-            .right,
+        tester.getRect(find.byKey(const ValueKey('product-sold-count'))).right,
         lessThanOrEqualTo(tester.getRect(stockFinder).left),
       );
       expect(tester.takeException(), isNull);
@@ -2825,9 +2825,7 @@ void main() {
         lessThanOrEqualTo(tester.getRect(stockFinder).left),
       );
       expect(
-        tester
-            .getRect(find.byKey(const ValueKey('product-sold-count')))
-            .right,
+        tester.getRect(find.byKey(const ValueKey('product-sold-count'))).right,
         lessThanOrEqualTo(tester.getRect(stockFinder).left),
       );
       expect(tester.takeException(), isNull);
@@ -2872,7 +2870,9 @@ void main() {
         await showProduct(tester, size: Size(width, 844), row: row);
         await choose(tester, 'Size', 'Large');
 
-        final reviewFinder = find.byKey(const ValueKey('product-review-summary'));
+        final reviewFinder = find.byKey(
+          const ValueKey('product-review-summary'),
+        );
         final soldFinder = find.byKey(const ValueKey('product-sold-count'));
         final stockFinder = find.byKey(const ValueKey('product-stock-summary'));
 
@@ -3119,7 +3119,7 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          expect(find.text('Your product'), findsOneWidget);
+          expect(find.byKey(const ValueKey('product-own-90')), findsOneWidget);
           expect(find.byKey(const ValueKey('product-cart-90')), findsNothing);
           expect(tester.takeException(), isNull);
 
@@ -3162,6 +3162,53 @@ void main() {
       );
     },
   );
+
+  testWidgets('verified cross-sell feed uses Frequently Bought Together', (
+    tester,
+  ) async {
+    final row = productRow()
+      ..['id'] = 88
+      ..['name'] = 'Paired snack'
+      ..['seller_ref'] = 'mobile:9';
+    await http.runWithClient(
+      () async {
+        SharedPreferences.setMockInitialValues({
+          'campushub_logged_user': jsonEncode({'id': 7, 'role': 'User'}),
+          'campushub_chat_token': 'isolated-product-test-token',
+        });
+        await showProduct(tester);
+        await tester.scrollUntilVisible(
+          find.text('Frequently Bought Together'),
+          260,
+          scrollable: find.byType(Scrollable).first,
+        );
+        await tester.pumpAndSettle();
+        expect(find.text('You May Also Like'), findsNothing);
+        expect(
+          find.byKey(const ValueKey('related-product-88')),
+          findsOneWidget,
+        );
+        expect(tester.takeException(), isNull);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pumpAndSettle();
+      },
+      () => MockClient((request) async {
+        if (request.url.path.contains('/conversations')) {
+          throw http.ClientException('Isolated presence');
+        }
+        if (request.url.path.contains('/products/recommended/')) {
+          return http.Response(
+            jsonEncode({
+              'mode': 'cross_sell',
+              'products': [row],
+            }),
+            200,
+          );
+        }
+        return http.Response(jsonEncode({'products': []}), 200);
+      }),
+    );
+  });
 
   testWidgets(
     'cart badge hides at 0, shows 3, caps 47 at 9+ at corner, and announces Cart, N items',

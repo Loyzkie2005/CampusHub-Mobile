@@ -37,6 +37,23 @@ class AndroidForwardingSelectionTests(unittest.TestCase):
         self.assertEqual(result, 0)
         self.assertEqual(calls[1].args[2], 'usb-phone')
 
+    def test_single_emulator_gets_both_localhost_ports(self):
+        result, calls = self.run_helper('offline-phone\toffline\nemulator-5554\tdevice\n')
+        self.assertEqual(result, 0)
+        self.assertEqual([call.args for call in calls[1:]], [
+            ('adb.exe', '-s', 'emulator-5554', 'reverse', 'tcp:8000', 'tcp:8000'),
+            ('adb.exe', '-s', 'emulator-5554', 'reverse', 'tcp:8001', 'tcp:8001'),
+        ])
+
+    def test_multiple_emulators_require_a_selection(self):
+        output = 'emulator-5554\tdevice\nemulator-5556\tdevice\n'
+        result, calls = self.run_helper(output)
+        self.assertEqual(result, 0)
+        self.assertEqual(len(calls), 1)
+        result, calls = self.run_helper(output, '--device', 'emulator-5556')
+        self.assertEqual(result, 0)
+        self.assertEqual([call.args[2] for call in calls[1:]], ['emulator-5556'] * 2)
+
     def test_multiple_phones_are_not_selected_automatically(self):
         result, calls = self.run_helper('first\tdevice\nsecond\tdevice\n')
         self.assertEqual(result, 0)

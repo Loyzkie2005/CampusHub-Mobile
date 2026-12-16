@@ -25,23 +25,34 @@ void main() {
   testWidgets('legacy saved-order currency is corrected only for display', (
     tester,
   ) async {
-    final raw = jsonEncode([
-      {
-        'product_name': 'Legacy meal',
-        'quantity': 1,
-        'total_price': '270.00',
-        'option': 'M (+P20.00)',
+    SharedPreferences.setMockInitialValues({
+      'campushub_logged_user': jsonEncode({'id': 7, 'email': 'b@example.test'}),
+      'campushub_chat_token': 'isolated-token',
+    });
+    await http.runWithClient(
+      () async {
+        await tester.pumpWidget(const MaterialApp(home: ProfileOrdersPage()));
+        await tester.pumpAndSettle();
+        expect(find.textContaining('(+₱20.00)'), findsOneWidget);
       },
-    ]);
-    SharedPreferences.setMockInitialValues({'campushub_order_history': raw});
-    await tester.pumpWidget(const MaterialApp(home: ProfileOrdersPage()));
-    await tester.pumpAndSettle();
-    expect(find.textContaining('(+₱20.00)'), findsOneWidget);
-    expect(
-      (await SharedPreferences.getInstance()).getString(
-        'campushub_order_history',
+      () => MockClient(
+        (_) async => http.Response(
+          jsonEncode({
+            'orders': [
+              {
+                'id': 1,
+                'product_name': 'Legacy meal',
+                'quantity': 1,
+                'total_price': '270.00',
+                'option': 'M (+P20.00)',
+                'status': 'pending',
+              },
+            ],
+          }),
+          200,
+          headers: const {'content-type': 'application/json'},
+        ),
       ),
-      raw,
     );
   });
   setUp(
@@ -128,16 +139,19 @@ void main() {
           );
           await tester.pumpWidget(const MaterialApp(home: CartScreen()));
           await tester.pumpAndSettle();
-          expect(find.text('Size: M'), findsOneWidget);
-          expect(find.text('Add-ons: Extra rice, Egg'), findsOneWidget);
-          expect(find.text('Max 2'), findsOneWidget);
+          expect(
+            find.text('Size: M · Add-ons: Extra rice, Egg'),
+            findsOneWidget,
+          );
           final plus = find
               .ancestor(
                 of: find.byIcon(LucideIcons.plus),
                 matching: find.byType(InkWell),
               )
               .first;
-          expect(tester.widget<InkWell>(plus).onTap, isNull);
+          await tester.tap(plus);
+          await tester.pumpAndSettle();
+          expect(find.text('Only 2 left in stock.'), findsOneWidget);
           expect(tester.takeException(), isNull);
           await tester.pumpWidget(const SizedBox.shrink());
         },

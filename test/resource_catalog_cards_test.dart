@@ -165,7 +165,7 @@ void main() {
         expect(b.right, lessThanOrEqualTo(width - 16));
         final image = tester.getRect(find.byType(ProductImage).first);
         expect(image.left, closeTo(a.left, .01));
-        expect(image.width / image.height, closeTo(4 / 3, .001));
+        expect(image.width / image.height, closeTo(16 / 10, .001));
         expect(image.width, closeTo(a.width, .01));
         expect(
           tester.getTopLeft(find.text(record.name)).dy,
@@ -184,7 +184,7 @@ void main() {
         expect(find.text(record.location), findsOneWidget);
         expect(find.text('4.8 (12)'), findsOneWidget);
         expect(find.text('No reviews yet'), findsNothing);
-        expect(find.text('Under Maintenance'), findsNWidgets(2));
+        expect(find.text('Unavailable'), findsNWidgets(2));
         expect(find.byIcon(Icons.favorite_border_rounded), findsNothing);
         final buttons = find.widgetWithText(TextButton, 'View Details');
         if (width >= 844) {
@@ -398,8 +398,8 @@ void main() {
       {'label': 'Analysis A', 'value': '₱806.40 per analysis'},
       {'label': 'Analysis B', 'value': '₱604.80 per analysis'},
     ];
-    expect(serviceCardPrice(laboratory(fees)), 'From ₱604.80 per analysis');
-    expect(serviceCardPrice(laboratory([fees.first])), '₱806.40 per analysis');
+    expect(serviceCardPrice(laboratory(fees)), 'From ₱604.80 / analysis');
+    expect(serviceCardPrice(laboratory([fees.first])), '₱806.40 / analysis');
     expect(
       serviceCardPrice(
         laboratory([
@@ -421,7 +421,7 @@ void main() {
       'facility_type': 'training_kitchen',
       'price_label': '₱1700.00 / candidate',
     });
-    expect(serviceCardPrice(assessment), '₱1700.00 / candidate');
+    expect(serviceCardPrice(assessment), '₱1,700 / candidate');
   });
 
   testWidgets('service uses the same rating overlay and configured price', (
@@ -442,7 +442,7 @@ void main() {
       ServicePreviewCard(service: row, catalog: const ServiceCatalog()),
     ]);
     expect(find.text('4.2 (3)'), findsOneWidget);
-    expect(find.text('₱1700.00 / candidate'), findsOneWidget);
+    expect(find.text('₱1,700 / candidate'), findsOneWidget);
     expect(find.text('Recorded center'), findsOneWidget);
     expect(
       tester.getTopLeft(find.text('Skills Assessment')).dy,
@@ -584,5 +584,90 @@ void main() {
         image.dispose();
       });
     }
+  });
+
+  test('ALL CAPS names and locations display in Title Case only', () {
+    expect(displayTitleCase('USTP FUNCTION HALL'), 'Ustp Function Hall');
+    expect(displayTitleCase('BLDG 2 - ROOM/LAB (A)'), 'Bldg 2 - Room/Lab (A)');
+    expect(displayTitleCase('Covered Court'), 'Covered Court');
+    expect(displayTitleCase('Admin Bldg, 2nd floor'), 'Admin Bldg, 2nd floor');
+    expect(displayTitleCase('123'), '123');
+  });
+
+  test('lease spaces price per month and take applications', () {
+    ServiceItem lease(List<Map<String, String>> info) => ServiceItem.fromJson({
+      'name': 'Lease of Space',
+      'facility_type': 'lease_space',
+      'status': 'active',
+      'information': [
+        {'label': 'Pricing', 'value': '2 configured space rates'},
+        ...info,
+      ],
+    });
+    final canteen = {
+      'label': 'Cafeteria / Canteen pricing',
+      'value': '₱5000.00 · Per Month',
+    };
+    expect(serviceCardPrice(lease([canteen])), '₱5,000 / month');
+    expect(
+      serviceCardPrice(
+        lease([
+          canteen,
+          {
+            'label': 'Food Stall pricing',
+            'value': '₱1500.00 · Fixed Monthly Rental',
+          },
+        ]),
+      ),
+      'From ₱1,500 / month',
+    );
+    expect(serviceCardPrice(lease([])), '2 configured space rates');
+    expect(serviceCardStatus(lease([])), ('Open for Applications', true));
+    expect(serviceCardStatus(laboratory([])), ('Open for Requests', true));
+  });
+
+  testWidgets('facility and service cards share pill, name and button style', (
+    tester,
+  ) async {
+    await show(tester, [
+      FacilityPreviewCard(
+        facility: FacilityItem.fromJson({
+          ...fixture(name: 'USTP FUNCTION HALL'),
+          'status': 'available',
+          'location': 'ADMIN BUILDING',
+        }),
+      ),
+      ServicePreviewCard(
+        service: laboratory([
+          {'label': 'Analysis A', 'value': '₱604.80 per sample'},
+        ]),
+        catalog: const ServiceCatalog(),
+      ),
+    ]);
+    expect(find.text('Ustp Function Hall'), findsOneWidget);
+    expect(find.text('Admin Building'), findsOneWidget);
+    expect(find.text('Open for Booking'), findsOneWidget);
+    expect(find.text('Open for Requests'), findsOneWidget);
+    expect(find.text('₱604.80 / sample'), findsOneWidget);
+    expect(find.text('300–500 pax'), findsOneWidget);
+    final description = tester.widget<Text>(
+      find.text('Recorded service information'),
+    );
+    expect(description.maxLines, 2);
+    expect(description.overflow, TextOverflow.ellipsis);
+    final button = find.widgetWithText(TextButton, 'View Details').first;
+    expect(
+      tester.getSize(button).width,
+      closeTo(
+        tester.getSize(find.byType(ResourceCatalogCard).first).width - 24,
+        .01,
+      ),
+    );
+    final label = tester.widget<Text>(
+      find.descendant(of: button, matching: find.text('View Details')),
+    );
+    expect(label.style!.fontSize, 14);
+    expect(label.style!.fontWeight, FontWeight.w600);
+    expect(tester.takeException(), isNull);
   });
 }

@@ -57,21 +57,21 @@ void main() {
       );
       for (final (title, subtitle, count, destination, color) in [
         (
-          'Start preparing',
+          'Start Preparing',
           'Oldest waiting 4 days',
           '3',
           SellerDestination.orders,
           HomeAppColors.gold,
         ),
         (
-          'Ready for pickup',
+          'Ready for Pickup',
           'Waiting for the customer',
           '1',
           SellerDestination.orders,
           HomeAppColors.navy,
         ),
         (
-          'Low or out of stock',
+          'Low or Out of Stock',
           'Restock to keep selling',
           '2',
           SellerDestination.inventory,
@@ -107,7 +107,11 @@ void main() {
       expect(find.text('99'), findsNothing);
       expect(find.text('Total Orders'), findsNothing);
       expect(find.text('All-time order counts'), findsNothing);
-      expect(find.text('Last 30 Days'), findsOneWidget);
+      expect(find.text('Last 30 Days'), findsNothing);
+      expect(
+        find.text('vs previous 30 days · completed and paid orders'),
+        findsOneWidget,
+      );
       expect(tester.takeException(), isNull);
     },
   );
@@ -124,8 +128,8 @@ void main() {
       });
       await show(tester, content(data));
       expect(find.text('Oldest waiting 1 day'), findsOneWidget);
-      expect(find.text('Ready for pickup'), findsNothing);
-      expect(find.text('Low or out of stock'), findsNothing);
+      expect(find.text('Ready for Pickup'), findsNothing);
+      expect(find.text('Low or Out of Stock'), findsNothing);
       (data['overview'] as Map)['pending_orders'] = 0;
       (data['analytics'] as Map).addAll(<String, dynamic>{
         'revenue': '0.00',
@@ -134,7 +138,11 @@ void main() {
         'trend_badge': <String, dynamic>{'visible': false},
       });
       await show(tester, content(data));
-      expect(find.text("You're all caught up"), findsOneWidget);
+      expect(find.text("You're All Caught Up"), findsOneWidget);
+      expect(
+        tester.widget<Text>(find.text("You're All Caught Up")).style?.color,
+        const Color(0xFF085041),
+      );
       expect(
         find.descendant(of: todo, matching: find.byType(InkWell)),
         findsNothing,
@@ -143,7 +151,7 @@ void main() {
       expect(find.text('₱0.00'), findsOneWidget);
       expect(
         find.text('No completed paid sales in this period.'),
-        findsOneWidget,
+        findsNothing,
       );
       expect(tester.takeException(), isNull);
     },

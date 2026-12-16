@@ -200,6 +200,9 @@ void main() {
     final service = MemoryPreferences();
     await tester.pumpWidget(app(service));
     await tester.pumpAndSettle();
+    expect(find.text('Set Up Profile'), findsOneWidget);
+    expect(tester.widget<OnboardingStepProgressBar>(find.byType(OnboardingStepProgressBar)).step, 4);
+    expect(find.text('What Food and Drinks Do You Like?'), findsOneWidget);
     for (final name in categories) {
       await tester.ensureVisible(find.text(name));
       await tester.tap(find.text(name));
@@ -207,12 +210,16 @@ void main() {
     }
     expect(find.byIcon(Icons.check), findsNWidgets(6));
     expect(find.textContaining('Choose up to'), findsNothing);
-    await tester.scrollUntilVisible(find.text('Continue'), 180);
-    await tester.tap(find.text('Continue'));
+    await tester.tap(find.byKey(const ValueKey('food-preferences-submit')));
     await tester.pumpAndSettle();
     expect(service.ids.toSet(), categories.toSet());
-    expect(find.text('Welcome to CampusHub! 🎉'), findsOneWidget);
-    await tester.tap(find.text('Get Started'));
+    expect(find.text("You're All Set, Test!"), findsOneWidget);
+    expect(
+      find.text('Explore campus products and book facilities.'),
+      findsOneWidget,
+    );
+    expect(find.byTooltip('Back'), findsNothing);
+    await tester.tap(find.text('Start Exploring'));
     await tester.pumpAndSettle();
     expect(find.text('Home destination'), findsOneWidget);
     expect(service.stage, 'complete');
@@ -226,13 +233,12 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('Snacks'));
       await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Skip for Now'), 180);
       await tester.tap(find.text('Skip for Now'));
       await tester.pumpAndSettle();
       expect(service.ids, isEmpty);
       expect(service.saves, 0);
       expect(service.skips, 1);
-      expect(find.text('Welcome to CampusHub! 🎉'), findsOneWidget);
+      expect(find.text("You're All Set, Test!"), findsOneWidget);
       await tester.pumpWidget(const SizedBox.shrink());
       final unavailable = MemoryPreferences()..failLoad = true;
       await tester.pumpWidget(app(unavailable));
@@ -270,7 +276,8 @@ void main() {
           await tester.tap(find.byTooltip('Back'));
           await tester.pumpAndSettle();
           expect(find.byType(ProfileSetupScreen), findsOneWidget);
-          expect(find.text('Edit Profile'), findsOneWidget);
+          expect(find.text('Set Up Profile'), findsOneWidget);
+          expect(find.text('Edit Profile'), findsNothing);
           await tester.tap(find.byTooltip('Back'));
           await tester.pumpAndSettle();
           expect(find.byIcon(Icons.check), findsOneWidget);
@@ -317,16 +324,16 @@ void main() {
             ),
           );
           await tester.pumpAndSettle();
-          await tester.tap(find.byType(DropdownButtonFormField<String>));
-          await tester.pumpAndSettle();
-          await tester.tap(find.text('Guest / Visitor').last);
+          await tester.tap(find.byKey(const ValueKey('account-type-guest')));
           await tester.pumpAndSettle();
           await tester.tap(find.text('Next'));
           await tester.pumpAndSettle();
-          await tester.enterText(find.byType(TextFormField), '09171234567');
-          await tester.tap(find.text('Finish'));
+          await tester.enterText(find.byType(TextFormField), '9171234567');
           await tester.pumpAndSettle();
-          expect(find.text('Personalize'), findsOneWidget);
+          await tester.tap(find.text('Next'));
+          await tester.pumpAndSettle();
+          expect(find.text('Set Up Profile'), findsOneWidget);
+          expect(tester.widget<OnboardingStepProgressBar>(find.byType(OnboardingStepProgressBar)).step, 4);
           expect(
             (await SessionService.loadUser())!.onboardingStage,
             'preferences',
@@ -372,22 +379,26 @@ void main() {
           );
           await tester.pumpAndSettle();
           await tester.enterText(find.byType(TextFormField), '123');
-          await tester.ensureVisible(find.text('Save Changes'));
-          await tester.tap(find.text('Save Changes'));
           await tester.pumpAndSettle();
           expect(
             find.text('Enter a valid Philippine mobile number.'),
             findsOneWidget,
           );
-          await tester.enterText(find.byType(TextFormField), '09171234567');
+          expect(
+            tester
+                .widget<FilledButton>(
+                  find.byKey(const ValueKey('profile-setup-primary-action')),
+                )
+                .onPressed,
+            isNull,
+          );
+          await tester.enterText(find.byType(TextFormField), '9171234567');
           await tester.pumpAndSettle();
           expect(
             find.text('Enter a valid Philippine mobile number.'),
             findsNothing,
           );
-          await tester.ensureVisible(find.text('Save Changes'));
-          await tester.pumpAndSettle();
-          expect(find.text('Save Changes').hitTestable(), findsOneWidget);
+          expect(find.text('Finish').hitTestable(), findsOneWidget);
           expect(tester.takeException(), isNull);
         },
         () => MockClient(
@@ -398,24 +409,24 @@ void main() {
   );
 
   testWidgets(
-    'Welcome back opens Preferences for editing without resetting completion',
+    'Welcome screen shows success check without back button or emoji',
     (tester) async {
       final service = MemoryPreferences()
         ..stage = 'welcome'
         ..ids = ['Snacks'];
       await tester.pumpWidget(app(service));
       await tester.pumpAndSettle();
-      await tester.tap(find.byTooltip('Back'));
+      expect(find.byTooltip('Back'), findsNothing);
+      expect(find.text("You're All Set, Test!"), findsOneWidget);
+      expect(
+        find.text('Explore campus products and book facilities.'),
+        findsOneWidget,
+      );
+      expect(find.text('Start Exploring'), findsOneWidget);
+      await tester.tap(find.text('Start Exploring'));
       await tester.pumpAndSettle();
-      expect(find.text('Personalize'), findsOneWidget);
-      await tester.tap(find.text('Beverages'));
-      await tester.pumpAndSettle();
-      await tester.scrollUntilVisible(find.text('Save Preferences'), 180);
-      await tester.tap(find.text('Save Preferences'));
-      await tester.pumpAndSettle();
-      expect(find.text('Welcome to CampusHub! 🎉'), findsOneWidget);
-      expect(service.stage, 'welcome');
-      expect(service.ids.toSet(), {'Snacks', 'Beverages'});
+      expect(find.text('Home destination'), findsOneWidget);
+      expect(service.stage, 'complete');
     },
   );
 
@@ -431,9 +442,8 @@ void main() {
       final rice = tester.getRect(find.text('Rice Meals'));
       final snacks = tester.getRect(find.text('Snacks'));
       expect(snacks.left, greaterThan(rice.right));
-      final emoji = tester.getRect(find.text('🍚'));
-      expect(emoji.right, lessThanOrEqualTo(rice.left));
-      expect((emoji.center.dy - rice.center.dy).abs(), lessThan(1));
+      final icon = tester.getRect(find.byIcon(Icons.restaurant_rounded).first);
+      expect(icon.center.dy, lessThan(rice.center.dy));
       if (scale == 1) {
         final card = find
             .ancestor(
@@ -441,16 +451,20 @@ void main() {
               matching: find.byType(AnimatedContainer),
             )
             .first;
-        expect(tester.getSize(card).height, lessThan(112));
+        expect(tester.getSize(card).height, lessThan(140));
         expect(
-          (tester.getCenter(find.text('Personalize')).dx - 160).abs(),
+          (tester.getCenter(find.text('Set Up Profile')).dx - 160).abs(),
           lessThan(1),
         );
       }
       expect(tester.takeException(), isNull);
-      await tester.scrollUntilVisible(find.text('Continue'), 180);
+      await tester.ensureVisible(find.text('Rice Meals'));
+      await tester.tap(find.text('Rice Meals'));
       await tester.pumpAndSettle();
-      expect(find.text('Continue').hitTestable(), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('food-preferences-submit')).hitTestable(),
+        findsOneWidget,
+      );
     });
   }
 

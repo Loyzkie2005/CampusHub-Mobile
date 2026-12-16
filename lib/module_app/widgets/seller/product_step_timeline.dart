@@ -2,6 +2,7 @@ import 'package:campushub/module_app/theme/app_typography.dart';
 import 'package:flutter/material.dart';
 
 import 'product_inventory_fields.dart';
+import '../facilities/booking_widgets.dart' show BookingSteps;
 
 /// Horizontal timeline stepper for the retained Add Product draft.
 class ProductStepTimeline extends StatelessWidget {
@@ -10,22 +11,33 @@ class ProductStepTimeline extends StatelessWidget {
     required this.current,
     required this.labels,
     this.onTap,
+    this.bookingStyle = false,
   });
 
   final int current;
   final List<String> labels;
   final ValueChanged<int>? onTap;
+  final bool bookingStyle;
 
   @override
   Widget build(BuildContext context) => LayoutBuilder(
     builder: (context, constraints) {
       final scale = MediaQuery.textScalerOf(context).scale(11) / 11;
       final minimumWidth = labels.length * 64.0 * scale;
-      final timeline = Row(
-        key: const ValueKey('product-step-timeline'),
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [for (var i = 0; i < labels.length; i++) _step(i)],
-      );
+      final timeline = bookingStyle
+          ? BookingSteps(
+              current,
+              key: const ValueKey('product-step-timeline'),
+              labels: labels,
+              connected: current != 0,
+              onCompletedStepTap: onTap,
+              stepKeyPrefix: 'product-step',
+            )
+          : Row(
+              key: const ValueKey('product-step-timeline'),
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [for (var i = 0; i < labels.length; i++) _step(i)],
+            );
       if (constraints.maxWidth >= minimumWidth) return timeline;
       return SingleChildScrollView(
         key: const ValueKey('product-step-scroll'),

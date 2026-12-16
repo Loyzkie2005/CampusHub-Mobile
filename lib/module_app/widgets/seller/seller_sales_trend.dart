@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import '../home/home_preview_cards.dart';
 import '../../theme/app_typography.dart';
+import 'seller_empty_state_card.dart';
 import 'package:get/get.dart' show GetBuilder;
 import '../../controllers/screen_controller.dart';
 
@@ -59,7 +60,6 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
     if (labels is! List ||
         sales is! List ||
         labels.length != sales.length ||
-        sales.isEmpty ||
         sales.any((value) => value is! num || !value.isFinite || value < 0)) {
       return Text(
         'Sales trend is unavailable.',
@@ -71,6 +71,22 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
       0,
       (value, next) => next > value ? next : value,
     );
+    if (maximum == 0) {
+      return Semantics(
+        label: 'No Sales Yet. Paid orders will show here as a sales trend.',
+        child: const Center(
+          child: Padding(
+            key: ValueKey('seller-sales-trend-empty'),
+            padding: EdgeInsets.symmetric(vertical: 8),
+            child: SellerEmptyStateContent(
+              icon: Icons.show_chart_rounded,
+              title: 'No Sales Yet',
+              hint: 'Paid orders will show here as a sales trend.',
+            ),
+          ),
+        ),
+      );
+    }
     final selected = _screen._selected.clamp(0, values.length - 1);
     return Semantics(
       label:
@@ -85,7 +101,7 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
           const SizedBox(height: 8),
           ExcludeSemantics(
             child: SizedBox(
-              height: maximum == 0 ? 48 : 120,
+              height: 120,
               child: LayoutBuilder(
                 builder: (context, constraints) => GestureDetector(
                   behavior: HitTestBehavior.opaque,
@@ -124,35 +140,26 @@ class _SellerSalesTrendState extends State<SellerSalesTrend> {
                 ),
             ],
           ),
-          if (maximum > 0) ...[
-            const SizedBox(height: 8),
-            Text(
-              '${_label(labels[selected])}: ₱${values[selected].toStringAsFixed(2)}',
-              key: const ValueKey('seller-trend-value'),
-              style: InterTypography.sized(12, weight: 600),
+          const SizedBox(height: 8),
+          Text(
+            '${_label(labels[selected])}: ₱${values[selected].toStringAsFixed(2)}',
+            key: const ValueKey('seller-trend-value'),
+            style: InterTypography.sized(12, weight: 600),
+          ),
+          if (values.length > 1)
+            Slider(
+              value: selected.toDouble(),
+              min: 0,
+              max: (values.length - 1).toDouble(),
+              divisions: values.length - 1,
+              activeColor: HomeAppColors.navy,
+              label:
+                  '${_label(labels[selected])}: ₱${values[selected].toStringAsFixed(2)}',
+              semanticFormatterCallback: (value) =>
+                  '${labels[value.round()]}: ₱${values[value.round()].toStringAsFixed(2)}',
+              onChanged: (value) =>
+                  _screen.change(() => _screen._selected = value.round()),
             ),
-            if (values.length > 1)
-              Slider(
-                value: selected.toDouble(),
-                min: 0,
-                max: (values.length - 1).toDouble(),
-                divisions: values.length - 1,
-                activeColor: HomeAppColors.navy,
-                label:
-                    '${_label(labels[selected])}: ₱${values[selected].toStringAsFixed(2)}',
-                semanticFormatterCallback: (value) =>
-                    '${labels[value.round()]}: ₱${values[value.round()].toStringAsFixed(2)}',
-                onChanged: (value) =>
-                    _screen.change(() => _screen._selected = value.round()),
-              ),
-          ],
-          if (maximum == 0) ...[
-            const SizedBox(height: 8),
-            Text(
-              'No completed paid sales in this period.',
-              style: InterTypography.sized(12),
-            ),
-          ],
         ],
       ),
     );

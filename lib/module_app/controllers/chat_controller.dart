@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:get/get.dart';
 import 'controller_registry.dart';
 import 'dart:async';
@@ -381,6 +382,18 @@ class ChatController extends GetxController {
     _token = null;
     _actorKey = null;
     _conversations.clear();
+    update();
+  }
+
+  @visibleForTesting
+  void seedForTest({
+    String actorKey = '',
+    List<ChatConversation> conversations = const [],
+  }) {
+    _actorKey = actorKey;
+    _conversations
+      ..clear()
+      ..addAll(conversations);
     update();
   }
 }

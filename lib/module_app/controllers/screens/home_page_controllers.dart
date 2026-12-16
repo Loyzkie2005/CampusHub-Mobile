@@ -14,4 +14,5 @@ class HomePageController extends CampusScreenController {
   String _productSignature = '';
   List<ProductItem>? _cachedProducts;
   Set<int> _knownIds = {};
+  Set<int> _recommendedIds = {};
 }

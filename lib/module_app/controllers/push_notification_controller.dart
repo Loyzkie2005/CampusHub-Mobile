@@ -42,8 +42,8 @@ class PushNotificationController extends GetxController
   static const permissionRequestedKey = 'campushub_push_permission_requested';
   static const approvalsChannel = AndroidNotificationChannel(
     'campushub_approvals_v1',
-    'Product Approvals',
-    description: 'Product approval and rejection updates',
+    'Listing Updates',
+    description: 'Product publication and moderation updates',
     importance: Importance.high,
     playSound: true,
     enableVibration: true,
@@ -321,9 +321,9 @@ class PushNotificationController extends GetxController
   /// Foreground only. FCM/Android renders background payloads; no duplicate handler.
   Future<bool> presentForegroundNotification(RemoteMessage message) async {
     final target = ProductNotificationTarget.fromJson(message.data);
+    if (target == null) return _presentEventNotification(message);
     if (!_supportsPlatform() ||
         !_localReady ||
-        target == null ||
         target.recipientId != _session?.userId ||
         message.notification == null ||
         ![
@@ -362,6 +362,57 @@ class PushNotificationController extends GetxController
       return true;
     } catch (_) {
       _presented.remove(target.key);
+      debugPrint('Android foreground notification could not be displayed.');
+      return false;
+    }
+  }
+
+  /// Order, seller application and booking pushes while the app is open.
+  Future<bool> _presentEventNotification(RemoteMessage message) async {
+    final data = message.data;
+    final type = '${data['type'] ?? ''}';
+    final recipient = int.tryParse('${data['recipient_id']}');
+    final key = '$type/${data['order_id'] ?? data['booking_id'] ?? data['application_id'] ?? ''}/${message.messageId ?? ''}';
+    if (!_supportsPlatform() ||
+        !_localReady ||
+        !RegExp(r'^(order|booking|seller_application)_[a-z_]+$').hasMatch(type) ||
+        recipient == null ||
+        recipient != _session?.userId ||
+        message.notification == null ||
+        ![
+          AuthorizationStatus.authorized,
+          AuthorizationStatus.provisional,
+        ].contains(authorizationStatus) ||
+        _presented.contains(key)) {
+      return false;
+    }
+    _presented.add(key);
+    if (_presented.length > 100) _presented.remove(_presented.first);
+    try {
+      await _localNotifications.show(
+        id: key.hashCode & 0x7fffffff,
+        title: message.notification!.title,
+        body: message.notification!.body,
+        notificationDetails: NotificationDetails(
+          android: AndroidNotificationDetails(
+            approvalsChannel.id,
+            approvalsChannel.name,
+            channelDescription: approvalsChannel.description,
+            icon: 'ic_stat_campushub',
+            largeIcon: const DrawableResourceAndroidBitmap('ic_campushub_logo'),
+            importance: Importance.high,
+            priority: Priority.high,
+            playSound: true,
+            enableVibration: true,
+            visibility: NotificationVisibility.private,
+            color: const Color(0xFF1A1851),
+            autoCancel: true,
+          ),
+        ),
+      );
+      return true;
+    } catch (_) {
+      _presented.remove(key);
       debugPrint('Android foreground notification could not be displayed.');
       return false;
     }

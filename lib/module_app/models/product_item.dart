@@ -32,6 +32,7 @@ class ProductItem {
     this.rating,
     this.reviewsCount = 0,
     this.customization = const ProductCustomizationConfig(),
+    this.catalogPrice,
     this.productType = 'single',
     this.bundle,
   });
@@ -110,6 +111,7 @@ class ProductItem {
       rating: rating,
       reviewsCount: reviewsCount,
       customization: ProductCustomizationConfig.fromJson(json),
+      catalogPrice: double.tryParse('${json['price']}'),
       productType: productType,
       bundle: productType == 'bundle'
           ? ProductBundleInfo.fromJson(json['bundle'])
@@ -150,6 +152,9 @@ class ProductItem {
 
   bool get hasReviews => rating != null && rating! > 0 && reviewsCount > 0;
 
+  // A displayed range already includes the cheapest required option.
+  final double? catalogPrice;
+  double get optionBasePrice => catalogPrice ?? basePrice;
   double get basePrice => parsePriceLabel(price);
 
   /// Lowest amount in a price label such as `₱50.00` or `₱50.00 – ₱80.00`.
@@ -256,6 +261,32 @@ class ProductItem {
     return _legacyAliases[name] ?? name;
   }
 
+  /// Places products matching [preferredCategories] first while preserving
+  /// relative ordering within matching and non-matching groups.
+  static List<ProductItem> prioritizeCategories(
+    List<ProductItem> products,
+    List<String> preferredCategories,
+  ) {
+    final preferred = {
+      for (final raw in preferredCategories)
+        if (canonicalCategory(raw).isNotEmpty)
+          canonicalCategory(raw).toLowerCase(),
+    };
+    if (preferred.isEmpty || products.length < 2) return products;
+    final matching = <ProductItem>[];
+    final others = <ProductItem>[];
+    for (final product in products) {
+      final category = canonicalCategory(product.category).toLowerCase();
+      if (category.isNotEmpty && preferred.contains(category)) {
+        matching.add(product);
+      } else {
+        others.add(product);
+      }
+    }
+    if (matching.isEmpty || others.isEmpty) return products;
+    return [...matching, ...others];
+  }
+
   static void updatePerishableCategories(Iterable<String> categories) {
     _perishableCategories = categories.map((e) => e.trim()).toSet();
   }
@@ -263,7 +294,14 @@ class ProductItem {
   /// Snapshot key for quiet marketplace polling: rebuilds only when listings,
   /// stock, prices, or sold counts change.
   static String listSignature(List<ProductItem> rows) =>
-      rows.map((p) => '${p.id}:${p.stock}:${p.price}:${p.soldCount}').join('|');
+      // Anything a card shows: a change here refreshes Home/Marketplace live.
+      rows
+          .map(
+            (p) =>
+                '${p.id}:${p.stock}:${p.price}:${p.soldCount}:${p.rating}:'
+                '${p.reviewsCount}:${p.name}:${p.imageUrl}:${p.category}',
+          )
+          .join('|');
 
   static bool isPerishableCategory(String? category) =>
       _perishableCategories.contains(canonicalCategory(category));

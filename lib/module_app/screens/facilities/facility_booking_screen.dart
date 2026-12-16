@@ -1,6 +1,7 @@
 import '../../theme/refresh_indicator_colors.dart';
 import 'dart:async';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import '../../models/facility_item.dart';
 import '../../services/facility_booking_service.dart';
@@ -225,6 +226,8 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       'full_name': user.fullName,
       'contact_number': user.contactNumber,
       'email': user.email,
+      // Students: program + section (e.g. "BSIT 4A") as the organization.
+      'organization': '${user.program} ${user.yearSection}'.trim(),
     }.entries) {
       if (_fields[item.key]!.text.isEmpty) _fields[item.key]!.text = item.value;
     }
@@ -233,6 +236,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   @override
   void dispose() {
     _screen.onDelete();
+    _freeChairsCount.dispose();
     for (final controller in _feeFields.values) {
       controller.dispose();
     }
@@ -766,11 +770,60 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     }
   }
 
+  // Chairs with no priced chair fee: ₱10 per chair, picked in the same
+  // swipe-up sheet; the count and total travel in the notes for the admin.
+  static const _defaultChairCentavos = 1000;
+  final _freeChairsCount = TextEditingController();
+
+  Future<void> _editFreeChairs() async {
+    if (_screen._openingChairs || _screen._busy) return;
+    _screen._openingChairs = true;
+    try {
+      final quantity = await showChairsQuantitySheet(
+        context: context,
+        currentQuantity: int.tryParse(_freeChairsCount.text) ?? 0,
+        unitCentavos: _defaultChairCentavos,
+      );
+      if (!mounted || quantity == null || _screen._step != 1) return;
+      _screen.change(() {
+        _freeChairsCount.text = '$quantity';
+        if (quantity > 0) {
+          _screen._requirements.add('Chairs');
+        } else {
+          _screen._requirements.remove('Chairs');
+        }
+      });
+    } finally {
+      _screen._openingChairs = false;
+    }
+  }
+
+  String get _notesWithChairs {
+    final notes = _fields['notes']?.text.trim() ?? '';
+    final count = int.tryParse(_freeChairsCount.text.trim()) ?? 0;
+    if (_chairRentalFee != null ||
+        !_screen._requirements.contains('Chairs') ||
+        count <= 0) {
+      return notes;
+    }
+    final line =
+        'Chairs needed: $count (${chairMoney(_defaultChairCentavos)} each \u00b7 ${chairMoney(count * _defaultChairCentavos)} total)';
+    return notes.isEmpty ? line : '$line\n$notes';
+  }
+
   Map<String, dynamic> get _bookingInputs => {
-    for (final item in _fields.entries) item.key: item.value.text.trim(),
+    for (final item in _fields.entries)
+      item.key: item.key == 'notes' ? _notesWithChairs : item.value.text.trim(),
     if (widget.facility.facilityType == 'hostel')
       'gender_preference': _screen._genderPreference,
-    'additional_requirements': _screen._requirements.toList(),
+    'additional_requirements': _screen._requirements
+        .where(
+          (label) =>
+              label != 'Chairs' ||
+              _chairRentalFee != null ||
+              (int.tryParse(_freeChairsCount.text) ?? 0) > 0,
+        )
+        .toList(),
     'fee_quantities': {
       for (final item in _feeFields.entries)
         item.key: item.value.text.trim().isEmpty ? '0' : item.value.text.trim(),
@@ -882,6 +935,8 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   void _tapRequirement(String label) {
     if (label == 'Chairs' && _chairRentalFee != null) {
       unawaited(_editChairs());
+    } else if (label == 'Chairs') {
+      unawaited(_editFreeChairs());
     } else {
       _toggleRequirement(label);
     }
@@ -930,13 +985,18 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     bool productStyle = false,
     bool showLabel = true,
     String? hintText,
+    String? helperText,
+    int? maxLength,
+    List<TextInputFormatter>? inputFormatters,
   }) {
     final field = TextFormField(
       key: ValueKey('booking-field-$key'),
       controller: _fields[key],
       maxLines: lines,
-      maxLength: key == 'address' ? 255 : null,
+      minLines: lines > 1 ? lines : null,
+      maxLength: maxLength ?? (key == 'address' ? 255 : null),
       keyboardType: keyboard,
+      inputFormatters: inputFormatters,
       style: productStyle
           ? AppTypography.input.copyWith(color: bookingNavy)
           : const TextStyle(fontSize: 14, color: bookingNavy),
@@ -944,6 +1004,11 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
           ? InputDecoration(
               hintText: hintText ?? 'Enter ${label.toLowerCase()}',
               counterText: key == 'address' ? '' : null,
+              helperText: helperText,
+              helperMaxLines: 2,
+              helperStyle: AppTypography.helper.copyWith(
+                color: const Color(0xFF17172A),
+              ),
               suffixText: suffix,
               suffixStyle: AppTypography.helper.copyWith(color: bookingMuted),
               hintStyle: AppTypography.placeholder.copyWith(
@@ -1004,6 +1069,11 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
         if (required && text.isEmpty) return 'Enter ${label.toLowerCase()}.';
         if (key == 'address' && text.length > 255) {
           return 'Keep address within 255 characters.';
+        }
+        if (key == 'contact_number' &&
+            text.isNotEmpty &&
+            !RegExp(r'^09\d{9}$').hasMatch(text.replaceAll(' ', ''))) {
+          return 'Enter an 11-digit mobile number starting with 09.';
         }
         if (key == 'email' &&
             !RegExp(r'^[^\s@]+@[^\s@]+\.[^\s@]+$').hasMatch(text)) {
@@ -1147,6 +1217,9 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
           'Contact Number',
           keyboard: TextInputType.phone,
           productStyle: true,
+          hintText: '09XX XXX XXXX',
+          maxLength: 11,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
         ),
         _field(
           'email',
@@ -1160,13 +1233,17 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   Widget _eventInformation() =>
       _informationCard('Event Information', Icons.event_outlined, [
         _field('event_name', 'Event / Activity Name', productStyle: true),
-        _field('purpose', 'Purpose', productStyle: true),
+        _field('purpose', 'Purpose', lines: 3, productStyle: true),
         _field(
           'attendees',
           'Expected Number of Attendees',
           keyboard: TextInputType.number,
           suffix: 'persons',
           productStyle: true,
+          inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+          helperText: (int.tryParse(widget.facility.capacity) ?? 0) > 0
+              ? 'Max ${widget.facility.capacity} for this facility'
+              : null,
         ),
       ]);
 
@@ -1174,6 +1251,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
     if (_screen._requirements.contains(label)) {
       _screen._requirements.remove(label);
       if (label == 'Chairs') {
+        _freeChairsCount.text = '0';
         for (final fee in _screen._itemFees.where(_chairFee)) {
           _feeFields['${fee['index']}']?.text = '0';
         }
@@ -1184,18 +1262,26 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
   });
 
   Widget _requirementCard(String label, IconData icon) {
-    final selected = _screen._requirements.contains(label);
+    final picked = _screen._requirements.contains(label);
     final chairFee = label == 'Chairs' ? _chairRentalFee : null;
-    final chairQuantity = chairFee == null
+    final isChairs = label == 'Chairs';
+    final chairUnit = chairFee != null
+        ? chairUnitCentavos(chairFee['unit_amount'])!
+        : _defaultChairCentavos;
+    final chairQuantity = !isChairs
         ? 0
-        : int.tryParse(_feeFields['${chairFee['index']}']?.text ?? '') ?? 0;
-    final chairSummary = chairFee == null
+        : chairFee != null
+        ? int.tryParse(_feeFields['${chairFee['index']}']?.text ?? '') ?? 0
+        : int.tryParse(_freeChairsCount.text) ?? 0;
+    // Chairs only counts as selected with at least one chair.
+    final selected = picked && (!isChairs || chairQuantity > 0);
+    final chairSummary = !isChairs
         ? null
         : selected && chairQuantity > 0
-        ? '$chairQuantity ${chairQuantity == 1 ? 'chair' : 'chairs'} \u00b7 ${chairMoney(chairQuantity * chairUnitCentavos(chairFee['unit_amount'])!)}'
-        : '${chairMoney(chairUnitCentavos(chairFee['unit_amount'])!)} per chair';
+        ? '$chairQuantity ${chairQuantity == 1 ? 'chair' : 'chairs'} \u00b7 ${chairMoney(chairQuantity * chairUnit)}'
+        : '${chairMoney(chairUnit)} per chair';
     void toggleSelection() {
-      if (selected && chairFee != null) {
+      if (selected && isChairs) {
         _toggleRequirement(label);
       } else {
         _tapRequirement(label);
@@ -1208,13 +1294,16 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
       checked: selected,
       value: chairSummary,
       onTap: toggleSelection,
-      onTapHint: selected && chairFee != null ? 'Remove Chairs' : null,
-      customSemanticsActions: selected && chairFee != null
-          ? {CustomSemanticsAction(label: 'Edit chairs quantity'): _editChairs}
+      onTapHint: selected && isChairs ? 'Remove Chairs' : null,
+      customSemanticsActions: selected && isChairs
+          ? {
+              CustomSemanticsAction(label: 'Edit chairs quantity'):
+                  chairFee != null ? _editChairs : _editFreeChairs,
+            }
           : null,
       child: ExcludeSemantics(
         child: Material(
-          color: Colors.white,
+          color: selected ? const Color(0xFFEEF0F8) : Colors.white,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(ProductFormStyle.radius),
             side: BorderSide(color: selected ? bookingNavy : bookingOutline),
@@ -1277,7 +1366,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   ),
                 ),
               ),
-              if (chairFee != null)
+              if (isChairs)
                 Positioned(
                   top: 0,
                   right: 0,
@@ -1818,6 +1907,8 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
             if (_screen._step == 1)
               Form(
                 key: _form,
+                // Errors clear while typing once a field is valid.
+                autovalidateMode: AutovalidateMode.onUserInteraction,
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -1860,6 +1951,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                         lines: 3,
                         productStyle: true,
                         showLabel: false,
+                        maxLength: 500,
                         hintText:
                             'Add any details or instructions for your booking.',
                       ),
@@ -1922,7 +2014,7 @@ class _FacilityBookingScreenState extends State<FacilityBookingScreen>
                   children: [
                     BookingValue(
                       'Booking ID',
-                      _screen._booking!['id'],
+                      _screen._booking!['reference'] ?? _screen._booking!['id'],
                       bold: true,
                     ),
                     BookingValue('Facility', widget.facility.name),

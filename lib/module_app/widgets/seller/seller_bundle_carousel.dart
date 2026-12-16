@@ -52,7 +52,13 @@ class _SellerBundleCarouselState extends State<SellerBundleCarousel> {
   String identity(Map row) =>
       '${row['source'] ?? 'live'}:${row['revision'] ?? ''}:${row['id']}';
   List<Map<String, dynamic>> get rows => widget.rows
-      .where((row) => !_screen._hidden.contains(identity(row)))
+      .where(
+        (row) =>
+            (row['source'] == null ||
+                row['source'] == 'live' ||
+                row['source'] == 'admin') &&
+            !_screen._hidden.contains(identity(row)),
+      )
       .toList();
 
   @override

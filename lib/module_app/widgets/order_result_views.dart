@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:lucide_icons/lucide_icons.dart';
 
+import 'common/success_burst.dart';
 import 'order_summary_widgets.dart';
 
 /// Result screens shown after Place Order: confirmed, or not confirmed because
@@ -133,8 +134,8 @@ class OrderPlacedView extends StatelessWidget {
         ),
       ],
       children: [
-        const _SuccessMark(),
-        const SizedBox(height: 20),
+        const SuccessBurst(size: 112, semanticLabel: 'Order placed'),
+        const SizedBox(height: 16),
         _Title(_title),
         const SizedBox(height: 8),
         Text(
@@ -231,11 +232,13 @@ class OrderUncertainView extends StatelessWidget {
     required this.retrying,
     required this.onCheckPurchases,
     required this.onTryAgain,
+    this.detail,
   });
 
   final bool retrying;
   final VoidCallback onCheckPurchases;
   final VoidCallback onTryAgain;
+  final String? detail;
 
   @override
   Widget build(BuildContext context) {
@@ -280,6 +283,22 @@ class OrderUncertainView extends StatelessWidget {
             height: 1.45,
           ),
         ),
+        if (detail != null &&
+            detail!.trim().isNotEmpty &&
+            detail!.trim() !=
+                'Your connection was interrupted. The order may already be placed, '
+                    'so check before trying again.') ...[
+          const SizedBox(height: 12),
+          Text(
+            detail!.trim(),
+            textAlign: TextAlign.center,
+            style: CheckoutTypography.text(
+              color: OrderResultColors.muted,
+              fontSize: 12,
+              height: 1.35,
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -322,33 +341,6 @@ class _ResultLayout extends StatelessWidget {
             ),
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _SuccessMark extends StatelessWidget {
-  const _SuccessMark();
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      label: 'Order placed',
-      child: Container(
-        width: 80,
-        height: 80,
-        padding: const EdgeInsets.all(5),
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          border: Border.all(color: OrderResultColors.gold, width: 3),
-        ),
-        child: const DecoratedBox(
-          decoration: BoxDecoration(
-            color: OrderResultColors.navy,
-            shape: BoxShape.circle,
-          ),
-          child: Icon(Icons.check_rounded, color: Colors.white, size: 36),
-        ),
       ),
     );
   }

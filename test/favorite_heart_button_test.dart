@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'package:campushub/module_app/models/product_item.dart';
 import 'package:campushub/module_app/services/favorite_service.dart';
 import 'package:campushub/module_app/widgets/marketplace/favorite_heart_button.dart';
@@ -29,6 +30,40 @@ ProductItem _product() => const ProductItem(
 );
 
 void main() {
+  test(
+    'favorites belong to the current account and legacy keys stay unassigned',
+    () async {
+      SharedPreferences.setMockInitialValues({
+        'campushub_logged_user': jsonEncode({'id': 7, 'role': 'User'}),
+        'campushub_favorite_products': ['id:999'],
+        'campushub_favorite_products:mobile:7': ['id:11'],
+        'campushub_favorite_products:mobile:8': ['id:22'],
+      });
+      final favorites = FavoriteService();
+      final prefs = await SharedPreferences.getInstance();
+      await favorites.load();
+      expect(favorites.isFavorite('id:11'), isTrue);
+      expect(favorites.isFavorite('id:999'), isFalse);
+      await favorites.toggle('id:33');
+      expect(await favorites.productIdsFor(7), [11, 33]);
+      await prefs.setString(
+        'campushub_logged_user',
+        jsonEncode({'id': 8, 'role': 'User'}),
+      );
+      await favorites.load();
+      expect(favorites.isFavorite('id:11'), isFalse);
+      expect(favorites.isFavorite('id:22'), isTrue);
+      expect(await favorites.productIdsFor(7), isEmpty);
+      await prefs.remove('campushub_logged_user');
+      await favorites.load();
+      expect(favorites.isFavorite('id:22'), isFalse);
+      expect(prefs.getStringList('campushub_favorite_products:mobile:7'), [
+        'id:11',
+        'id:33',
+      ]);
+      expect(prefs.getStringList('campushub_favorite_products'), ['id:999']);
+    },
+  );
   late List<String> haptics;
 
   setUp(() {
@@ -201,7 +236,10 @@ void main() {
     await tester.pumpAndSettle();
     expect(FavoriteService.instance.isFavorite(key), isTrue);
     final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getStringList('campushub_favorite_products'), contains(key));
+    expect(
+      prefs.getStringList('campushub_favorite_products:guest'),
+      contains(key),
+    );
     expect(_decoration(tester).color, Colors.white.withValues(alpha: .88));
     expect(
       tester.widget<Icon>(find.byIcon(Icons.favorite_rounded)).color,

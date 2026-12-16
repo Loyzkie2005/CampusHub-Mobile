@@ -25,6 +25,7 @@ class AuthUser {
     this.emailVerified = false,
     this.yearSection = '',
     this.profilePhotoUrl = '',
+    this.coverPhotoUrl = '',
     this.onboardingStage = 'complete',
     this.preferredCategoryIds = const [],
   });
@@ -48,14 +49,16 @@ class AuthUser {
   final String major;
   final String yearSection;
   final String profilePhotoUrl;
+  final String coverPhotoUrl;
   final String onboardingStage;
   final List<String> preferredCategoryIds;
 
-  String get resolvedProfilePhotoUrl => profilePhotoUrl.isEmpty
+  String get resolvedProfilePhotoUrl => _resolvePhotoUrl(profilePhotoUrl);
+  String get resolvedCoverPhotoUrl => _resolvePhotoUrl(coverPhotoUrl);
+
+  static String _resolvePhotoUrl(String path) => path.isEmpty
       ? ''
-      : Uri.parse(
-          ApiConfig.effectiveBaseUrl,
-        ).resolve(profilePhotoUrl).toString();
+      : Uri.parse(ApiConfig.effectiveBaseUrl).resolve(path).toString();
 
   factory AuthUser.fromJson(Map<String, dynamic> json) {
     final rawId = json['id'];
@@ -80,6 +83,7 @@ class AuthUser {
       major: json['major'] as String? ?? '',
       yearSection: json['year_section'] as String? ?? '',
       profilePhotoUrl: json['profile_photo_url'] as String? ?? '',
+      coverPhotoUrl: json['cover_photo_url'] as String? ?? '',
       onboardingStage: json['onboarding_stage'] as String? ?? 'complete',
       preferredCategoryIds:
           (json['preferred_category_ids'] as List? ?? const [])
@@ -99,6 +103,8 @@ class AuthResult {
     this.maskedEmail,
     this.recoveryGrant,
     this.recoveredUsername,
+    this.expiresIn,
+    this.resendAfter,
   });
 
   final bool success;
@@ -110,6 +116,8 @@ class AuthResult {
   final String? maskedEmail;
   final String? recoveryGrant;
   final String? recoveredUsername;
+  final int? expiresIn;
+  final int? resendAfter;
 }
 
 class AuthService {
@@ -199,6 +207,7 @@ class AuthService {
     int? programId,
     int? majorId,
     String? yearSection,
+    bool contactOnly = false,
   }) async {
     return _post(
       'profile/complete/',
@@ -210,6 +219,7 @@ class AuthService {
         'program_id': programId,
         'major_id': majorId,
         if (yearSection != null) 'year_section': yearSection.trim(),
+        if (contactOnly) 'contact_only': true,
       },
       expectUser: true,
       authorizationToken: token,
@@ -245,9 +255,15 @@ class AuthService {
   static Future<AuthResult> sendRecoveryCode({
     required String email,
     required String purpose,
+    String channel = 'email',
+    String phone = '',
     String? token,
   }) => _post('password-reset/', {
-    'email': email.trim().toLowerCase(),
+    'channel': channel,
+    if (channel == 'sms')
+      'phone': phone.trim()
+    else
+      'email': email.trim().toLowerCase(),
     'purpose': purpose,
   }, authorizationToken: token);
 
@@ -255,10 +271,20 @@ class AuthService {
     required String email,
     required String code,
     required String purpose,
+    String channel = 'email',
+    String phone = '',
     String? token,
   }) => _post(
     'password-reset/verify/',
-    {'email': email.trim().toLowerCase(), 'code': code, 'purpose': purpose},
+    {
+      'channel': channel,
+      if (channel == 'sms')
+        'phone': phone.trim()
+      else
+        'email': email.trim().toLowerCase(),
+      'code': code,
+      'purpose': purpose,
+    },
     authorizationToken: token,
     expectUser: token != null,
   );
@@ -268,8 +294,14 @@ class AuthService {
     required String recoveryGrant,
     required String newPassword,
     required String confirmPassword,
+    String channel = 'email',
+    String phone = '',
   }) => _post('password-reset/confirm/', {
-    'email': email.trim().toLowerCase(),
+    'channel': channel,
+    if (channel == 'sms')
+      'phone': phone.trim()
+    else
+      'email': email.trim().toLowerCase(),
     'recovery_grant': recoveryGrant,
     'new_password': newPassword,
     'confirm_password': confirmPassword,
@@ -319,6 +351,8 @@ class AuthService {
             maskedEmail: decoded['masked_email'] as String?,
             recoveryGrant: decoded['recovery_grant'] as String?,
             recoveredUsername: decoded['username'] as String?,
+            expiresIn: int.tryParse('${decoded['expires_in']}'),
+            resendAfter: int.tryParse('${decoded['resend_after']}'),
           );
         }
 

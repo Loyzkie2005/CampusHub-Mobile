@@ -3,6 +3,8 @@ import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../models/product_customization.dart';
+import '../models/cart_item.dart';
+import '../controllers/cart_controller.dart';
 import '../services/order_service.dart';
 import '../services/meetup_message_service.dart';
 import '../controllers/checkout_quote_controller.dart';
@@ -223,10 +225,21 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
       'total_price': _grandTotal,
       'image_url': widget.imageUrl,
     };
+    final purchasedId = CartItem.selectionId(
+      widget.productId,
+      widget.productName,
+      widget.selection,
+    );
     final result = await OrderService.submitOrder(
       operationKey: _screen._requestKey,
       order: _screen._submittedOrder!,
     );
+    if (result.confirmed) {
+      await CartController.instance.removePurchased(
+        {purchasedId},
+        buyerId: _screen._submittedOrder!['buyer_user_id'] as int?,
+      );
+    }
     if (!mounted) return;
     if (!result.confirmed) {
       _screen.change(() {
@@ -235,6 +248,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
           // Keep the same key and details: "Try Again" must find this order.
           _screen._keyMayHaveOrder = true;
           _screen._showUncertain = true;
+          _screen._submitError = result.message;
         } else {
           _screen._showUncertain = false;
           _screen._submitError = result.message;
@@ -342,6 +356,7 @@ class _CheckoutScreenState extends State<CheckoutScreen> {
               : _screen._showUncertain
               ? OrderUncertainView(
                   retrying: _screen._isPlacing,
+                  detail: _screen._submitError,
                   onCheckPurchases: _checkPurchases,
                   onTryAgain: _placeOrder,
                 )

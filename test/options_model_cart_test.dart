@@ -235,7 +235,7 @@ void main() {
           'user_type': 'student',
         }),
         'campushub_chat_token': 'test-token',
-        'campushub_cart_items': jsonEncode([legacy(), legacy()]),
+        'campushub_cart_items:mobile:9': jsonEncode([legacy(), legacy()]),
       });
       await http.runWithClient(
         () async {

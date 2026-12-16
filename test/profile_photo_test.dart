@@ -21,6 +21,7 @@ class TestPhotoPicker extends ImagePickerPlatform {
   XFile? file;
   PlatformException? error;
   int picks = 0;
+  double? lastMaxWidth;
   LostDataResponse? recovered;
 
   @override
@@ -30,7 +31,7 @@ class TestPhotoPicker extends ImagePickerPlatform {
   }) async {
     picks++;
     expect(source, ImageSource.gallery);
-    expect(options.maxWidth, 1024);
+    lastMaxWidth = options.maxWidth;
     expect(options.requestFullMetadata, isFalse);
     if (error != null) throw error!;
     return file;
@@ -46,9 +47,10 @@ void main() {
   late ImagePickerPlatform previous;
   late TestPhotoPicker picker;
   final png = base64Decode(
-    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aWQAAAABJRU5ErkJggg==',
+    'iVBORw0KGgoAAAANSUhEUgAAAAkAAAAGCAIAAACepSOSAAAAGklEQVR4nGP8s1mUAQnIpdrA2UzIEmiA3nIAmzECjxCEg6wAAAAASUVORK5CYII=',
   );
   const photoUrl = '/media/profile-photos/1/test.jpg';
+  const coverUrl = '/media/profile-covers/1/test.jpg';
 
   setUp(() {
     previous = ImagePickerPlatform.instance;
@@ -74,18 +76,60 @@ void main() {
   Future<void> open(
     WidgetTester tester, {
     ValueChanged<AuthUser>? onUserChanged,
+    bool settle = true,
   }) async {
     await tester.pumpWidget(
       MaterialApp(
         home: Scaffold(body: ProfilePage(onUserChanged: onUserChanged)),
       ),
     );
-    await tester.pumpAndSettle();
+    if (settle) await tester.pumpAndSettle();
   }
 
-  Future<void> change(WidgetTester tester) async {
-    await tester.tap(find.byTooltip('Change profile picture'));
-    await tester.pumpAndSettle();
+  final preview = find.byKey(const ValueKey('profile-photo-crop-preview'));
+
+  Future<void> waitFor(WidgetTester tester, bool Function() ready) async {
+    for (var attempt = 0; attempt < 50 && !ready(); attempt++) {
+      await tester.pump(const Duration(milliseconds: 20));
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 15)),
+      );
+    }
+    expect(ready(), isTrue);
+  }
+
+  Future<void> change(
+    WidgetTester tester, {
+    bool crop = false,
+    bool cover = false,
+  }) async {
+    await tester.tap(
+      find.byTooltip(cover ? 'Change cover photo' : 'Change profile picture'),
+    );
+    if (crop) {
+      await waitFor(tester, () => preview.evaluate().isNotEmpty);
+      await tester.pumpAndSettle();
+    } else {
+      await tester.pumpAndSettle();
+    }
+  }
+
+  Future<void> apply(WidgetTester tester, {bool settle = true}) async {
+    await tester.tap(find.widgetWithText(FilledButton, 'Apply'));
+    await waitFor(tester, () => preview.evaluate().isEmpty);
+    if (settle) await tester.pumpAndSettle();
+  }
+
+  Size uploadedSize(http.Request request) {
+    final start = latin1
+        .decode(request.bodyBytes)
+        .indexOf(latin1.decode(png.take(8).toList()));
+    expect(start, isNonNegative);
+    final header = ByteData.sublistView(request.bodyBytes, start);
+    return Size(
+      header.getUint32(16).toDouble(),
+      header.getUint32(20).toDouble(),
+    );
   }
 
   testWidgets('cancel leaves account and photo unchanged without a POST', (
@@ -123,7 +167,9 @@ void main() {
       await http.runWithClient(
         () async {
           await open(tester, onUserChanged: (updated) => headerUser = updated);
-          await change(tester);
+          await change(tester, crop: true);
+          expect(posts, 0);
+          await apply(tester);
           expect(posts, 1);
           expect(headerUser?.profilePhotoUrl, photoUrl);
           expect(find.text('Profile picture updated.'), findsOneWidget);
@@ -131,7 +177,7 @@ void main() {
           expect(saved.profilePhotoUrl, photoUrl);
           expect(
             saved.resolvedProfilePhotoUrl,
-            'http://localhost:8000$photoUrl',
+            '${ApiConfig.effectiveBaseUrl}$photoUrl',
           );
           expect(await SessionService.loadChatToken(), 'test-token');
           expect(
@@ -155,6 +201,7 @@ void main() {
             startsWith('multipart/form-data;'),
           );
           expect(latin1.decode(request.bodyBytes), contains('name="photo"'));
+          expect(uploadedSize(request), const Size(512, 512));
           return http.Response(
             jsonEncode({
               'user': {...user, 'profile_photo_url': photoUrl},
@@ -166,6 +213,69 @@ void main() {
     },
   );
 
+  testWidgets('cover crop uses its own endpoint and preserves the avatar', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues({
+      'campushub_logged_user': jsonEncode({
+        ...user,
+        'profile_photo_url': photoUrl,
+      }),
+      'campushub_chat_token': 'test-token',
+    });
+    picker.file = XFile.fromData(png, name: 'cover.png');
+    var posts = 0;
+    await http.runWithClient(
+      () async {
+        await open(tester);
+        await change(tester, crop: true, cover: true);
+        expect(picker.lastMaxWidth, 1600);
+        expect(find.text('Adjust cover photo'), findsOneWidget);
+        final frame = tester.getSize(preview);
+        expect(frame.width / frame.height, closeTo(3, .001));
+        await tester.tap(find.widgetWithText(OutlinedButton, 'Rotate'));
+        await tester.tap(find.widgetWithText(TextButton, 'Reset'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.widgetWithText(TextButton, 'Cancel'));
+        await tester.pumpAndSettle();
+        expect(posts, 0);
+
+        await change(tester, crop: true, cover: true);
+        final slider = find.byType(Slider);
+        await tester.drag(slider, const Offset(100, 0));
+        await tester.pumpAndSettle();
+        expect(tester.widget<Slider>(slider).value, greaterThan(1));
+        await tester.drag(preview, const Offset(35, 0));
+        await tester.pumpAndSettle();
+        await apply(tester);
+        expect(posts, 1);
+        final saved = (await SessionService.loadUser())!;
+        expect(saved.coverPhotoUrl, coverUrl);
+        expect(saved.profilePhotoUrl, photoUrl);
+        expect(find.text('Cover photo updated.'), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      },
+      () => MockClient((request) async {
+        final withAvatar = {...user, 'profile_photo_url': photoUrl};
+        if (request.method != 'POST') {
+          return request.url.path.endsWith('/profile/photo/')
+              ? http.Response(jsonEncode({'user': withAvatar}), 200)
+              : getResponse(request);
+        }
+        posts++;
+        expect(request.url.path, '/api/mobile/profile/cover-photo/');
+        expect(request.headers['Authorization'], 'Bearer test-token');
+        expect(uploadedSize(request), const Size(1200, 400));
+        return http.Response(
+          jsonEncode({
+            'user': {...withAvatar, 'cover_photo_url': coverUrl},
+          }),
+          200,
+        );
+      }),
+    );
+  });
+
   testWidgets(
     'server rejection and picker permission failure leave saved identity intact and allow retry',
     (tester) async {
@@ -174,7 +284,8 @@ void main() {
       await http.runWithClient(
         () async {
           await open(tester);
-          await change(tester);
+          await change(tester, crop: true);
+          await apply(tester);
           expect(posts, 1);
           expect(
             find.text('Choose a JPEG, PNG, or WebP picture.'),
@@ -228,15 +339,14 @@ void main() {
       await http.runWithClient(
         () async {
           await open(tester);
-          await tester.tap(find.byTooltip('Change profile picture'));
-          for (var i = 0; i < 10; i++) {
-            await tester.pump(const Duration(milliseconds: 10));
-          }
+          await change(tester, crop: true);
+          await apply(tester, settle: false);
+          await waitFor(tester, () => posts == 1);
           expect(find.byTooltip('Updating profile picture'), findsOneWidget);
           expect(
             tester
                 .widget<IconButton>(
-                  find.byKey(const ValueKey('profile-change-photo')),
+                  find.widgetWithIcon(IconButton, Icons.photo_camera_outlined),
                 )
                 .onPressed,
             isNull,
@@ -274,7 +384,11 @@ void main() {
       var posts = 0;
       await http.runWithClient(
         () async {
-          await open(tester);
+          await open(tester, settle: false);
+          await waitFor(tester, () => preview.evaluate().isNotEmpty);
+          await tester.pumpAndSettle();
+          expect(posts, 0);
+          await apply(tester);
           expect(posts, 1);
           expect((await SessionService.loadUser())!.profilePhotoUrl, photoUrl);
           expect(prefs.getInt('campushub_pending_profile_photo_owner'), isNull);
@@ -318,5 +432,6 @@ void main() {
 
   test('legacy sessions have no invented photo', () {
     expect(AuthUser.fromJson(user).profilePhotoUrl, isEmpty);
+    expect(AuthUser.fromJson(user).coverPhotoUrl, isEmpty);
   });
 }
